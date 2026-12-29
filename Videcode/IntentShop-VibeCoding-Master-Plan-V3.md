@@ -374,7 +374,7 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Đạt khi** · Hai máy thiếu cân nặng hiện chưa rõ thay vì 0 g.
 - [x] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Wireframe, ảnh 360 px, ảnh desktop và biên bản tại [UX-003](../docs/qa/S01/UX-003.md). Người dùng nghiệm thu ngày 2026-12-29.
+**Bằng chứng** · Wireframe, ảnh 360 px, ảnh desktop và biên bản tại [UX-003](../docs/qa/S01/UX-003.md). Người dùng tái nghiệm thu sau hồi quy ngày 2026-12-29.
 **Bản kiểm tra** · Hồi quy trình duyệt ngày 2026-12-29 đạt ở 360 × 832 và 1280 × 832 CSS px. Bảng cuộn trong khung riêng, trang không tràn ngang. Cả hai giá trị thiếu cân nặng hiện “Chưa rõ cân nặng”.
 
 **Nếu lỗi** · Trở về khung hình đã duyệt.
