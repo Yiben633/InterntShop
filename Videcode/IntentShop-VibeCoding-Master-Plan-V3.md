@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**8/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**9/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -297,13 +297,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-009 · Vẽ luồng từ câu nói đến đơn COD
 
-**TODO** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-008 DONE
+**DONE** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-008 DONE
 
-- [ ] Vẽ luồng từ câu nói đến đơn COD. Lưu minh chứng vào `docs/qa/S01/INI-009.md`.
-- [ ] **Đạt khi** · Có bước khách xác nhận riêng trước khi ghi đơn.
-- [ ] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
+- [x] Vẽ luồng từ câu nói đến đơn COD. Lưu minh chứng vào `docs/qa/S01/INI-009.md`.
+- [x] **Đạt khi** · Có bước khách xác nhận riêng trước khi ghi đơn.
+- [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Sơ đồ có xác nhận điều kiện và xác nhận COD riêng; giá/tồn được kiểm lại trước giao dịch; các nhánh rỗng/xung đột không tạo đơn. Runtime chưa chạy.  
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-010"></a>
