@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**10/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**11/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -338,13 +338,15 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### UX-001 · Vẽ trang nhập nhu cầu và duyệt theo danh mục
 
-**TODO** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · INI-010 DONE
+**DONE** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · INI-010 DONE
 
-- [ ] Vẽ trang nhập nhu cầu và duyệt theo danh mục. Lưu minh chứng vào `docs/qa/S01/UX-001.md`.
-- [ ] **Đạt khi** · Có thể xem hàng ngay cả khi bỏ qua trợ lý.
-- [ ] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
+- [x] Vẽ trang nhập nhu cầu và duyệt theo danh mục. Lưu minh chứng vào `docs/qa/S01/UX-001.md`.
+- [x] **Đạt khi** · Có thể xem hàng ngay cả khi bỏ qua trợ lý.
+- [x] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Khung hình và kết quả đi thử. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE · [UX-001](../docs/qa/S01/UX-001.md). Wireframe đạt tiêu chí và kiểm tra 360 × 832, 1280 CSS px; app demo còn thiếu lối duyệt catalog độc lập.
+
 **Nếu lỗi** · Trở về khung hình đã duyệt.
 
 <a id="ux-002"></a>

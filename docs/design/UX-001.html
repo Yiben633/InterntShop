@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f7f4">
+  <title>IntentShop · UX-001 · Duyệt danh mục</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182d29;
+      --muted: #5d716c;
+      --line: #dce6e1;
+      --paper: #fff;
+      --canvas: #f5f7f4;
+      --green: #08775f;
+      --green-dark: #075946;
+      --mint: #e6f3ed;
+      --sand: #fbf4e5;
+      --focus: #0c75c9;
+      --radius: 18px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); font-size: 16px; line-height: 1.5; }
+    button, input, select, textarea { font: inherit; }
+    button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+    a { color: inherit; }
+    button { min-height: 44px; border: 0; border-radius: 11px; padding: 10px 16px; color: white; background: var(--green); font-weight: 700; cursor: pointer; }
+    button:hover { background: var(--green-dark); }
+    button.secondary { color: var(--green-dark); background: var(--mint); }
+    button.secondary:hover { background: #d5ebe1; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .wrap { width: min(1160px, calc(100% - 40px)); margin-inline: auto; }
+    .topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .brand { font-size: 21px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
+    .brand span { color: var(--green); }
+    .toplink { color: var(--muted); text-decoration: none; font-size: 14px; }
+    .hero { padding: 50px 0 22px; }
+    .eyebrow { margin: 0 0 10px; color: var(--green); font-weight: 800; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 770px; margin-bottom: 12px; font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -2px; }
+    .lede { max-width: 680px; margin-bottom: 0; color: var(--muted); font-size: 18px; }
+    .assist { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: end; margin: 20px 0 14px; padding: 23px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 32px #183c2e0a; }
+    .assist h2 { margin-bottom: 4px; font-size: 19px; }
+    .assist p { margin-bottom: 13px; color: var(--muted); font-size: 14px; }
+    .assist textarea { display: block; width: 100%; min-height: 66px; resize: vertical; border: 1px solid #c8d8d1; border-radius: 11px; padding: 12px 14px; color: var(--ink); background: #fbfdfb; }
+    .assist button { white-space: nowrap; }
+    .assist-result { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 10px; color: #135d49; background: var(--mint); }
+    .skip-row { display: flex; justify-content: flex-end; margin: 0 0 42px; }
+    .skip { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; color: var(--green-dark); font-weight: 750; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+    .catalog { padding: 30px; border: 1px solid var(--line); border-radius: 22px; background: var(--paper); }
+    .catalog-head { display: flex; justify-content: space-between; gap: 18px; align-items: end; margin-bottom: 21px; }
+    .catalog-head h2 { margin-bottom: 4px; font-size: 27px; letter-spacing: -.8px; }
+    .catalog-head p { margin: 0; color: var(--muted); }
+    .count { color: var(--muted); font-size: 14px; white-space: nowrap; }
+    .toolbar { display: grid; grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .8fr) minmax(145px, .7fr); gap: 12px; align-items: end; margin-bottom: 16px; }
+    label.control { display: block; color: var(--muted); font-size: 12px; font-weight: 750; }
+    .control input, .control select { width: 100%; min-height: 46px; margin-top: 6px; border: 1px solid #c8d8d1; border-radius: 10px; padding: 9px 12px; color: var(--ink); background: white; }
+    .categories { display: flex; gap: 8px; padding: 0 0 18px; overflow-x: auto; }
+    .category { flex: none; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: white; font-size: 14px; font-weight: 700; }
+    .category[aria-pressed="true"] { color: white; border-color: var(--green); background: var(--green); }
+    .products { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .product { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: white; }
+    .art { height: 132px; display: grid; place-items: center; color: #336c59; background: linear-gradient(135deg, #e5f0eb, #f3f5e8); }
+    .art.accessory { color: #776132; background: linear-gradient(135deg, #f4efdf, #eef2e9); }
+    .device { position: relative; width: 90px; height: 61px; border: 3px solid currentColor; border-radius: 7px; opacity: .78; }
+    .device::after { content: ""; position: absolute; width: 104px; height: 5px; left: -10px; bottom: -10px; border-radius: 8px; background: currentColor; }
+    .accessory .device { width: 67px; height: 48px; border-radius: 50%; }
+    .accessory .device::after { width: 4px; height: 17px; left: 29px; bottom: -14px; }
+    .product-body { padding: 15px; }
+    .product-meta { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 7px; color: var(--muted); font-size: 12px; }
+    .stock { padding: 4px 8px; border-radius: 999px; color: #176248; background: var(--mint); font-weight: 750; white-space: nowrap; }
+    .product h3 { min-height: 25px; margin: 0 0 3px; font-size: 17px; line-height: 1.35; }
+    .price { margin-bottom: 9px; color: var(--green-dark); font-size: 19px; font-weight: 850; letter-spacing: -.4px; }
+    .facts { min-height: 42px; margin-bottom: 13px; color: var(--muted); font-size: 13px; }
+    .product button { width: 100%; color: var(--green-dark); border: 1px solid #b8d6c9; background: white; }
+    .product button:hover { background: var(--mint); }
+    .empty { grid-column: 1 / -1; padding: 32px 18px; text-align: center; border: 1px dashed #b5c9c0; border-radius: 14px; background: #fbfdfb; }
+    .empty h3 { margin-bottom: 7px; }
+    .empty p { margin-bottom: 16px; color: var(--muted); }
+    .footnote { margin: 14px 0 30px; color: var(--muted); font-size: 12px; }
+    dialog { width: min(480px, calc(100% - 28px)); border: 1px solid var(--line); border-radius: 18px; padding: 23px; color: var(--ink); box-shadow: 0 22px 80px #10271e40; }
+    dialog::backdrop { background: #10271e88; }
+    dialog h2 { margin-bottom: 6px; }
+    dialog p { color: var(--muted); }
+    .dialog-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+    @media (max-width: 720px) {
+      .wrap { width: min(100% - 28px, 560px); }
+      .topbar { height: 62px; }
+      .hero { padding: 34px 0 14px; }
+      h1 { max-width: 500px; font-size: 38px; letter-spacing: -1.5px; }
+      .lede { font-size: 16px; }
+      .assist { grid-template-columns: 1fr; gap: 12px; padding: 17px; }
+      .assist button { width: 100%; }
+      .skip-row { justify-content: flex-start; margin-bottom: 30px; }
+      .catalog { padding: 18px 14px; border-radius: 17px; }
+      .catalog-head { display: block; margin-bottom: 16px; }
+      .catalog-head h2 { font-size: 24px; }
+      .count { display: block; margin-top: 7px; }
+      .toolbar { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .toolbar .control:first-child { grid-column: 1 / -1; }
+      .products { grid-template-columns: 1fr; gap: 11px; }
+      .product { display: grid; grid-template-columns: 100px minmax(0, 1fr); }
+      .art { height: 100%; min-height: 150px; }
+      .device { transform: scale(.72); }
+      .product-body { padding: 12px; }
+      .product h3 { font-size: 16px; }
+      .price { font-size: 17px; }
+      .facts { min-height: 0; font-size: 12px; }
+      .product button { min-height: 42px; padding-inline: 8px; font-size: 14px; }
+    }
+    @media (max-width: 390px) {
+      .wrap { width: calc(100% - 24px); }
+      h1 { font-size: 34px; }
+      .product { grid-template-columns: 82px minmax(0, 1fr); }
+      .art { min-height: 158px; }
+      .product-body { padding: 10px; }
+      .stock { font-size: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <header class="topbar wrap">
+    <a class="brand" href="#top" aria-label="IntentShop, về đầu trang">Intent<span>Shop</span></a>
+    <a class="toplink" href="#catalog">Danh mục sản phẩm</a>
+  </header>
+  <main class="wrap" id="top">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow">Chọn máy theo cách của bạn</p>
+      <h1 id="page-title">Tìm chiếc laptop hợp với việc bạn làm.</h1>
+      <p class="lede">Bạn có thể kể nhu cầu để nhận gợi ý, hoặc bỏ qua trợ lý và xem toàn bộ danh mục ngay bên dưới.</p>
+    </section>
+
+    <section class="assist" aria-labelledby="assist-title">
+      <div>
+        <h2 id="assist-title">Muốn bắt đầu từ nhu cầu?</h2>
+        <p>Viết ngắn gọn công việc, mức giá hoặc cấu hình bạn quan tâm.</p>
+        <label class="control" for="need">Nhu cầu của bạn</label>
+        <textarea id="need" maxlength="600" placeholder="Ví dụ: laptop lập trình, RAM từ 16 GB, tối đa 20 triệu"></textarea>
+      </div>
+      <button id="ask" type="button">Nhận gợi ý</button>
+      <p id="assist-result" class="assist-result" role="status" hidden></p>
+    </section>
+    <div class="skip-row"><a class="skip" href="#catalog">Bỏ qua trợ lý, duyệt danh mục <span aria-hidden="true">↓</span></a></div>
+
+    <section class="catalog" id="catalog" aria-labelledby="catalog-title">
+      <div class="catalog-head">
+        <div>
+          <p class="eyebrow">Danh mục cửa hàng</p>
+          <h2 id="catalog-title">Xem sản phẩm</h2>
+          <p>Tìm theo tên, lọc theo loại hoặc mức giá.</p>
+        </div>
+        <span class="count" id="count" aria-live="polite"></span>
+      </div>
+      <div class="toolbar">
+        <label class="control" for="query">Tìm trong danh mục
+          <input id="query" type="search" autocomplete="off" placeholder="Tên hoặc mã sản phẩm">
+        </label>
+        <label class="control" for="budget">Giá tối đa
+          <select id="budget">
+            <option value="0">Không giới hạn</option>
+            <option value="15000000">15 triệu đồng</option>
+            <option value="20000000">20 triệu đồng</option>
+            <option value="25000000">25 triệu đồng</option>
+          </select>
+        </label>
+        <label class="control" for="sort">Sắp xếp
+          <select id="sort">
+            <option value="price">Giá thấp đến cao</option>
+            <option value="name">Tên A đến Z</option>
+          </select>
+        </label>
+      </div>
+      <div class="categories" role="group" aria-label="Lọc theo danh mục">
+        <button class="category" type="button" data-category="all" aria-pressed="true">Tất cả</button>
+        <button class="category" type="button" data-category="laptop" aria-pressed="false">Laptop</button>
+        <button class="category" type="button" data-category="accessory" aria-pressed="false">Phụ kiện</button>
+      </div>
+      <div class="products" id="products"></div>
+    </section>
+    <p class="footnote">Wireframe tương tác · Giá, thông số và tồn kho lấy từ catalog mẫu trong repo. Hình khối chỉ là chỗ giữ ảnh sản phẩm.</p>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <p class="eyebrow">Chi tiết sản phẩm</p>
+    <h2 id="detail-title"></h2>
+    <p id="detail-copy"></p>
+    <div class="dialog-actions"><button class="secondary" id="close-detail" type="button">Đóng</button></div>
+  </dialog>
+  <script>
+    const products = [
+      { sku: 'L01', name: 'Bút Chì 14', category: 'laptop', price: 18490000, stock: 3, facts: 'RAM 16 GB · SSD 512 GB · 1.420 g' },
+      { sku: 'L02', name: 'Sao Mai 15', category: 'laptop', price: 19490000, stock: 1, facts: 'RAM 16 GB · SSD 512 GB · GPU rời 6 GB' },
+      { sku: 'L03', name: 'Đồi Gió 14', category: 'laptop', price: 20000000, stock: 2, facts: 'RAM 32 GB · SSD 1 TB · GPU rời 4 GB' },
+      { sku: 'L04', name: 'Mực Xanh 16', category: 'laptop', price: 21990000, stock: 3, facts: 'RAM 32 GB · SSD 1 TB · GPU rời 8 GB' },
+      { sku: 'L06', name: 'Đom Đóm 13', category: 'laptop', price: 14990000, stock: 5, facts: 'RAM 8 GB · SSD 256 GB · 1.290 g' },
+      { sku: 'L08', name: 'Tán Lá 14', category: 'laptop', price: 17490000, stock: 4, facts: 'RAM 16 GB · SSD 512 GB' },
+      { sku: 'A01', name: 'Chuột Sỏi A', category: 'accessory', price: 290000, stock: 4, facts: 'Chuột · cổng USB-A' },
+      { sku: 'A02', name: 'Chuột Sỏi C', category: 'accessory', price: 590000, stock: 2, facts: 'Chuột · cổng USB-C' },
+      { sku: 'A03', name: 'Bàn phím Mưa', category: 'accessory', price: 350000, stock: 3, facts: 'Bàn phím · cổng USB-A' },
+    ];
+    const money = value => new Intl.NumberFormat('vi-VN').format(value) + ' đ';
+    const state = { category: 'all' };
+    const list = document.querySelector('#products');
+    const count = document.querySelector('#count');
+    function render() {
+      const query = document.querySelector('#query').value.trim().toLocaleLowerCase('vi');
+      const budget = Number(document.querySelector('#budget').value);
+      const order = document.querySelector('#sort').value;
+      const shown = products.filter(item => {
+        const categoryMatch = state.category === 'all' || item.category === state.category;
+        const queryMatch = !query || `${item.name} ${item.sku}`.toLocaleLowerCase('vi').includes(query);
+        return categoryMatch && queryMatch && (!budget || item.price <= budget);
+      }).sort((a, b) => order === 'name' ? a.name.localeCompare(b.name, 'vi') : a.price - b.price);
+      count.textContent = `${shown.length} sản phẩm`;
+      list.replaceChildren();
+      if (!shown.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        const heading = document.createElement('h3'); heading.textContent = 'Chưa tìm thấy sản phẩm phù hợp';
+        const copy = document.createElement('p'); copy.textContent = 'Thử từ khóa khác hoặc xóa bộ lọc giá.';
+        const reset = document.createElement('button'); reset.className = 'secondary'; reset.type = 'button'; reset.textContent = 'Xóa tìm kiếm và bộ lọc';
+        reset.addEventListener('click', () => { document.querySelector('#query').value = ''; document.querySelector('#budget').value = '0'; state.category = 'all'; document.querySelectorAll('.category').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.category === 'all'))); render(); });
+        empty.append(heading, copy, reset); list.append(empty); return;
+      }
+      for (const item of shown) {
+        const card = document.createElement('article'); card.className = 'product';
+        const art = document.createElement('div'); art.className = `art${item.category === 'accessory' ? ' accessory' : ''}`; art.setAttribute('aria-hidden', 'true');
+        const device = document.createElement('div'); device.className = 'device'; art.append(device);
+        const body = document.createElement('div'); body.className = 'product-body';
+        const meta = document.createElement('div'); meta.className = 'product-meta';
+        const sku = document.createElement('span'); sku.textContent = item.sku;
+        const availability = document.createElement('span'); availability.className = 'stock'; availability.textContent = `Còn ${item.stock}`;
+        meta.append(sku, availability);
+        const heading = document.createElement('h3'); heading.textContent = item.name;
+        const price = document.createElement('p'); price.className = 'price'; price.textContent = money(item.price);
+        const facts = document.createElement('p'); facts.className = 'facts'; facts.textContent = item.facts;
+        const open = document.createElement('button'); open.type = 'button'; open.textContent = 'Xem chi tiết'; open.setAttribute('aria-label', `Xem chi tiết ${item.name}`);
+        open.addEventListener('click', () => { document.querySelector('#detail-title').textContent = `${item.name} · ${item.sku}`; document.querySelector('#detail-copy').textContent = `${money(item.price)} · Còn ${item.stock} sản phẩm. ${item.facts}.`; document.querySelector('#detail').showModal(); });
+        body.append(meta, heading, price, facts, open); card.append(art, body); list.append(card);
+      }
+    }
+    document.querySelectorAll('.category').forEach(button => button.addEventListener('click', () => { state.category = button.dataset.category; document.querySelectorAll('.category').forEach(other => other.setAttribute('aria-pressed', String(other === button))); render(); }));
+    document.querySelector('#query').addEventListener('input', render);
+    document.querySelector('#budget').addEventListener('change', render);
+    document.querySelector('#sort').addEventListener('change', render);
+    document.querySelector('#ask').addEventListener('click', () => {
+      const text = document.querySelector('#need').value.trim();
+      const result = document.querySelector('#assist-result');
+      result.hidden = false;
+      result.textContent = text ? 'Bản vẽ đã nhận nhu cầu. Ở sản phẩm thật, điều kiện sẽ được xác nhận trước khi dùng để lọc.' : 'Nhập một câu ngắn hoặc dùng đường duyệt danh mục bên dưới.';
+      if (!text) document.querySelector('#need').focus();
+    });
+    document.querySelector('#close-detail').addEventListener('click', () => document.querySelector('#detail').close());
+    document.querySelector('#detail').addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
+    render();
+  </script>
+</body>
+</html>
