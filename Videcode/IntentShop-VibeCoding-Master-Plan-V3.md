@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**1/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**2/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -197,13 +197,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-002 · Khoanh vùng tệp cá nhân và mã sinh tự động
 
-**TODO** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-001 DONE
+**DONE** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-001 DONE
 
-- [ ] Khoanh vùng tệp cá nhân và mã sinh tự động. Chỉ đọc và ghi vào biên bản trong hội thoại.
-- [ ] **Đạt khi** · Danh sách loại trừ có tệp môi trường, không chép giá trị.
-- [ ] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
+- [x] Khoanh vùng tệp cá nhân và mã sinh tự động. Chỉ đọc và ghi vào biên bản trong hội thoại.
+- [x] **Đạt khi** · Danh sách loại trừ có tệp môi trường, không chép giá trị.
+- [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Kiểm kê 17 tệp; không có `.env` thật, tệp cá nhân hoặc artifact sinh tự động hiện diện. Danh sách loại trừ gồm `.env`, `.env.*` trừ `.env.example`, `.venv/`, `__pycache__/`, `*.pyc`; không ghi giá trị cấu hình. Danh sách tệp trước/sau trùng khớp.  
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-003"></a>
