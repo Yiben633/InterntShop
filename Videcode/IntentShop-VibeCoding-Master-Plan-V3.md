@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**19/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**20/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -476,12 +476,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### ARC-005 · Vẽ trình tự hai người tranh mua chiếc cuối
 
-**TODO** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-004 DONE
+**DONE** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-004 DONE
 
-- [ ] Vẽ trình tự hai người tranh mua chiếc cuối. Lưu minh chứng vào `docs/qa/S01/ARC-005.md`.
-- [ ] **Đạt khi** · Chỉ một giao dịch được phép đặt thành công.
-- [ ] **Hồi quy** · Lần theo một SKU từ yêu cầu đến dòng đơn. Ghi kết quả quan sát được.
+- [x] Vẽ trình tự hai người tranh mua chiếc cuối. Lưu tại [sơ đồ và giao dịch](../docs/design/ARC-005.md), [biên bản QA](../docs/qa/S01/ARC-005.md).
+- [x] **Đạt khi** · Thiết kế khóa tồn trong transaction, nên chỉ một yêu cầu mua L02 cuối được commit thành công; yêu cầu còn lại nhận `409 OUT_OF_STOCK`.
+- [x] **Hồi quy** · Lần theo SKU L02 từ yêu cầu tới dòng đơn snapshot và biến động kho. Ghi rõ demo chưa có API đặt đơn/DB để chạy T21 thật.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Sơ đồ](../docs/design/ARC-005.md), [QA](../docs/qa/S01/ARC-005.md) · Reference state model PASS cho race, replay thành công, rollback trước commit và thiếu tồn ở giỏ nhiều SKU; chưa có PostgreSQL/API runtime để chạy T21 thật.
 **Bằng chứng** · Sơ đồ hoặc hợp đồng có ví dụ. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục sơ đồ hoặc hợp đồng trước thay đổi.
 
