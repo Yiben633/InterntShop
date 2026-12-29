@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**4/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**5/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -239,13 +239,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-005 · So sánh trạng thái kho sau khảo sát
 
-**TODO** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-004 DONE
+**DONE** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-004 DONE
 
-- [ ] So sánh trạng thái kho sau khảo sát. Chỉ đọc và ghi vào biên bản trong hội thoại.
-- [ ] **Đạt khi** · Không có thay đổi do năm bước khảo sát gây ra.
-- [ ] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
+- [x] So sánh trạng thái kho sau khảo sát. Chỉ đọc và ghi vào biên bản trong hội thoại.
+- [x] **Đạt khi** · Không có thay đổi do năm bước khảo sát gây ra.
+- [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. `main` và `origin/main` cùng tại `9f35c9e`; working tree sạch, không có staged/untracked, và 18 đường dẫn trên đĩa khớp 18 tệp Git. Các commit cập nhật tiến độ là phần ghi nhận nghiệm thu được người dùng yêu cầu; không có thay đổi ngoài ý muốn.  
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 **Phạm vi và người dùng** · INI-006 đến INI-010
