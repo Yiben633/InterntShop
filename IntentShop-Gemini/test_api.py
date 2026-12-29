@@ -68,6 +68,14 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.results(amount_vnd=19780000,budget_op="lt")).json()["items"],[])
         self.assertEqual(len((await self.results(amount_vnd=19780000)).json()["items"]),1)
 
+    async def test_under_vs_at_most_boundary(self):
+        filters=dict(amount_vnd=20000000,budget_scope="laptop",ram_gb=32,
+                     vram_gb=None,discrete=False,mouse=False,purposes=[])
+        under=(await self.results(budget_op="lt",**filters)).json()["items"]
+        at_most=(await self.results(budget_op="lte",**filters)).json()["items"]
+        self.assertEqual(under,[])
+        self.assertEqual([row["sku"] for row in at_most],["L03"])
+
     async def test_missing_weight(self):
         rows = (await self.results(ram_gb=16,vram_gb=None,discrete=False,mouse=False,weight_g=1500)).json()["items"]
         self.assertEqual([r["sku"] for r in rows],["L01"])

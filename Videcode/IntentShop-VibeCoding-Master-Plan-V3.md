@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**17/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**18/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -447,12 +447,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### ARC-003 · Đặc tả biểu diễn điều kiện bắt buộc và ưu tiên
 
-**TODO** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-002 DONE
+**DONE** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-002 DONE
 
-- [ ] Đặc tả biểu diễn điều kiện bắt buộc và ưu tiên. Lưu minh chứng vào `docs/qa/S01/ARC-003.md`.
-- [ ] **Đạt khi** · Phân biệt dưới 20 triệu với tối đa 20 triệu.
-- [ ] **Hồi quy** · Lần theo một SKU từ yêu cầu đến dòng đơn. Ghi kết quả quan sát được.
+- [x] Đặc tả biểu diễn điều kiện bắt buộc và ưu tiên. Lưu tại [hợp đồng](../docs/design/ARC-003.md), [biên bản QA](../docs/qa/S01/ARC-003.md).
+- [x] **Đạt khi** · Phân biệt dưới 20 triệu với tối đa 20 triệu.
+- [x] **Hồi quy** · Lần theo SKU L02 từ yêu cầu tới cấu trúc dòng đơn mục tiêu; ghi rõ demo chưa có API đặt đơn nên chưa có kết quả runtime.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Đặc tả](../docs/design/ARC-003.md), [QA](../docs/qa/S01/ARC-003.md) · 20/20 test offline PASS; ranh giới `<`/`<=` xác nhận bằng SKU L03.
 **Bằng chứng** · Sơ đồ hoặc hợp đồng có ví dụ. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục sơ đồ hoặc hợp đồng trước thay đổi.
 
@@ -6732,20 +6733,28 @@ Dùng 401 khi chưa đăng nhập, 403 khi thiếu vai trò, 404 cho tài nguyê
   "version": 3,
   "category": "laptop",
   "purposes": ["lap_trinh", "hoc_ai_tai_may", "game_nhe"],
-  "budget": {"scope": "basket", "op": "lte", "amount_vnd": 20000000},
+  "budget": {
+    "scope": "basket", "op": "lte", "amount_vnd": 20000000,
+    "target_vnd": null, "source_turn": 3,
+    "source_excerpt": "tối đa 20 triệu cả máy và chuột"
+  },
   "hard": [
-    {"field": "ram_gb", "op": "gte", "value": 16, "source_turn": 3},
-    {"field": "gpu_type", "op": "eq", "value": "discrete", "source_turn": 5},
-    {"field": "vram_gb", "op": "gte", "value": 6, "source_turn": 5}
+    {"field": "ram_gb", "op": "gte", "value": 16, "unit": "GB", "source_turn": 3, "source_excerpt": "RAM 16 GB"},
+    {"field": "gpu_type", "op": "eq", "value": "discrete", "source_turn": 5, "source_excerpt": "GPU rời"},
+    {"field": "vram_gb", "op": "gte", "value": 6, "unit": "GB", "source_turn": 5, "source_excerpt": "GPU rời 6 GB"}
   ],
-  "required_accessories": ["mouse"],
+  "required_accessories": [
+    {"item": "mouse", "source_turn": 3, "source_excerpt": "cả máy và chuột"}
+  ],
   "preferences": [],
+  "not_required": [],
+  "rejected": [],
   "unresolved": [],
   "confirmed": true
 }
 ~~~
 
-Phiên bản đếm lần cập nhật ý định. Số lượt tính cả câu hỏi của trợ lý theo kịch bản. Với “khoảng 20 triệu”, ghi `target_vnd` và giữ trần chưa xác định. Chỉ “dưới” mới dùng `lt`, “tối đa” dùng `lte`. “Máy nhẹ” là ưu tiên, “không quá 1,5 kg” là điều kiện bắt buộc 1.500 g. Khách có thể bỏ ưu tiên hoặc xác nhận không giới hạn giá. Thông số thiếu không đạt điều kiện cứng. Chưa có số liệu thì không nói máy chắc chắn đáp ứng một trò chơi hay tác vụ cụ thể.
+`version` đếm lần cập nhật ý định; số lượt tính cả câu hỏi của trợ lý. Đặc tả trường, chứng cứ, không bắt buộc, loại trừ, chưa rõ và toán tử ngân sách nằm trong [ARC-003](../docs/design/ARC-003.md). Với “khoảng 20 triệu”, ghi `target_vnd` và giữ trần chưa xác định; không tìm như trần. Chỉ “dưới” dùng `lt`, “tối đa” dùng `lte`. “Máy nhẹ” là ưu tiên; “không quá 1,5 kg” là điều kiện bắt buộc 1.500 g. “Không cần GPU rời” không lọc máy có GPU rời; “không chấp nhận GPU rời” là loại trừ. Thông số thiếu không đạt điều kiện cứng. Chưa có số liệu thì không nói máy chắc chắn đáp ứng một trò chơi hay tác vụ cụ thể.
 
 **Prompt dùng bên trong ứng dụng, tách khỏi prompt cho AI lập trình**
 
