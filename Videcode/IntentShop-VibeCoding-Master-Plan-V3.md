@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**2/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**3/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -211,13 +211,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-003 · Kiểm kê Git, Node, Python và Docker
 
-**TODO** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-002 DONE
+**DONE** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-002 DONE
 
-- [ ] Kiểm kê Git, Node, Python và Docker. Chỉ đọc và ghi vào biên bản trong hội thoại.
-- [ ] **Đạt khi** · Thiếu công cụ nào ghi rõ công cụ đó, chưa tự cài.
-- [ ] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
+- [x] Kiểm kê Git, Node, Python và Docker. Chỉ đọc và ghi vào biên bản trong hội thoại.
+- [x] **Đạt khi** · Thiếu công cụ nào ghi rõ công cụ đó, chưa tự cài.
+- [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Git 2.53.0.windows.2, Node v24.18.0, npm 11.16.0; `py` có Python 3.14.5 và 3.14.3, không thấy 3.12; lệnh `python`/`python3` là alias Microsoft Store. Docker CLI 29.6.2 có, daemon không truy cập được; không cài hay khởi động. Danh sách 18 tệp trước/sau giống nhau.  
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-004"></a>
