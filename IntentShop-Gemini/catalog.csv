@@ -1,0 +1,13 @@
+sku,name,category,price_vnd,stock,active,ram_gb,ssd_gb,weight_g,gpu_type,vram_gb,ports,requires_port,tags,source
+L01,Bút Chì 14,laptop,18490000,3,1,16,512,1420,integrated,0,USB-A+USB-C,,lap_trinh+van_phong,synthetic
+L02,Sao Mai 15,laptop,19490000,1,1,16,512,2150,discrete,6,USB-A+USB-C,,lap_trinh+gpu_roi,synthetic
+L03,Đồi Gió 14,laptop,20000000,2,1,32,1024,1850,discrete,4,USB-C,,lap_trinh+da_nhiem,synthetic
+L04,Mực Xanh 16,laptop,21990000,3,1,32,1024,2350,discrete,8,USB-A+USB-C,,do_hoa+gpu_roi,synthetic
+L05,Bờ Cát 15,laptop,17990000,0,1,16,512,1900,discrete,6,USB-A,,gpu_roi,synthetic
+L06,Đom Đóm 13,laptop,14990000,5,1,8,256,1290,integrated,0,USB-C,,van_phong,synthetic
+L07,Hải Đăng 15,laptop,16990000,2,0,16,512,1800,discrete,6,USB-A,,lap_trinh+gpu_roi,synthetic
+L08,Tán Lá 14,laptop,17490000,4,1,16,512,,integrated,0,USB-A,,lap_trinh,synthetic
+A01,Chuột Sỏi A,mouse,290000,4,1,,,,,,,USB-A,chuot,synthetic
+A02,Chuột Sỏi C,mouse,590000,2,1,,,,,,,USB-C,chuot,synthetic
+A03,Bàn phím Mưa,keyboard,350000,3,1,,,,,,,USB-A,ban_phim,synthetic
+A04,Chuột Sương A,mouse,190000,0,1,,,,,,,USB-A,chuot,synthetic

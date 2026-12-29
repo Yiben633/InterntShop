@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IntentShop · Tìm laptop</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7fa;color:#172738;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main,header{width:min(920px,92%);margin:auto}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid #dae0e7;font-size:20px;letter-spacing:-.6px}
+header b span{color:#00765f}
+main{padding:clamp(32px,6vw,66px) 0}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(30px,5vw,46px);letter-spacing:-1.8px;line-height:1.2;margin:0 0 12px}
+h2{font-size:22px;letter-spacing:-.6px;margin:0 0 16px}
+p,small,header a{color:#506172}
+a{font-size:15px;letter-spacing:0}
+section,article{background:white;border:1px solid #dfe5eb;border-radius:18px;padding:clamp(16px,3vw,28px);margin:22px 0;box-shadow:0 4px 16px #20324906}
+textarea,button,input,select{font:inherit;border-radius:10px}
+textarea,select,input{color:inherit;border:1px solid #cbd5df;background:#fff;padding:10px 12px;min-width:0;width:100%}
+textarea{resize:vertical;display:block;margin:0 0 16px;font-size:17px}
+input[type=checkbox]{width:18px;height:18px;accent-color:#00765f;vertical-align:middle}
+button{background:#006c59;border:0;color:white;font-weight:600;cursor:pointer;padding:12px 22px}
+button:hover{background:#005445}button:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid #59adc0;outline-offset:2px}
+label{font-size:14px;font-weight:550}
+label>input:not([type=checkbox]),select{display:block;margin-top:6px;font-weight:400;font-size:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0}
+.wide{grid-column:1/-1}
+article{margin:12px 0}
+article strong{color:#006c59;font-size:20px}
+article p{margin:8px 0}
+#note{background:#edf7f3;padding:12px 14px;border-radius:10px;color:#18584b}
+#msg{color:#a23427}#msg:empty,#results:empty{display:none}
+#status{color:#006c59}
+@media(max-width:680px){.grid{grid-template-columns:1fr 1fr}.row{gap:12px}button{width:100%}.grid label:first-child{grid-column:1/-1}main{padding-top:32px}h1{letter-spacing:-1px}}
+</style>
+<header><b>Intent<span>Shop</span></b><a href="/docs">Tài liệu API</a></header>
+<main>
+<h1>Tìm laptop theo nhu cầu</h1>
+<p>Thử trên 12 sản phẩm giả lập. Chỉ nhập nhu cầu và cấu hình, tránh thông tin cá nhân.</p>
+<section>
+<form id="parse">
+<label for="text">Bạn định dùng máy để làm gì?</label>
+<textarea id="text" rows="3" maxlength="600" required>Mình cần laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột.</textarea>
+<div class="row"><small id="status">Đang kiểm tra chế độ…</small><button id="send" disabled>Phân tích nhu cầu</button></div>
+</form>
+</section>
+<section id="review" hidden>
+<h2>Kiểm tra điều kiện tìm kiếm</h2>
+<p id="note"></p>
+<form id="search">
+<div class="grid">
+<label>Ngân sách (đồng)<input id="amount" type="number" min="1" max="10000000000" placeholder="Chưa đặt trần"></label>
+<label>Giới hạn<select id="op" required><option value="">Chọn mức</option><option value="lt">Dưới</option><option value="lte">Tối đa</option><option value="none">Không giới hạn</option></select></label>
+<label>Phạm vi<select id="scope" required><option value="">Chọn phạm vi</option><option value="basket">Cả bộ</option><option value="laptop">Riêng laptop</option></select></label>
+<label>RAM tối thiểu (GB)<input id="ram" type="number" min="1" max="4096"></label>
+<label>VRAM tối thiểu (GB)<input id="vram" type="number" min="1" max="1024"></label>
+<label>Cân nặng tối đa (g)<input id="weight" type="number" min="1" max="30000"></label>
+<label class="wide">Mục đích sử dụng, cách nhau bằng dấu phẩy<input id="purpose" maxlength="500"></label>
+<label><input id="gpu" type="checkbox"> Cần GPU rời</label>
+<label><input id="mouse" type="checkbox"> Kèm chuột</label>
+</div>
+<div class="row"><small>Tổng tiền tính theo giá mẫu trong kho.</small><button id="go">Xác nhận và tìm</button></div>
+</form></section>
+<p id="msg" role="alert"></p>
+<div id="results" aria-live="polite"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), show=(id,t)=>$(id).textContent=t
+const money=n=>new Intl.NumberFormat('vi-VN').format(n)+' đ'
+const val=id=>$(id).value?Number($(id).value):null
+let rev=0
+function invalidate(){rev++;$('results').replaceChildren();show('msg','')}
+$('text').oninput=()=>{invalidate();$('review').hidden=true}
+$('search').oninput=invalidate
+$('op').onchange=()=>{$('amount').disabled=$('op').value==='none';$('amount').required=!$('amount').disabled}
+async function api(path,body){
+ const r=await fetch('/api/v1/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error?.message||'Không thực hiện được yêu cầu.')
+ return data
+}
+function element(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+api('health/ready').then(x=>{
+ show('status',x.mode==='gemini'?'Gemini · Kiểm tra hạn mức Free Tier trước khi gửi.':x.config_warning?'Chưa có khóa Gemini · Đang dùng quy tắc cục bộ':'Quy tắc cục bộ · Không gọi AI')
+ $('send').disabled=false
+}).catch(()=>show('status','Không kết nối được máy chủ. Hãy tải lại trang.'))
+$('parse').onsubmit=async e=>{
+ e.preventDefault(); invalidate(); const ticket=rev
+ $('review').hidden=true;$('send').disabled=true;show('send','Đang phân tích…')
+ try{
+  const d=await api('ai/intent',{text:$('text').value})
+  if(ticket!==rev)return
+  const x=d.intent
+  for(const [id,v] of Object.entries({amount:x.amount_vnd,ram:x.ram_gb,vram:x.vram_gb,weight:x.weight_g,purpose:x.purposes.join(', '),op:x.budget_op==='approx'?'':x.budget_op,scope:x.budget_scope==='unknown'?(x.mouse&&x.amount_vnd?'':'basket'):x.budget_scope}))$(id).value=v??''
+  $('op').onchange();$('gpu').checked=x.discrete;$('mouse').checked=x.mouse
+  const mode=d.mode==='gemini'?'Gemini':('Quy tắc cục bộ'+(d.warning?' ('+d.warning+')':''))
+  show('note',mode+' · '+(d.question||'Kiểm tra lại các điều kiện trước khi tìm.'))
+  $('review').hidden=false;$('review').scrollIntoView({block:'nearest'})
+ }catch(err){if(ticket===rev)show('msg',err.message)}
+ finally{$('send').disabled=false;show('send','Phân tích nhu cầu')}
+}
+$('search').onsubmit=async e=>{
+ e.preventDefault();invalidate();const ticket=rev
+ $('go').disabled=true;show('go','Đang tìm…')
+ const body={confirmed:true,amount_vnd:$('op').value==='none'?null:val('amount'),budget_op:$('op').value,budget_scope:$('scope').value,ram_gb:val('ram'),vram_gb:val('vram'),weight_g:val('weight'),mouse:$('mouse').checked,discrete:$('gpu').checked,purposes:$('purpose').value.split(',').map(x=>x.trim()).filter(Boolean)}
+ try{
+  const r=await api('ai/recommendations',body)
+  if(ticket!==rev)return
+  const out=$('results')
+  const kind={hybrid:'Từ khóa và ngữ nghĩa · Gemini',keyword:'Từ khóa',filters:'Bộ lọc'}[r.mode]
+  element(out,'h2','Kết quả phù hợp')
+  element(out,'p',kind+(r.warning?' ('+r.warning+')':'')+' · '+r.message)
+  for(const item of r.items){
+   const card=element(out,'article',''),row=element(card,'div','');row.className='row'
+   element(row,'h3',item.name+' · '+item.sku)
+   element(row,'strong',money(item.total_vnd))
+   element(card,'p',item.facts.join(' · '))
+   if(item.mouse)element(card,'p','Laptop '+money(item.price_vnd)+' + '+item.mouse.name+' '+money(item.mouse.price_vnd))
+   if(item.budget_left_vnd!==null)element(card,'small','Còn '+money(item.budget_left_vnd)+' theo trần '+(body.budget_scope==='basket'?'cả bộ':'riêng máy'))
+  }
+  out.scrollIntoView({block:'start'})
+ }catch(err){if(ticket===rev)show('msg',err.message)}
+ finally{$('go').disabled=false;show('go','Xác nhận và tìm')}
+}
+</script>
+</html>

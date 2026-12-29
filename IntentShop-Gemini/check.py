@@ -1,0 +1,73 @@
+"""Kiểm cấu trúc kế hoạch và các giả định của bộ mẫu. Chạy ngoại tuyến, chỉ đọc."""
+from pathlib import Path
+from collections import Counter
+import csv
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent
+PLAN = ROOT / "IntentShop-VibeCoding-Master-Plan-V3.md"
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit("LỖI · " + message)
+
+def rows(name):
+    with (ROOT / name).open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+def plan_check():
+    doc = PLAN.read_text(encoding="utf-8")
+    cards = re.findall(r"^#### ([A-Z]+-\d{3}) · (.+)\n\n\*\*([A-Z_]+)\*\* · (M\d\d) · (.+)$", doc, re.M)
+    require(len(cards) == len({c[0] for c in cards}) == 450, "Số lượng hoặc mã thẻ sai")
+    require(len(re.findall(r"^### NT-\d\d ·",doc,re.M))==16,"Số phiếu module sai")
+    require(len(re.findall(r"^### G\d\d ·",doc,re.M))==12,"Số phiếu giai đoạn sai")
+    for a,b in zip(cards,cards[1:]):
+        require(a[0]+" DONE" in b[4], "Kiểm tra phụ thuộc của " + b[0])
+        if a[3] != b[3]:
+            require("NT-"+a[3][1:]+" GO" in b[4], "Thiếu phiếu trước "+b[0])
+    found = Counter(c[2] for c in cards)
+    print("Kế hoạch · 450 mã duy nhất, 16 phiếu module, 12 phiếu giai đoạn.")
+    print("Tiến độ theo thẻ ·",found["DONE"],"/ 450 DONE")
+    for code,title,status,mod,dep in cards:
+        if status != "DONE":
+            print("Thẻ đầu chưa xong ·",mod,code,title,"—",status)
+            print(dep,"· Đối chiếu biên bản và phiếu GO thủ công trước khi làm.")
+            break
+    else:
+        print("Kiểm tra lại phiếu NT-16 và G12.")
+    return cards
+
+def data_check():
+    raw = rows("catalog.csv")
+    items = {r["sku"]:r for r in raw}
+    require(len(items)==len(raw)==12, "Bộ nhỏ cần 12 SKU duy nhất")
+    require(sum(int(r["stock"]) for r in raw)==29,"T03 tổng tồn sai")
+    require(all(int(r["stock"])>=0 and int(r["price_vnd"])>0 for r in raw),"Giá hoặc tồn sai")
+    offered = [r for r in raw if r["active"]=="1" and int(r["stock"])>0]
+    laptops = [r for r in offered if r["category"]=="laptop"]
+    def price(r):
+        return int(r["price_vnd"])
+    def sku(rs):
+        return sorted(r["sku"] for r in rs)
+    require(sku(r for r in laptops if price(r)<20000000)==["L01","L02","L06","L08"],"T04 biên dưới")
+    require(sku(r for r in laptops if price(r)<=20000000)==["L01","L02","L03","L06","L08"],"T05 biên bằng")
+    require(sku(r for r in laptops if int(r["ram_gb"])>=16 and r["weight_g"] and int(r["weight_g"])<=1500)==["L01"],"T11 khối lượng")
+    gpu = [r for r in laptops if r["gpu_type"]=="discrete" and int(r["vram_gb"])>=6]
+    require(sku(r for r in gpu if price(r)<=20000000)==["L02"],"T12 VRAM")
+    require(sku(r for r in laptops if price(r)<=20000000 and int(r["ram_gb"])>=32)==["L03"],"T14 RAM")
+    require(not any(int(r["ram_gb"])>=64 for r in laptops),"T16 vô nghiệm")
+    pairs=sorted((price(r)+price(a),r["sku"],a["sku"]) for r in gpu if int(r["ram_gb"])>=16
+                 for a in offered if a["category"]=="mouse" and a["requires_port"] in r["ports"].split("+"))
+    require([p for p in pairs if p[0]<=20000000]==[(19780000,"L02","A01")],"T17 bộ máy và chuột")
+    require(pairs[0][0]-19700000==80000,"T18 chênh lệch")
+    require(pairs[0][0]+price(items["A03"])==20130000,"T19 giỏ có sẵn")
+    require([r["case_id"] for r in rows("acceptance.csv")]==[f"T{i:02}" for i in range(1,35)],"Danh sách ca thử sai")
+    print("Dữ liệu · 12 SKU, tồn 29, 34 ca được liệt kê. Bộ L02 + A01 đúng 19.780.000 đồng.")
+    print("Đây là kiểm tra file và số liệu mẫu. Chưa chạy các ca nghiệm thu ứng dụng.")
+
+if __name__=="__main__":
+    plan_check()
+    data_check()
