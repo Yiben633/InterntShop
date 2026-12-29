@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**3/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**4/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -225,13 +225,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-004 · Tìm lệnh kiểm tra nền và ghi kết quả hiện có
 
-**TODO** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-003 DONE
+**DONE** · M01 · Khảo sát chỉ đọc · Điều kiện đầu vào · INI-003 DONE
 
-- [ ] Tìm lệnh kiểm tra nền và ghi kết quả hiện có. Chỉ đọc và ghi vào biên bản trong hội thoại.
-- [ ] **Đạt khi** · Phân biệt kiểm tra hỏng với chưa có lệnh chạy.
-- [ ] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
+- [x] Tìm lệnh kiểm tra nền và ghi kết quả hiện có. Chỉ đọc và ghi vào biên bản trong hội thoại.
+- [x] **Đạt khi** · Phân biệt kiểm tra hỏng với chưa có lệnh chạy.
+- [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. `py check.py` thoát 0. `py -m unittest -v test_api` chưa chạy ca nào vì thiếu `httpx`; không cài phụ thuộc. Lệnh live không chạy vì có thể gọi Gemini tính phí. Artifact `__pycache__` phát sinh trong lần thử đã được xóa; danh sách 18 tệp và working tree trở lại như trước. Ghi chú: `check.py` đọc bản kế hoạch đóng gói cũ trong `IntentShop-Gemini/`.  
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-005"></a>
