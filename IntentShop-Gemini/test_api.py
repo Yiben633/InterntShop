@@ -127,6 +127,16 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(doc["content"]["parts"][0]["text"].startswith("title: none | text: "))
             self.assertTrue(query["content"]["parts"][0]["text"].startswith("task: search result | query: "))
 
+    async def test_embeddings_only_receive_eligible_candidates(self):
+        self.live_fixture()
+        with patch.object(provider,"similarity",return_value=[0.9]) as similarity:
+            result=await self.results()
+            self.assertEqual([row["sku"] for row in result.json()["items"]],["L02"])
+            docs=similarity.call_args.args[1]
+            self.assertEqual(len(docs),1)
+            self.assertIn("Sao Mai 15",docs[0])
+            self.assertNotIn("Đồi Gió 14",str(docs))
+
     async def test_dimension_fallback(self):
         self.live_fixture()
         with patch.object(provider, "vectors", side_effect=[((1,2),)*6, ((1,2,3),)]):

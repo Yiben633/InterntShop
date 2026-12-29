@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**15/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**16/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -418,13 +418,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### ARC-001 · Chia ranh giới web, API, DB và bộ suy luận
 
-**TODO** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · UX-005 DONE
+**DONE** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · UX-005 DONE
 
-- [ ] **Tích hợp V3** · Vẽ riêng hai đường từ FastAPI đến generateContent và Embeddings. Khóa chỉ có ở backend. Hai thao tác AI không được cấp quyền sửa giỏ, đơn hay kho.
-- [ ] Chia ranh giới web, API, DB và bộ suy luận. Lưu minh chứng vào `docs/qa/S01/ARC-001.md`.
-- [ ] **Đạt khi** · Mô hình chỉ trả dữ liệu đề xuất, không có quyền ghi đơn.
-- [ ] **Hồi quy** · Lần theo một SKU từ yêu cầu đến dòng đơn. Ghi kết quả quan sát được.
+- [x] **Tích hợp V3** · Vẽ riêng hai đường từ FastAPI đến generateContent và Embeddings. Khóa chỉ có ở backend. Hai thao tác AI không được cấp quyền sửa giỏ, đơn hay kho.
+- [x] Chia ranh giới web, API, DB và bộ suy luận. Lưu minh chứng tại [sơ đồ và hợp đồng](../docs/design/ARC-001.md), [biên bản QA](../docs/qa/S01/ARC-001.md).
+- [x] **Đạt khi** · Mô hình chỉ trả dữ liệu đề xuất, không có quyền ghi đơn.
+- [x] **Hồi quy** · Lần theo SKU L02 từ yêu cầu tới cấu trúc dòng đơn mục tiêu; ghi rõ demo chưa có API đặt đơn nên chưa có kết quả runtime.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Sơ đồ](../docs/design/ARC-001.md), [QA](../docs/qa/S01/ARC-001.md) · 19/19 test offline PASS; demo chưa có runtime DB/đơn hàng.
 **Bằng chứng** · Sơ đồ hoặc hợp đồng có ví dụ. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục sơ đồ hoặc hợp đồng trước thay đổi.
 

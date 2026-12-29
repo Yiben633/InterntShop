@@ -260,13 +260,14 @@ def recommend(data: Search):
     scores = {k:0.0 for k in matches}
     if query:
         mode = "keyword"
-        docs = [describe(r) for r in MACHINES]
-        keyword = {p["sku"]:len(tokens(query)&tokens(t)) for p,t in zip(MACHINES,docs)}
+        eligible = [r for r in MACHINES if r["sku"] in matches]
+        docs = [describe(r) for r in eligible]
+        keyword = {p["sku"]:len(tokens(query)&tokens(t)) for p,t in zip(eligible,docs)}
         ranks = [sorted(matches,key=lambda k: (-keyword[k],k))]
         if provider.enabled():
             try:
                 values = provider.similarity(query,docs)
-                semantic = {p["sku"]:v for p,v in zip(MACHINES,values)}
+                semantic = {p["sku"]:v for p,v in zip(eligible,values)}
                 ranks.append(sorted(matches,key=lambda k:(-semantic[k],k)))
                 mode = "hybrid"
             except provider.Unavailable as exc:
