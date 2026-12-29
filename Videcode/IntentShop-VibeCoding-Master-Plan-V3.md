@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**6/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**7/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -269,13 +269,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-007 · Lập bảng quyền cho khách, người mua và quản trị
 
-**TODO** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-006 DONE
+**DONE** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-006 DONE
 
-- [ ] Lập bảng quyền cho khách, người mua và quản trị. Lưu minh chứng vào `docs/qa/S01/INI-007.md`.
-- [ ] **Đạt khi** · Tài khoản B không đọc hội thoại hay đơn riêng của A.
-- [ ] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
+- [x] Lập bảng quyền cho khách, người mua và quản trị. Lưu minh chứng vào `docs/qa/S01/INI-007.md`.
+- [x] **Đạt khi** · Tài khoản B không đọc hội thoại hay đơn riêng của A.
+- [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Ma trận guest/buyer/admin, quy tắc chủ sở hữu backend, ca T02/T29 và rà soát 13 chiều ở `docs/qa/S01/INI-007.md`; runtime chưa chạy vì demo chưa có tài khoản/phân quyền.  
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-008"></a>
