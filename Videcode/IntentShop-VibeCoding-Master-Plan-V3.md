@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**12/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**13/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -368,13 +368,15 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### UX-003 · Vẽ thẻ kết quả kèm lý do và bảng so sánh
 
-**TODO** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-002 DONE
+**DONE** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-002 DONE
 
-- [ ] Vẽ thẻ kết quả kèm lý do và bảng so sánh. Lưu minh chứng vào `docs/qa/S01/UX-003.md`.
-- [ ] **Đạt khi** · Hai máy thiếu cân nặng hiện chưa rõ thay vì 0 g.
+- [x] Vẽ thẻ kết quả kèm lý do và bảng so sánh. Lưu minh chứng vào `docs/qa/S01/UX-003.md`.
+- [x] **Đạt khi** · Hai máy thiếu cân nặng hiện chưa rõ thay vì 0 g.
 - [ ] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Khung hình và kết quả đi thử. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · Wireframe và kiểm tra tĩnh được ghi tại [UX-003](../docs/qa/S01/UX-003.md). Người dùng nghiệm thu ngày 2026-12-29.
+**Bản kiểm tra** · [UX-003](../docs/qa/S01/UX-003.md) · HTML/fixture đạt kiểm tra tĩnh; hồi quy hiển thị trực tiếp ở 360 px và desktop vẫn NOT RUN do browser policy chặn file cục bộ. Người dùng nghiệm thu với giới hạn này.
+
 **Nếu lỗi** · Trở về khung hình đã duyệt.
 
 <a id="ux-004"></a>

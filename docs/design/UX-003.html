@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f7f4">
+  <title>IntentShop · UX-003 · Kết quả và so sánh</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182d29;
+      --muted: #5d716c;
+      --line: #dce6e1;
+      --paper: #fff;
+      --canvas: #f5f7f4;
+      --green: #08775f;
+      --green-dark: #075946;
+      --mint: #e6f3ed;
+      --amber: #82580d;
+      --amber-bg: #fff5dd;
+      --focus: #0c75c9;
+      --radius: 18px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); font-size: 16px; line-height: 1.5; }
+    button, a { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button { min-height: 44px; border: 0; border-radius: 11px; padding: 10px 16px; color: white; background: var(--green); font-weight: 750; cursor: pointer; }
+    button:hover { background: var(--green-dark); }
+    a { color: var(--green-dark); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .wrap { width: min(1080px, calc(100% - 40px)); margin-inline: auto; }
+    .topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .brand { font-size: 21px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
+    .brand span { color: var(--green); }
+    .step { color: var(--muted); font-size: 13px; font-weight: 750; }
+    main { padding: 40px 0 50px; }
+    .eyebrow { margin: 0 0 8px; color: var(--green); font-size: 12px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 10px; font-size: clamp(34px, 5vw, 50px); line-height: 1.08; letter-spacing: -1.8px; }
+    h2 { margin-bottom: 4px; font-size: 25px; letter-spacing: -.6px; }
+    .lede { max-width: 720px; margin-bottom: 22px; color: var(--muted); font-size: 17px; }
+    .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .tag { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px; border-radius: 999px; color: #155f49; background: var(--mint); font-size: 12px; font-weight: 800; }
+    .tag.fixture { color: var(--amber); background: var(--amber-bg); }
+    .panel { margin: 14px 0; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: 0 10px 32px #183c2e08; }
+    .results-head { display: flex; justify-content: space-between; gap: 14px; align-items: end; margin-bottom: 16px; }
+    .results-head p { margin: 0; color: var(--muted); font-size: 14px; }
+    .test-note { margin: 0 0 16px; padding: 12px 14px; border-left: 4px solid #c99b3c; border-radius: 8px; color: #63470f; background: var(--amber-bg); font-size: 13px; }
+    .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .result-card { min-width: 0; padding: 17px; border: 1px solid var(--line); border-radius: 15px; background: #fff; }
+    .result-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 11px; }
+    .rank { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 50%; color: var(--green-dark); background: var(--mint); font-weight: 850; }
+    .result-name { min-width: 0; flex: 1; }
+    .result-name h3 { overflow-wrap: anywhere; margin: 0 0 2px; font-size: 18px; }
+    .result-name small { color: var(--muted); font-size: 12px; }
+    .price { margin: 0 0 11px; color: var(--green-dark); font-size: 20px; font-weight: 850; letter-spacing: -.3px; }
+    .price.unknown { color: #687771; font-size: 16px; }
+    .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 13px; padding: 0; list-style: none; }
+    .facts li { padding: 5px 8px; border-radius: 8px; color: #435b53; background: #f1f5f2; font-size: 12px; }
+    .weight { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid #ead8ae; border-radius: 11px; color: #63470f; background: #fffaf0; }
+    .weight-icon { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: white; background: #9c6a0c; font-size: 14px; font-weight: 900; }
+    .weight strong { display: block; margin-bottom: 2px; font-size: 14px; }
+    .weight small { display: block; color: #765619; font-size: 12px; }
+    details.reason { margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line); }
+    details.reason summary { min-height: 32px; color: var(--green-dark); font-size: 13px; font-weight: 800; cursor: pointer; }
+    details.reason p { margin: 7px 0 0; color: var(--muted); font-size: 13px; }
+    .compare-head { display: flex; justify-content: space-between; gap: 14px; align-items: end; margin-bottom: 13px; }
+    .compare-head p { margin: 0; color: var(--muted); font-size: 14px; }
+    .table-help { display: none; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+    .table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+    table { width: 100%; min-width: 590px; border-collapse: collapse; text-align: left; }
+    caption { padding: 0; height: 0; overflow: hidden; text-align: left; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    thead th { color: #36534a; background: #f1f6f3; font-size: 13px; }
+    tbody th { width: 25%; color: var(--muted); font-size: 13px; font-weight: 750; }
+    tbody td { min-width: 190px; font-size: 14px; }
+    tr:last-child th, tr:last-child td { border-bottom: 0; }
+    .unknown-text { color: #765619; font-weight: 800; }
+    .compare-note { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; color: #155f49; background: var(--mint); font-size: 13px; }
+    .source-check { margin: 14px 0 0; padding: 15px 16px; border: 1px solid var(--line); border-radius: 13px; background: #fbfdfb; }
+    .source-check h3 { margin-bottom: 5px; font-size: 15px; }
+    .source-check p { margin-bottom: 0; color: var(--muted); font-size: 13px; }
+    .actions { display: flex; justify-content: flex-end; margin-top: 17px; }
+    .action-link { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 10px 16px; border-radius: 11px; color: white; background: var(--green); font-weight: 750; text-decoration: none; }
+    .action-link:hover { color: white; background: var(--green-dark); }
+    @media (max-width: 720px) {
+      .wrap { width: min(100% - 28px, 560px); }
+      .topbar { height: 62px; }
+      main { padding-top: 29px; }
+      h1 { font-size: 36px; letter-spacing: -1.1px; }
+      h2 { font-size: 22px; }
+      .lede { font-size: 15px; }
+      .panel { padding: 16px; }
+      .results-head, .compare-head { display: block; }
+      .results-head .tag, .compare-head .tag { margin-top: 8px; }
+      .cards { grid-template-columns: 1fr; gap: 10px; }
+      .result-card { padding: 14px; }
+      .table-help { display: block; }
+      .actions .action-link { width: 100%; }
+    }
+    @media (max-width: 390px) {
+      .wrap { width: calc(100% - 24px); }
+      .panel { padding: 14px; }
+      .result-card { padding: 12px; }
+      .price { font-size: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar wrap">
+    <a class="brand" href="#top" aria-label="IntentShop, về đầu trang">Intent<span>Shop</span></a>
+    <span class="step">Kết quả · Bước 3 / 3</span>
+  </header>
+  <main class="wrap" id="top">
+    <p class="eyebrow">Theo điều kiện đã xác nhận</p>
+    <h1>Hai lựa chọn để xem kỹ hơn.</h1>
+    <p class="lede">Lý do bám vào dữ liệu có sẵn. Khi thiếu thông số, màn hình nói rõ là chưa biết thay vì gán giá trị 0.</p>
+
+    <section class="panel" aria-labelledby="results-title">
+      <div class="results-head">
+        <div>
+          <p class="eyebrow">Kết quả gợi ý</p>
+          <h2 id="results-title">Hai mẫu kiểm tra trạng thái thiếu dữ liệu</h2>
+          <p>Cân nặng của cả hai fixture được đặt thành `null`.</p>
+        </div>
+        <span class="tag fixture">Fixture UI · chưa gọi API</span>
+      </div>
+      <p class="test-note"><strong>Dữ liệu minh họa:</strong> Hai dòng này chỉ kiểm tra cách hiển thị giá trị thiếu; không đại diện SKU hay giá bán trong catalog.</p>
+      <div class="cards">
+        <article class="result-card" aria-labelledby="result-a-title">
+          <div class="result-top"><span class="rank" aria-hidden="true">1</span><div class="result-name"><h3 id="result-a-title">Mẫu kết quả A</h3><small>Ứng viên fixture A</small></div></div>
+          <p class="price unknown">Giá chưa có trong fixture</p>
+          <ul class="facts"><li>Thông số khác: chưa nạp</li><li>Trạng thái: kết quả minh họa</li></ul>
+          <div class="weight"><span class="weight-icon" aria-hidden="true">?</span><div><strong>Chưa rõ cân nặng</strong><small>Trường cân nặng trống trong nguồn dữ liệu.</small></div></div>
+          <details class="reason" open><summary>Lý do hiển thị</summary><p>Không có căn cứ để coi cân nặng là 0 g hoặc khẳng định mẫu này nhẹ.</p></details>
+        </article>
+        <article class="result-card" aria-labelledby="result-b-title">
+          <div class="result-top"><span class="rank" aria-hidden="true">2</span><div class="result-name"><h3 id="result-b-title">Mẫu kết quả B</h3><small>Ứng viên fixture B</small></div></div>
+          <p class="price unknown">Giá chưa có trong fixture</p>
+          <ul class="facts"><li>Thông số khác: chưa nạp</li><li>Trạng thái: kết quả minh họa</li></ul>
+          <div class="weight"><span class="weight-icon" aria-hidden="true">?</span><div><strong>Chưa rõ cân nặng</strong><small>Trường cân nặng trống trong nguồn dữ liệu.</small></div></div>
+          <details class="reason" open><summary>Lý do hiển thị</summary><p>Thiếu cùng trường dữ liệu; chưa thể so sánh mẫu này nhẹ hơn mẫu kia.</p></details>
+        </article>
+      </div>
+      <div class="actions"><a class="action-link" href="#compare">Xem bảng so sánh</a></div>
+    </section>
+
+    <section class="panel" id="compare" aria-labelledby="compare-title">
+      <div class="compare-head">
+        <div>
+          <p class="eyebrow">So sánh</p>
+          <h2 id="compare-title">Không đoán phần dữ liệu còn thiếu</h2>
+          <p>Hai cột giữ nguyên trạng thái chưa biết.</p>
+        </div>
+        <span class="tag">2 mẫu đang so</span>
+      </div>
+      <p class="table-help">Vuốt ngang trong bảng để xem đủ hai cột.</p>
+      <div class="table-wrap" role="region" aria-label="Bảng so sánh hai mẫu, có thể cuộn ngang" tabindex="0">
+        <table>
+          <caption>So sánh thông số giữa Mẫu kết quả A và Mẫu kết quả B</caption>
+          <thead><tr><th scope="col">Thông số</th><th scope="col">Mẫu kết quả A</th><th scope="col">Mẫu kết quả B</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Cân nặng</th><td class="unknown-text">Chưa rõ cân nặng</td><td class="unknown-text">Chưa rõ cân nặng</td></tr>
+            <tr><th scope="row">Có thể so mẫu nào nhẹ hơn?</th><td>Chưa đủ dữ liệu</td><td>Chưa đủ dữ liệu</td></tr>
+            <tr><th scope="row">Lý do</th><td>Nguồn không có trường cân nặng.</td><td>Nguồn không có trường cân nặng.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="compare-note" role="status">Không hiển thị 0 g. Nếu cân nặng là điều kiện bắt buộc, cần bổ sung dữ liệu trước khi lọc.</p>
+      <aside class="source-check" aria-labelledby="source-title">
+        <h3 id="source-title">Đối chiếu với catalog mẫu hiện tại</h3>
+        <p>Trong CSV của demo, L08 · Tán Lá 14 không có cân nặng; L01 · Bút Chì 14 có 1.420 g. Bảng trên dùng hai fixture `null` riêng để thử đúng trạng thái UX-003, không sửa dữ liệu catalog.</p>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>
