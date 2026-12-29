@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**5/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**6/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -255,13 +255,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-006 · Viết bài toán, đầu ra và câu hỏi nghiên cứu
 
-**TODO** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-005 DONE
+**DONE** · M01 · Phạm vi và người dùng · Điều kiện đầu vào · INI-005 DONE
 
-- [ ] Viết bài toán, đầu ra và câu hỏi nghiên cứu. Lưu minh chứng vào `docs/qa/S01/INI-006.md`.
-- [ ] **Đạt khi** · Mỗi mục tiêu có phép đo hoặc thao tác quan sát được.
-- [ ] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
+- [x] Viết bài toán, đầu ra và câu hỏi nghiên cứu. Lưu minh chứng vào `docs/qa/S01/INI-006.md`.
+- [x] **Đạt khi** · Mỗi mục tiêu có phép đo hoặc thao tác quan sát được.
+- [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Biên bản `docs/qa/S01/INI-006.md` nêu đầu ra, câu hỏi nghiên cứu, phép đo từng mục tiêu, kịch bản chuẩn và rà soát 13 chiều; hành vi ứng dụng và mô hình chưa chạy.  
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-007"></a>
