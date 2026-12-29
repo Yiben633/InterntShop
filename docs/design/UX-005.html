@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f4">
+  <title>IntentShop · UX-005 · Quản trị hàng và đơn</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182d29;
+      --muted: #5d716c;
+      --line: #dce6e1;
+      --paper: #fff;
+      --canvas: #f5f7f4;
+      --green: #08775f;
+      --green-dark: #075946;
+      --mint: #e6f3ed;
+      --amber: #82580d;
+      --amber-bg: #fff5dd;
+      --red: #91382f;
+      --red-bg: #fff0ee;
+      --focus: #0c75c9;
+      --radius: 17px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); font-size: 16px; line-height: 1.5; }
+    button, input, select { font: inherit; }
+    button { min-height: 44px; padding: 10px 14px; border: 0; border-radius: 10px; color: #fff; background: var(--green); font-weight: 750; cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--green-dark); }
+    button:disabled { color: #64736e; background: #e6ebe8; cursor: not-allowed; }
+    a { color: var(--green-dark); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    .wrap { width: min(1100px, calc(100% - 40px)); margin-inline: auto; }
+    .topbar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+    .brand { color: var(--ink); font-size: 21px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
+    .brand span { color: var(--green); }
+    .admin-badge { flex: none; padding: 6px 10px; border-radius: 999px; color: var(--green-dark); background: var(--mint); font-size: 12px; font-weight: 800; }
+    main { padding: 34px 0 48px; }
+    .eyebrow { margin: 0 0 7px; color: var(--green); font-size: 11px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 8px; font-size: clamp(32px, 4.4vw, 46px); line-height: 1.1; letter-spacing: -1.5px; }
+    h2 { margin-bottom: 4px; font-size: 22px; letter-spacing: -.35px; }
+    h3 { margin-bottom: 4px; font-size: 16px; }
+    .lede { max-width: 760px; margin: 0 0 17px; color: var(--muted); font-size: 16px; }
+    .fixture-note { margin: 0 0 18px; padding: 12px 14px; border-left: 4px solid #c99b3c; border-radius: 9px; color: #63470f; background: var(--amber-bg); font-size: 13px; }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+    .stat span { display: block; color: var(--muted); font-size: 12px; }
+    .stat strong { display: block; margin-top: 3px; font-size: 17px; font-variant-numeric: tabular-nums; }
+    .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; align-items: start; }
+    .panel { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: 0 8px 26px #183c2e07; }
+    .panel-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+    .panel-head p { margin: 0; color: var(--muted); font-size: 13px; }
+    .small-pill { flex: none; padding: 5px 8px; border-radius: 999px; color: #35594a; background: #eef5f1; font-size: 11px; font-weight: 800; }
+    .product-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .product-row { min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px; border: 1px solid var(--line); border-radius: 12px; }
+    .sku-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--green-dark); background: var(--mint); font-size: 12px; font-weight: 850; }
+    .product-copy { min-width: 0; }
+    .product-copy h3 { margin: 0 0 2px; overflow-wrap: anywhere; }
+    .product-copy p { margin: 0; color: var(--muted); font-size: 12px; }
+    .product-copy strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .subtle-button { min-height: 42px; padding: 8px 11px; color: var(--green-dark); background: var(--mint); font-size: 12px; }
+    .subtle-button:hover:not(:disabled) { color: #fff; }
+    .adjust-form { margin-top: 11px; padding: 14px; border: 1px solid #b8d7c7; border-radius: 12px; background: #f8fcf9; }
+    .adjust-form[hidden], .error-box[hidden], .order-editor[hidden] { display: none; }
+    .form-title { margin-bottom: 9px; }
+    .field-grid { display: grid; grid-template-columns: minmax(0, .65fr) minmax(0, 1fr); gap: 10px; }
+    .field { display: grid; gap: 5px; min-width: 0; color: #355149; font-size: 12px; font-weight: 750; }
+    input, select { width: 100%; min-height: 44px; padding: 9px 10px; border: 1px solid #b9c9c1; border-radius: 9px; color: var(--ink); background: white; }
+    input:focus-visible, select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .projected { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+    .projected strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .plain-button { color: var(--green-dark); background: #eef5f1; }
+    .plain-button:hover:not(:disabled) { color: #fff; }
+    .error-box { margin-top: 11px; padding: 12px; border: 1px solid #e8c5bf; border-radius: 11px; color: #66251f; background: var(--red-bg); }
+    .error-box h3 { color: #7a2b23; }
+    .error-box p { margin-bottom: 0; font-size: 13px; }
+    .error-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .error-actions button { min-height: 42px; padding: 8px 11px; color: #7a2b23; background: #fff; border: 1px solid #dfb8b1; font-size: 12px; }
+    .error-actions button:hover { color: #fff; background: #7a2b23; }
+    .success { min-height: 21px; margin: 9px 0 0; color: var(--green-dark); font-size: 13px; }
+    .history { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .history h3 { margin-bottom: 7px; font-size: 13px; }
+    .history-list { display: grid; gap: 5px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+    .order-card { padding: 13px; border: 1px solid var(--line); border-radius: 12px; }
+    .order-head { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+    .order-id { margin: 0 0 4px; font-size: 16px; font-weight: 850; font-variant-numeric: tabular-nums; }
+    .status-pill { flex: none; padding: 5px 8px; border-radius: 999px; color: #795508; background: var(--amber-bg); font-size: 11px; font-weight: 800; }
+    .order-items { margin: 9px 0 10px; color: var(--muted); font-size: 13px; }
+    .order-summary { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid #edf1ee; font-size: 13px; }
+    .order-summary strong { font-variant-numeric: tabular-nums; }
+    .order-editor { margin-top: 11px; padding: 12px; border-radius: 11px; background: #f7faf8; }
+    .order-editor .field { margin-bottom: 9px; }
+    .order-error { margin-top: 10px; }
+    .privacy-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+    .footer { margin-top: 16px; color: var(--muted); font-size: 11px; }
+    .global-status { min-height: 22px; margin: 10px 0 0; color: var(--green-dark); font-size: 13px; }
+    @media (max-width: 760px) {
+      .wrap { width: min(100% - 28px, 620px); }
+      main { padding-top: 26px; }
+      h1 { font-size: 35px; letter-spacing: -1px; }
+      .lede { font-size: 15px; }
+      .columns { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+      .panel { padding: 15px; }
+    }
+    @media (max-width: 420px) {
+      .wrap { width: calc(100% - 24px); }
+      .topbar { min-height: 62px; }
+      .admin-badge { font-size: 11px; }
+      .stats { grid-template-columns: 1fr; gap: 7px; }
+      .stat { padding: 9px 11px; }
+      .stat strong { display: inline; margin-left: 5px; font-size: 15px; }
+      .product-row { grid-template-columns: 36px minmax(0, 1fr); gap: 8px; padding: 10px; }
+      .sku-mark { width: 34px; height: 34px; }
+      .product-copy { grid-column: 2; grid-row: 1; }
+      .product-row .subtle-button { grid-column: 2; justify-self: start; min-height: 40px; margin-top: 2px; }
+      .field-grid { grid-template-columns: minmax(0, 1fr); }
+      .form-actions, .error-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .form-actions button, .error-actions button { width: 100%; }
+      .order-head { align-items: start; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar wrap" id="top">
+    <a class="brand" href="#top" aria-label="IntentShop, về đầu trang">Intent<span>Shop</span></a>
+    <span class="admin-badge">Quản trị · Bản vẽ</span>
+  </header>
+  <main class="wrap">
+    <p class="eyebrow">Vận hành cửa hàng</p>
+    <h1>Hàng hóa và đơn hàng</h1>
+    <p class="lede">Xem tồn theo SKU, ghi điều chỉnh có lý do và xử lý đơn theo đúng bước. Thao tác sai giữ nguyên trạng thái hiện tại và nêu cách sửa.</p>
+    <p class="fixture-note"><strong>Bản vẽ thử:</strong> Tồn L02/A01 lấy từ catalog mẫu. Đơn ORD-DEMO-001 là fixture giao diện, không có thông tin người mua và chưa được ghi vào DB. Màn hình này chưa xác thực vai trò quản trị.</p>
+
+    <section class="stats" aria-label="Tóm tắt vận hành">
+      <div class="stat"><span>SKU đang xem</span><strong id="sku-count">2</strong></div>
+      <div class="stat"><span>Đơn minh họa</span><strong>1</strong></div>
+      <div class="stat"><span>Đơn chờ xác nhận</span><strong id="pending-count">1</strong></div>
+    </section>
+
+    <div class="columns">
+      <section class="panel" aria-labelledby="inventory-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Kho mẫu</p>
+            <h2 id="inventory-title">Tồn kho theo sản phẩm</h2>
+            <p>Số lượng hiện tại và thao tác có lý do.</p>
+          </div>
+          <span class="small-pill">2 SKU</span>
+        </div>
+        <ul class="product-list" id="product-list" aria-label="Sản phẩm trong kho"></ul>
+
+        <form class="adjust-form" id="adjust-form" aria-labelledby="adjust-title" hidden>
+          <div class="form-title">
+            <p class="eyebrow">Điều chỉnh có kiểm tra</p>
+            <h3 id="adjust-title">Lập điều chỉnh tồn</h3>
+            <p class="product-copy" id="adjust-product"></p>
+          </div>
+          <div class="field-grid">
+            <label class="field" for="delta">Thay đổi số lượng
+              <input id="delta" type="number" step="1" inputmode="numeric" autocomplete="off">
+            </label>
+            <label class="field" for="reason">Lý do bắt buộc
+              <input id="reason" type="text" maxlength="120" autocomplete="off" placeholder="Ví dụ: Kiểm kê cuối ngày">
+            </label>
+          </div>
+          <p class="projected" id="projected" aria-live="polite"></p>
+          <div class="form-actions">
+            <button type="submit">Lưu điều chỉnh</button>
+            <button class="plain-button" id="cancel-adjust" type="button">Đóng bản nháp</button>
+          </div>
+          <section class="error-box" id="adjust-error" role="alert" tabindex="-1" hidden>
+            <h3 id="adjust-error-title">Chưa thể lưu</h3>
+            <p id="adjust-error-copy"></p>
+            <div class="error-actions">
+              <button id="fix-adjust" type="button">Sửa mức điều chỉnh</button>
+              <button id="dismiss-adjust" type="button">Đóng bản nháp</button>
+            </div>
+          </section>
+        </form>
+
+        <div class="history" aria-labelledby="history-title">
+          <h3 id="history-title">Lịch sử điều chỉnh trong phiên thử</h3>
+          <ul class="history-list" id="history-list"><li>Chưa ghi điều chỉnh nào.</li></ul>
+        </div>
+        <p class="success" id="inventory-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="orders-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Theo dõi xử lý</p>
+            <h2 id="orders-title">Đơn hàng mô phỏng</h2>
+            <p>Chỉ thông tin cần để xử lý trạng thái.</p>
+          </div>
+          <span class="small-pill">Không có dữ liệu liên hệ</span>
+        </div>
+        <article class="order-card" aria-labelledby="order-id">
+          <div class="order-head">
+            <div>
+              <p class="eyebrow">Fixture · chưa lưu</p>
+              <h3 class="order-id" id="order-id">ORD-DEMO-001</h3>
+            </div>
+            <span class="status-pill" id="order-status">Chờ xác nhận</span>
+          </div>
+          <p class="order-items" id="order-items">L02 · Sao Mai 15 + A01 · Chuột Sỏi A</p>
+          <div class="order-summary"><span>Tổng đơn</span><strong>19.780.000 đ</strong></div>
+          <div class="form-actions">
+            <button class="subtle-button" id="edit-order" type="button">Đổi trạng thái</button>
+          </div>
+          <form class="order-editor" id="order-editor" aria-label="Đổi trạng thái đơn minh họa" hidden>
+            <label class="field" for="next-status">Trạng thái muốn chuyển đến
+              <select id="next-status">
+                <option value="pending">Chờ xác nhận</option>
+                <option value="confirmed">Đã xác nhận</option>
+                <option value="shipping">Đang giao</option>
+                <option value="delivered">Đã giao</option>
+              </select>
+            </label>
+            <div class="form-actions">
+              <button type="submit">Lưu trạng thái</button>
+              <button class="plain-button" id="cancel-order" type="button">Quay lại đơn</button>
+            </div>
+            <section class="error-box order-error" id="order-error" role="alert" tabindex="-1" hidden>
+              <h3>Chưa thể đổi trạng thái</h3>
+              <p id="order-error-copy"></p>
+              <div class="error-actions">
+                <button id="fix-order" type="button">Chọn lại trạng thái</button>
+                <button id="dismiss-order" type="button">Quay lại đơn</button>
+              </div>
+            </section>
+          </form>
+          <p class="success" id="order-notice" role="status" aria-live="polite"></p>
+        </article>
+        <p class="privacy-note">Quản trị không xem hội thoại hoặc ý định của người mua. Quyền thực tế cần được kiểm tra ở backend.</p>
+      </section>
+    </div>
+    <p class="global-status" id="global-status" role="status" aria-live="polite"></p>
+    <p class="footer">UX-005 · Dữ liệu và đơn hàng chỉ tồn tại trong bản vẽ tương tác. Không gọi API, không sửa catalog/DB và không tạo đơn thật.</p>
+  </main>
+  <script>
+    const products = [
+      { sku: 'L02', name: 'Sao Mai 15', type: 'Laptop · Đang bán', stock: 1 },
+      { sku: 'A01', name: 'Chuột Sỏi A', type: 'Chuột · Đang bán', stock: 4 },
+    ];
+    const order = { id: 'ORD-DEMO-001', status: 'pending', items: 'L02 · Sao Mai 15 + A01 · Chuột Sỏi A', totalVnd: 19780000 };
+    const stateLabels = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', shipping: 'Đang giao', delivered: 'Đã giao' };
+    const allowedNext = { pending: ['confirmed'], confirmed: ['shipping'], shipping: ['delivered'], delivered: [] };
+    let selectedSku = null;
+    const changes = [];
+
+    function renderProducts() {
+      const list = document.getElementById('product-list');
+      list.replaceChildren();
+      for (const product of products) {
+        const row = document.createElement('li');
+        row.className = 'product-row';
+        const mark = document.createElement('span');
+        mark.className = 'sku-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = product.sku;
+        const copy = document.createElement('div');
+        copy.className = 'product-copy';
+        const title = document.createElement('h3');
+        title.textContent = product.name;
+        const details = document.createElement('p');
+        details.innerHTML = `${product.type} · Tồn <strong>${product.stock}</strong>`;
+        copy.append(title, details);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'subtle-button';
+        button.textContent = 'Điều chỉnh tồn';
+        button.setAttribute('aria-label', `Điều chỉnh tồn ${product.sku} ${product.name}`);
+        button.addEventListener('click', () => openAdjustment(product.sku));
+        row.append(mark, copy, button);
+        list.append(row);
+      }
+      document.getElementById('sku-count').textContent = String(products.length);
+    }
+
+    function updateProjection() {
+      const product = products.find(x => x.sku === selectedSku);
+      if (!product) return;
+      const deltaText = document.getElementById('delta').value;
+      const delta = deltaText === '' ? 0 : Number(deltaText);
+      const projected = product.stock + delta;
+      document.getElementById('projected').innerHTML = `Tồn hiện tại <strong>${product.stock}</strong> · sau điều chỉnh <strong>${projected}</strong> món`;
+    }
+
+    function openAdjustment(sku) {
+      selectedSku = sku;
+      const product = products.find(x => x.sku === sku);
+      document.getElementById('adjust-title').textContent = `Lập điều chỉnh ${sku}`;
+      document.getElementById('adjust-product').textContent = `${product.name} · Tồn hiện tại ${product.stock} món`;
+      document.getElementById('delta').value = '';
+      document.getElementById('reason').value = '';
+      document.getElementById('adjust-error').hidden = true;
+      document.getElementById('adjust-form').hidden = false;
+      updateProjection();
+      document.getElementById('delta').focus();
+    }
+
+    function rejectAdjustment(title, message) {
+      document.getElementById('adjust-error-title').textContent = title;
+      document.getElementById('adjust-error-copy').textContent = message;
+      document.getElementById('adjust-error').hidden = false;
+      document.getElementById('adjust-error').focus();
+    }
+
+    function focusAdjustmentTrigger() {
+      const product = products.find(x => x.sku === selectedSku);
+      if (!product) return;
+      const trigger = [...document.querySelectorAll('#product-list button')]
+        .find(button => button.getAttribute('aria-label') === `Điều chỉnh tồn ${product.sku} ${product.name}`);
+      trigger?.focus();
+    }
+
+    document.getElementById('delta').addEventListener('input', () => {
+      document.getElementById('adjust-error').hidden = true;
+      updateProjection();
+    });
+    document.getElementById('reason').addEventListener('input', () => {
+      document.getElementById('adjust-error').hidden = true;
+    });
+    document.getElementById('adjust-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const product = products.find(x => x.sku === selectedSku);
+      const deltaText = document.getElementById('delta').value;
+      const delta = Number(deltaText);
+      const reason = document.getElementById('reason').value.trim();
+      if (!deltaText || !Number.isInteger(delta) || delta === 0) {
+        rejectAdjustment('Mức điều chỉnh chưa hợp lệ', 'Nhập một số nguyên khác 0 để tăng hoặc giảm tồn. Bản ghi chưa được lưu.');
+        return;
+      }
+      if (!reason) {
+        rejectAdjustment('Thiếu lý do điều chỉnh', 'Nhập lý do để người khác có thể đối soát thay đổi tồn. Bản ghi chưa được lưu.');
+        return;
+      }
+      const projected = product.stock + delta;
+      if (projected < 0) {
+        rejectAdjustment('Số tồn sau điều chỉnh không hợp lệ', `Tồn ${product.stock} món cộng mức thay đổi ${delta} sẽ thành ${projected}. Tồn không thể âm. Sửa mức giảm hoặc đóng bản nháp để quay lại danh sách.`);
+        return;
+      }
+      product.stock = projected;
+      changes.unshift({ sku: product.sku, delta, stock: projected, reason });
+      document.getElementById('adjust-error').hidden = true;
+      document.getElementById('adjust-form').hidden = true;
+      document.getElementById('inventory-status').textContent = `Đã cập nhật tồn ${product.sku} thành ${projected} món trong phiên thử.`;
+      renderProducts();
+      renderHistory();
+      focusAdjustmentTrigger();
+    });
+
+    function renderHistory() {
+      const list = document.getElementById('history-list');
+      list.replaceChildren();
+      if (changes.length === 0) {
+        const empty = document.createElement('li');
+        empty.textContent = 'Chưa ghi điều chỉnh nào.';
+        list.append(empty);
+        return;
+      }
+      for (const change of changes) {
+        const item = document.createElement('li');
+        item.textContent = `${change.sku} · ${change.delta > 0 ? '+' : ''}${change.delta} · tồn ${change.stock} · ${change.reason}`;
+        list.append(item);
+      }
+    }
+
+    document.getElementById('cancel-adjust').addEventListener('click', () => {
+      document.getElementById('adjust-form').hidden = true;
+      document.getElementById('inventory-status').textContent = 'Đã đóng bản nháp. Số tồn chưa thay đổi.';
+      focusAdjustmentTrigger();
+    });
+    document.getElementById('fix-adjust').addEventListener('click', () => {
+      document.getElementById('adjust-error').hidden = true;
+      document.getElementById('delta').focus();
+    });
+    document.getElementById('dismiss-adjust').addEventListener('click', () => {
+      document.getElementById('adjust-form').hidden = true;
+      document.getElementById('inventory-status').textContent = 'Đã đóng bản nháp. Số tồn chưa thay đổi.';
+      focusAdjustmentTrigger();
+    });
+
+    function openOrderEditor() {
+      document.getElementById('order-editor').hidden = false;
+      document.getElementById('order-error').hidden = true;
+      document.getElementById('next-status').value = order.status;
+      document.getElementById('next-status').focus();
+    }
+    document.getElementById('edit-order').addEventListener('click', openOrderEditor);
+    document.getElementById('cancel-order').addEventListener('click', () => {
+      document.getElementById('order-editor').hidden = true;
+      document.getElementById('edit-order').focus();
+    });
+    document.getElementById('order-editor').addEventListener('submit', event => {
+      event.preventDefault();
+      const requested = document.getElementById('next-status').value;
+      if (!allowedNext[order.status].includes(requested)) {
+        const reason = order.status === 'pending' && requested === 'shipping'
+          ? 'Đơn đang chờ xác nhận. Hãy xác nhận đơn trước khi chuyển sang đang giao.'
+          : order.status === 'pending' && requested === 'delivered'
+            ? 'Đơn chưa được xác nhận hoặc giao. Hãy đi lần lượt qua từng trạng thái.'
+            : `Không thể chuyển từ “${stateLabels[order.status]}” sang “${stateLabels[requested]}”. Chỉ được chuyển sang bước kế tiếp.`;
+        document.getElementById('order-error-copy').textContent = reason;
+        document.getElementById('order-error').hidden = false;
+        document.getElementById('order-error').focus();
+        return;
+      }
+      order.status = requested;
+      document.getElementById('order-status').textContent = stateLabels[order.status];
+      document.getElementById('pending-count').textContent = order.status === 'pending' ? '1' : '0';
+      document.getElementById('order-error').hidden = true;
+      document.getElementById('order-notice').textContent = `Trạng thái đơn minh họa đã đổi thành ${stateLabels[order.status]}.`;
+      document.getElementById('next-status').value = order.status;
+    });
+    document.getElementById('next-status').addEventListener('change', () => {
+      document.getElementById('order-error').hidden = true;
+    });
+    document.getElementById('fix-order').addEventListener('click', () => {
+      document.getElementById('order-error').hidden = true;
+      document.getElementById('next-status').focus();
+    });
+    document.getElementById('dismiss-order').addEventListener('click', () => {
+      document.getElementById('order-editor').hidden = true;
+      document.getElementById('edit-order').focus();
+    });
+
+    renderProducts();
+  </script>
+</body>
+</html>

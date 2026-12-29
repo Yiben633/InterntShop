@@ -398,13 +398,16 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### UX-005 · Vẽ quản trị tồn kho và đơn hàng
 
-**TODO** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-004 DONE
+**DONE** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-004 DONE
 
-- [ ] Vẽ quản trị tồn kho và đơn hàng. Lưu minh chứng vào `docs/qa/S01/UX-005.md`.
-- [ ] **Đạt khi** · Thao tác không hợp lệ có lý do và lối trở về.
-- [ ] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
+- [x] Vẽ quản trị tồn kho và đơn hàng. Lưu minh chứng vào `docs/qa/S01/UX-005.md`.
+- [x] **Đạt khi** · Thao tác không hợp lệ có lý do và lối trở về.
+- [x] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Khung hình và kết quả đi thử. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [Wireframe UX-005](../docs/design/UX-005.html), [phiếu QA UX-005](../docs/qa/S01/UX-005.md), ảnh ở 360 px và 1280 px.
+
+**Bản kiểm tra** · Ngày 2026-12-29, chạy lại toàn luồng trên trình duyệt ở 360 × 832 và 1280 × 832 px. Lỗi tồn âm và thiếu lý do giữ nguyên tồn; đơn nhảy bước bị chặn. Luồng hợp lệ và cách phục hồi chạy đúng ở cả hai kích thước. Sửa focus sau khi đóng/lưu điều chỉnh để trở về đúng SKU.
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu UX-005 ngày 2026-12-29 · DONE. Kiểm thử 360 px và desktop đạt; bằng chứng và giới hạn wireframe ghi trong [phiếu QA](../docs/qa/S01/UX-005.md).
 **Nếu lỗi** · Trở về khung hình đã duyệt.
 
 **Thiết kế dữ liệu và giao tiếp** · ARC-001 đến ARC-005
