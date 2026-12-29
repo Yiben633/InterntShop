@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**18/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**19/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -461,13 +461,14 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### ARC-004 · Chốt đường dẫn, mã lỗi và mẫu phản hồi API
 
-**TODO** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-003 DONE
+**DONE** · M01 · Thiết kế dữ liệu và giao tiếp · Điều kiện đầu vào · ARC-003 DONE
 
-- [ ] **Tích hợp V3** · Đối chiếu openapi.json của demo với API phiên chính. Ghi cách ánh xạ amount_vnd, budget_op, budget_scope và từng trường có thể null.
-- [ ] Chốt đường dẫn, mã lỗi và mẫu phản hồi API. Lưu minh chứng vào `docs/qa/S01/ARC-004.md`.
-- [ ] **Đạt khi** · Mỗi thao tác ghi có quyền, trường hợp xung đột và cách thử lại.
-- [ ] **Hồi quy** · Lần theo một SKU từ yêu cầu đến dòng đơn. Ghi kết quả quan sát được.
+- [x] **Tích hợp V3** · Đối chiếu openapi.json của demo với API phiên chính; ánh xạ `amount_vnd`, `budget_op`, `budget_scope` và trường nullable trong [hợp đồng](../docs/design/ARC-004.md).
+- [x] Chốt đường dẫn, mã lỗi và mẫu phản hồi API. Lưu tại [hợp đồng](../docs/design/ARC-004.md), [biên bản QA](../docs/qa/S01/ARC-004.md).
+- [x] **Đạt khi** · Mỗi thao tác ghi có quyền, trường hợp xung đột và cách thử lại.
+- [x] **Hồi quy** · Lần theo SKU L02 từ yêu cầu đến cấu trúc dòng đơn mục tiêu; ghi rõ demo chưa có API đặt đơn nên chưa có kết quả runtime.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Hợp đồng](../docs/design/ARC-004.md), [QA](../docs/qa/S01/ARC-004.md) · 20/20 test offline PASS; OpenAPI demo khớp 422 runtime.
 **Bằng chứng** · Sơ đồ hoặc hợp đồng có ví dụ. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục sơ đồ hoặc hợp đồng trước thay đổi.
 

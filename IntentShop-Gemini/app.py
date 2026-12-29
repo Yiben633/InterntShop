@@ -32,6 +32,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
 
+class ErrorDetail(Strict):
+    code: str
+    message: str
+    fields: list[list[str | int]]
+    request_id: str
+    retryable: Literal[False]
+
+
+class ErrorEnvelope(Strict):
+    error: ErrorDetail
+
+
 class Question(Strict):
     text: str = Field(min_length=1, max_length=600, examples=[
         "Laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột."
@@ -184,7 +196,9 @@ def ready():
             "provider_checked": False}
 
 
-@app.post("/api/v1/ai/intent")
+@app.post("/api/v1/ai/intent", responses={
+    422: {"model": ErrorEnvelope, "description": "Input không hợp lệ."}
+})
 def parse(data: Question):
     mode, warning = "local", None
     parsed = local_parse(data.text)
@@ -249,7 +263,9 @@ def tokens(s):
     return set(re.findall(r"[a-z0-9]+",clean(s)))
 
 
-@app.post("/api/v1/ai/recommendations")
+@app.post("/api/v1/ai/recommendations", responses={
+    422: {"model": ErrorEnvelope, "description": "Input không hợp lệ."}
+})
 def recommend(data: Search):
     matches = {r["sku"]: v for r in MACHINES if (v:=candidate(r,data)) is not None}
     if not matches:

@@ -1,5 +1,6 @@
 """Offline tests. All provider calls are blocked or replaced by fixtures."""
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -34,7 +35,14 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_and_openapi(self):
         self.assertIn("IntentShop",(await self.http.get("/")).text)
-        self.assertIn("/api/v1/ai/intent",(await self.http.get("/openapi.json")).json()["paths"])
+        schema=(await self.http.get("/openapi.json")).json()
+        self.assertIn("/api/v1/ai/intent",schema["paths"])
+        for path in ("/api/v1/ai/intent","/api/v1/ai/recommendations"):
+            error=schema["paths"][path]["post"]["responses"]["422"]
+            self.assertEqual(error["content"]["application/json"]["schema"]["$ref"],
+                             "#/components/schemas/ErrorEnvelope")
+        static=json.loads(Path(__file__).with_name("openapi.json").read_text(encoding="utf-8"))
+        self.assertEqual(static,schema)
 
     async def test_amount(self):
         for text, expected in (("tối đa 19,5 triệu",19500000),("dưới 20tr",20000000),("20.000.000đ",20000000)):
@@ -47,7 +55,10 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.results(budget_op="approx")).status_code,422)
 
     async def test_no_implicit_confirmation(self):
-        self.assertEqual((await self.results(confirmed=False)).status_code,422)
+        invalid=await self.results(confirmed=False)
+        self.assertEqual(invalid.status_code,422)
+        self.assertEqual(invalid.json()["error"]["code"],"CHECK_INPUT")
+        self.assertFalse(invalid.json()["error"]["retryable"])
         self.assertEqual((await self.intent("   ")).status_code,422)
         self.assertEqual((await self.results(price_vnd=123)).status_code,422)
 
