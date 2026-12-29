@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**13/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**14/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -383,13 +383,15 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### UX-004 · Vẽ giỏ đề xuất và bước kiểm tra tiền hàng
 
-**TODO** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-003 DONE
+**DONE** · M01 · Bản vẽ trước khi code · Điều kiện đầu vào · UX-003 DONE
 
-- [ ] Vẽ giỏ đề xuất và bước kiểm tra tiền hàng. Lưu minh chứng vào `docs/qa/S01/UX-004.md`.
-- [ ] **Đạt khi** · Người mua bỏ chuột và thấy tổng mới trước khi xác nhận.
-- [ ] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
+- [x] Vẽ giỏ đề xuất và bước kiểm tra tiền hàng. Lưu minh chứng vào `docs/qa/S01/UX-004.md`.
+- [x] **Đạt khi** · Người mua bỏ chuột và thấy tổng mới trước khi xác nhận.
+- [x] **Hồi quy** · Đi thử toàn luồng trên khung 360 px và máy tính. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Khung hình và kết quả đi thử. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [Wireframe UX-004](../docs/design/UX-004.html) và kiểm tra đa chiều tại [phiếu UX-004](../docs/qa/S01/UX-004.md).
+**Bản kiểm tra** · Ngày 2026-12-29, đã đi thử trên trình duyệt ở 360 × 832 và 1280 × 832 px. Bỏ chuột làm tạm tính giảm từ 19.780.000 đ xuống 19.490.000 đ trước bước xem trước. Không tràn ngang. Đã sửa và kiểm tra lại màu chữ nút quay lại. Người dùng nghiệm thu ngày 2026-12-29.
+
 **Nếu lỗi** · Trở về khung hình đã duyệt.
 
 <a id="ux-005"></a>
