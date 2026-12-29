@@ -136,7 +136,7 @@
         <ul class="items" id="items" aria-label="Sản phẩm trong giỏ"></ul>
         <div class="cart-actions">
           <button class="undo" id="undo" type="button" hidden>Hoàn tác lần bỏ gần nhất</button>
-          <a href="UX-003.html">Quay lại kết quả</a>
+          <a href="UX-003.html">Xem bảng so sánh mẫu</a>
         </div>
         <p class="status" id="cart-status" role="status" aria-live="polite"></p>
       </section>
@@ -151,7 +151,7 @@
           <div class="money-line total"><dt>Tạm tính</dt><dd id="total">19.780.000 đ</dd></div>
         </dl>
         <p class="remaining" id="remaining">Còn 220.000 đ so với trần đã xác nhận.</p>
-        <p class="delivery-note">Phí giao hàng và báo giá cuối cùng sẽ được xem ở bước sau.</p>
+        <p class="delivery-note">Phí giao hàng mô phỏng là 0 đ. Bước tiếp theo chỉ xem trước tiền hàng.</p>
         <div class="summary-actions">
           <button id="preview-button" type="button">Kiểm tra tiền hàng</button>
         </div>
@@ -217,7 +217,7 @@
       if (summary.empty) {
         const empty = document.createElement('li');
         empty.className = 'empty';
-        empty.textContent = 'Giỏ đang trống. Hãy quay lại kết quả để chọn sản phẩm trước khi kiểm tra tiền hàng.';
+        empty.textContent = 'Giỏ đang trống. Chọn “Hoàn tác lần bỏ gần nhất” để đưa từng món trở lại giỏ.';
         list.append(empty);
         return;
       }

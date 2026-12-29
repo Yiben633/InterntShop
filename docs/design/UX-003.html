@@ -110,12 +110,12 @@
   </style>
 </head>
 <body>
-  <header class="topbar wrap">
+  <header class="topbar wrap" id="top">
     <a class="brand" href="#top" aria-label="IntentShop, về đầu trang">Intent<span>Shop</span></a>
     <span class="step">Kết quả · Bước 3 / 3</span>
   </header>
-  <main class="wrap" id="top">
-    <p class="eyebrow">Theo điều kiện đã xác nhận</p>
+  <main class="wrap">
+    <p class="eyebrow">So sánh hai mẫu minh họa</p>
     <h1>Hai lựa chọn để xem kỹ hơn.</h1>
     <p class="lede">Lý do bám vào dữ liệu có sẵn. Khi thiếu thông số, màn hình nói rõ là chưa biết thay vì gán giá trị 0.</p>
 
@@ -124,28 +124,28 @@
         <div>
           <p class="eyebrow">Kết quả gợi ý</p>
           <h2 id="results-title">Hai mẫu kiểm tra trạng thái thiếu dữ liệu</h2>
-          <p>Cân nặng của cả hai fixture được đặt thành `null`.</p>
+          <p>Cả hai mẫu đều thiếu số đo cân nặng.</p>
         </div>
-        <span class="tag fixture">Fixture UI · chưa gọi API</span>
+        <span class="tag fixture">Dữ liệu minh họa</span>
       </div>
-      <p class="test-note"><strong>Dữ liệu minh họa:</strong> Hai dòng này chỉ kiểm tra cách hiển thị giá trị thiếu; không đại diện SKU hay giá bán trong catalog.</p>
+      <p class="test-note">Hai mẫu chỉ minh họa cách so sánh khi thiếu thông số. Bạn chưa thể chọn mua từ bảng này.</p>
       <div class="cards">
         <article class="result-card" aria-labelledby="result-a-title">
-          <div class="result-top"><span class="rank" aria-hidden="true">1</span><div class="result-name"><h3 id="result-a-title">Mẫu kết quả A</h3><small>Ứng viên fixture A</small></div></div>
-          <p class="price unknown">Giá chưa có trong fixture</p>
+          <div class="result-top"><span class="rank" aria-hidden="true">1</span><div class="result-name"><h3 id="result-a-title">Mẫu kết quả A</h3></div></div>
+          <p class="price unknown">Chưa có giá</p>
           <ul class="facts"><li>Thông số khác: chưa nạp</li><li>Trạng thái: kết quả minh họa</li></ul>
           <div class="weight"><span class="weight-icon" aria-hidden="true">?</span><div><strong>Chưa rõ cân nặng</strong><small>Trường cân nặng trống trong nguồn dữ liệu.</small></div></div>
-          <details class="reason" open><summary>Lý do hiển thị</summary><p>Không có căn cứ để coi cân nặng là 0 g hoặc khẳng định mẫu này nhẹ.</p></details>
+          <details class="reason" open><summary>Lý do hiển thị</summary><p>Thiếu số đo nên chưa thể kết luận mẫu A nhẹ hơn mẫu B.</p></details>
         </article>
         <article class="result-card" aria-labelledby="result-b-title">
-          <div class="result-top"><span class="rank" aria-hidden="true">2</span><div class="result-name"><h3 id="result-b-title">Mẫu kết quả B</h3><small>Ứng viên fixture B</small></div></div>
-          <p class="price unknown">Giá chưa có trong fixture</p>
+          <div class="result-top"><span class="rank" aria-hidden="true">2</span><div class="result-name"><h3 id="result-b-title">Mẫu kết quả B</h3></div></div>
+          <p class="price unknown">Chưa có giá</p>
           <ul class="facts"><li>Thông số khác: chưa nạp</li><li>Trạng thái: kết quả minh họa</li></ul>
           <div class="weight"><span class="weight-icon" aria-hidden="true">?</span><div><strong>Chưa rõ cân nặng</strong><small>Trường cân nặng trống trong nguồn dữ liệu.</small></div></div>
-          <details class="reason" open><summary>Lý do hiển thị</summary><p>Thiếu cùng trường dữ liệu; chưa thể so sánh mẫu này nhẹ hơn mẫu kia.</p></details>
+          <details class="reason" open><summary>Lý do hiển thị</summary><p>Thiếu số đo nên chưa thể kết luận mẫu B nhẹ hơn mẫu A.</p></details>
         </article>
       </div>
-      <div class="actions"><a class="action-link" href="#compare">Xem bảng so sánh</a></div>
+      <div class="actions"><a class="action-link" href="#comparison-table">Xem bảng so sánh</a></div>
     </section>
 
     <section class="panel" id="compare" aria-labelledby="compare-title">
@@ -157,8 +157,8 @@
         </div>
         <span class="tag">2 mẫu đang so</span>
       </div>
-      <p class="table-help">Vuốt ngang trong bảng để xem đủ hai cột.</p>
-      <div class="table-wrap" role="region" aria-label="Bảng so sánh hai mẫu, có thể cuộn ngang" tabindex="0">
+      <p class="table-help" id="table-help">Vuốt ngang hoặc dùng phím mũi tên trái và phải để xem đủ hai cột.</p>
+      <div class="table-wrap" id="comparison-table" role="region" aria-label="Bảng so sánh hai mẫu" aria-describedby="table-help" tabindex="0">
         <table>
           <caption>So sánh thông số giữa Mẫu kết quả A và Mẫu kết quả B</caption>
           <thead><tr><th scope="col">Thông số</th><th scope="col">Mẫu kết quả A</th><th scope="col">Mẫu kết quả B</th></tr></thead>
@@ -169,10 +169,10 @@
           </tbody>
         </table>
       </div>
-      <p class="compare-note" role="status">Không hiển thị 0 g. Nếu cân nặng là điều kiện bắt buộc, cần bổ sung dữ liệu trước khi lọc.</p>
+      <p class="compare-note">Nếu đặt giới hạn cân nặng bắt buộc, cả hai mẫu sẽ bị loại vì thiếu số đo.</p>
       <aside class="source-check" aria-labelledby="source-title">
         <h3 id="source-title">Đối chiếu với catalog mẫu hiện tại</h3>
-        <p>Trong CSV của demo, L08 · Tán Lá 14 không có cân nặng; L01 · Bút Chì 14 có 1.420 g. Bảng trên dùng hai fixture `null` riêng để thử đúng trạng thái UX-003, không sửa dữ liệu catalog.</p>
+        <p>Trong danh mục, L08 · Tán Lá 14 chưa có số đo và L01 · Bút Chì 14 nặng 1.420 g. Mẫu A và B được tạo riêng để minh họa tình huống cả hai đều thiếu số đo.</p>
       </aside>
     </section>
   </main>

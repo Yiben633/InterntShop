@@ -35,7 +35,7 @@
     :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
     .wrap { width: min(1060px, calc(100% - 40px)); margin-inline: auto; }
     .topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
-    .brand { font-size: 21px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
+    .brand { color: var(--ink); font-size: 21px; font-weight: 850; letter-spacing: -.8px; text-decoration: none; }
     .brand span { color: var(--green); }
     .step { color: var(--muted); font-size: 13px; font-weight: 700; }
     main { padding: 36px 0 50px; }
@@ -59,7 +59,8 @@
     .choice input:checked + label { border-color: var(--green); background: #f0f8f4; box-shadow: inset 0 0 0 1px var(--green); }
     .choice strong { display: block; margin-bottom: 3px; font-size: 14px; }
     .choice small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
-    .hard-editor { display: grid; grid-template-columns: minmax(180px, .6fr) minmax(0, 1fr); gap: 12px; align-items: end; margin-top: 13px; padding: 14px; border: 1px solid #ead8ae; border-radius: 12px; background: var(--amber-bg); }
+    .hard-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 13px; padding: 14px; border: 1px solid #ead8ae; border-radius: 12px; background: var(--amber-bg); }
+    .hard-editor label { max-width: 320px; }
     .hard-editor[hidden] { display: none; }
     .hard-editor p { grid-column: 1 / -1; margin: 0; color: #63470f; font-size: 13px; }
     label.control { display: block; color: var(--muted); font-size: 12px; font-weight: 800; }
@@ -75,12 +76,19 @@
     .condition-value { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: center; }
     .condition-value strong { display: block; margin-bottom: 2px; font-size: 16px; }
     .condition-value small { display: block; color: var(--muted); font-size: 12px; }
-    .budget-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .9fr); gap: 9px; margin-top: 10px; }
+    .budget-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr)); gap: 9px; margin-top: 10px; }
+    .quantity { display: inline-block; white-space: nowrap; }
+    .quantity input { width: 84px; }
     .inline-input { min-height: 43px; padding: 8px 10px; border: 1px solid #c8d8d1; border-radius: 9px; color: var(--ink); background: #fbfdfb; }
     .remove { min-height: 42px; padding: 7px 10px; color: var(--amber); border: 1px solid #ead8ae; background: #fffaf0; font-size: 13px; }
     .remove:hover { background: #fff0ce; }
     .notice { margin: 15px 0 0; padding: 13px 15px; border-radius: 11px; color: #155f49; background: var(--mint); font-size: 14px; }
     .notice[hidden] { display: none; }
+    .field-error { margin: 6px 0 0; color: #91382f; font-size: 13px; }
+    .field-error:empty { display: none; }
+    input[aria-invalid="true"] { border-color: #91382f; }
+    #mouse-title + .kind.inactive { background: #eff3f0; color: #435b53; }
+    label[for="mouse"] { grid-template-columns: 1fr; gap: 2px; }
     .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 17px; }
     .actions button { min-width: 180px; }
     .after-note { margin: 13px 0 0; color: var(--muted); font-size: 12px; text-align: right; }
@@ -98,7 +106,6 @@
       .condition-grid { grid-template-columns: 1fr; }
       .conditions-head { display: block; }
       .condition-count { display: block; margin-top: 8px; }
-      .budget-fields { grid-template-columns: minmax(0, 1fr) minmax(110px, .9fr); }
       .actions { display: grid; grid-template-columns: 1fr; }
       .actions button { width: 100%; }
       .after-note { text-align: left; }
@@ -108,7 +115,6 @@
       .request { padding: 13px; }
       .panel { padding: 14px; }
       .condition { padding: 12px; }
-      .budget-fields { grid-template-columns: 1fr; }
       .condition-value { align-items: start; }
       .remove { max-width: 122px; white-space: normal; }
     }
@@ -116,11 +122,11 @@
   </style>
 </head>
 <body>
-  <header class="topbar wrap">
+  <header class="topbar wrap" id="top">
     <a class="brand" href="#top" aria-label="IntentShop, về đầu trang">Intent<span>Shop</span></a>
     <span class="step">Tư vấn · Bước 2 / 3</span>
   </header>
-  <main class="wrap" id="top">
+  <main class="wrap">
     <p class="eyebrow">Rà lại trước khi tìm</p>
     <h1>Điều gì là bắt buộc, điều gì chỉ là ưu tiên?</h1>
     <p class="lede">Bạn có thể trả lời câu hỏi bổ sung và sửa từng điều kiện. Mỗi thay đổi chỉ tác động đến đúng thẻ bạn chọn.</p>
@@ -128,8 +134,8 @@
     <section class="request" aria-label="Nhu cầu ban đầu">
       <span class="request-mark" aria-hidden="true">“</span>
       <div>
-        <strong>Nhu cầu bạn đã nhập</strong>
-        <p>Laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột; ưu tiên máy nhẹ.</p>
+        <strong>Nhu cầu mẫu</strong>
+        <p>Laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột, ưu tiên máy nhẹ.</p>
       </div>
     </section>
 
@@ -138,7 +144,7 @@
         <div>
           <p class="eyebrow">Câu hỏi bổ sung</p>
           <h2 id="question-title">Cân nặng có vai trò như thế nào?</h2>
-          <p>Chưa có số kg cụ thể nên hệ thống chưa coi đây là điều kiện loại sản phẩm.</p>
+          <p>Chọn điều kiện bắt buộc và nhập mức tối đa nếu bạn muốn lọc theo cân nặng.</p>
         </div>
         <span class="optional">Có thể bỏ qua</span>
       </div>
@@ -158,7 +164,7 @@
       </div>
       <div class="hard-editor" id="hard-editor" hidden>
         <label class="control" for="weight-limit">Cân nặng tối đa (kg)
-          <input id="weight-limit" type="number" min="0.1" max="30" step="0.1" placeholder="Nhập số kg">
+          <input id="weight-limit" type="number" min="0.1" max="30" step="0.1" placeholder="Nhập số kg" disabled>
         </label>
         <p>Chỉ khi bạn nhập ngưỡng, cân nặng mới thành điều kiện bắt buộc.</p>
       </div>
@@ -187,15 +193,15 @@
         </article>
         <article class="condition" aria-labelledby="ram-title">
           <div class="condition-top"><span class="condition-label" id="ram-title">Bộ nhớ RAM</span><span class="kind">Giới hạn cứng</span></div>
-          <div class="condition-value"><div><strong>Tối thiểu <input class="inline-input" id="ram" aria-label="RAM tối thiểu, GB" type="number" min="1" max="4096" value="16" style="width:84px"> GB</strong><small>Không tự giảm khi bỏ ưu tiên khác.</small></div></div>
+          <div class="condition-value"><div><strong>Tối thiểu <span class="quantity"><input class="inline-input" id="ram" aria-label="RAM tối thiểu, GB" type="number" min="1" max="4096" value="16"> GB</span></strong><small>Không tự giảm khi bỏ ưu tiên khác.</small></div></div>
         </article>
         <article class="condition" aria-labelledby="gpu-title">
           <div class="condition-top"><span class="condition-label" id="gpu-title">Đồ họa</span><span class="kind">Giới hạn cứng</span></div>
-          <div class="condition-value"><div><strong>GPU rời · VRAM từ <input class="inline-input" id="vram" aria-label="VRAM tối thiểu, GB" type="number" min="1" max="1024" value="6" style="width:74px"> GB</strong><small>Giữ nguyên điều kiện GPU đã xác nhận.</small></div></div>
+          <div class="condition-value"><div><strong>GPU rời · VRAM từ <span class="quantity"><input class="inline-input" id="vram" aria-label="VRAM tối thiểu, GB" type="number" min="1" max="1024" value="6"> GB</span></strong><small>Chọn dung lượng bộ nhớ đồ họa tối thiểu.</small></div></div>
         </article>
         <article class="condition" aria-labelledby="mouse-title">
-          <div class="condition-top"><span class="condition-label" id="mouse-title">Phụ kiện</span><span class="kind">Giới hạn cứng</span></div>
-          <label class="condition-value" for="mouse"><strong><input id="mouse" type="checkbox" checked> Kèm chuột</strong><small>Giá chuột được tính trong trần cả bộ.</small></label>
+          <div class="condition-top"><span class="condition-label" id="mouse-title">Phụ kiện</span><span class="kind" id="mouse-kind">Giới hạn cứng</span></div>
+          <label class="condition-value" for="mouse"><strong><input id="mouse" type="checkbox" checked> Kèm chuột</strong><small id="mouse-note">Giá chuột được tính trong trần cả bộ.</small></label>
         </article>
         <article class="condition" id="weight-card" aria-labelledby="weight-title">
           <div class="condition-top"><span class="condition-label" id="weight-title">Cân nặng</span><span class="kind preference" id="weight-kind">Ưu tiên mềm</span></div>
@@ -204,53 +210,111 @@
       </div>
       <p class="notice" id="notice" role="status" hidden></p>
       <div class="actions"><button id="confirm" type="button">Xác nhận điều kiện</button></div>
-      <p class="after-note">Chưa tìm sản phẩm. Kết quả chỉ xuất hiện sau khi bạn xác nhận.</p>
+      <p class="after-note">Bản thử dừng ở bước xác nhận điều kiện. Bạn có thể sửa rồi xác nhận lại.</p>
     </section>
   </main>
   <script>
     const $ = id => document.getElementById(id);
     const money = value => new Intl.NumberFormat('vi-VN').format(value) + ' đ';
-    function selectedMode() { return document.querySelector('input[name="weight-mode"]:checked').value; }
-    function setMode(mode) {
-      document.querySelector(`input[name="weight-mode"][value="${mode}"]`).checked = true;
+    const fields = [
+      ['budget', 'Nhập trần giá là số nguyên từ 1 đến 10.000.000.000 đồng.'],
+      ['ram', 'Nhập RAM là số nguyên từ 1 đến 4.096 GB.'],
+      ['vram', 'Nhập VRAM là số nguyên từ 1 đến 1.024 GB.'],
+      ['weight-limit', 'Nhập từ 0,1 đến 30 kg theo bước 0,1 kg.'],
+    ];
+    const selectedMode = () => document.querySelector('input[name="weight-mode"]:checked').value;
+    const budgetScope = () => $('mouse').checked && $('budget-scope').value === 'basket'
+      ? 'cả máy + chuột' : 'riêng laptop';
+
+    for (const [id] of fields) {
+      const field = $(id);
+      field.required = true;
+      const error = document.createElement('div');
+      error.className = 'field-error';
+      error.id = id + '-error';
+      error.setAttribute('role', 'alert');
+      field.setAttribute('aria-describedby', error.id);
+      field.closest('.condition, .hard-editor').append(error);
+    }
+
+    function refreshConditions() {
+      $('notice').hidden = true;
+      const mouse = $('mouse').checked;
+      const basket = $('budget-scope').value === 'basket';
+      $('budget-scope').options[0].textContent = mouse ? 'Cả máy + chuột' : 'Cả bộ hiện tại';
+      $('mouse-kind').textContent = mouse ? 'Giới hạn cứng' : 'Đã bỏ chọn';
+      $('mouse-kind').classList.toggle('inactive', !mouse);
+      $('mouse-note').textContent = !mouse ? 'Chỉ tìm laptop.'
+        : basket ? 'Giá chuột được tính trong trần cả bộ.' : 'Giá chuột nằm ngoài trần dành riêng cho laptop.';
+
+      const mode = selectedMode();
       const hard = mode === 'hard';
-      const none = mode === 'none';
-      const hardReady = hard && Number($('weight-limit').value) > 0;
+      const limit = $('weight-limit');
       $('hard-editor').hidden = !hard;
-      $('weight-card').hidden = none;
-      $('condition-count').textContent = hard ? (hardReady ? '5 điều kiện cứng · 0 ưu tiên' : '4 điều kiện cứng · thiếu ngưỡng cân nặng') : `4 điều kiện cứng · ${none ? '0 ưu tiên' : '1 ưu tiên'}`;
+      limit.disabled = !hard;
+      if (!hard) {
+        limit.removeAttribute('aria-invalid');
+        $('weight-limit-error').textContent = '';
+      }
+      const ready = hard && limit.validity.valid;
+      const count = 3 + Number(mouse) + Number(ready);
+      const extra = hard && !ready ? 'cần ngưỡng cân nặng hợp lệ' : mode === 'soft' ? '1 ưu tiên' : '0 ưu tiên';
+      $('condition-count').textContent = `${count} điều kiện cứng · ${extra}`;
+      $('weight-card').hidden = mode === 'none';
       $('weight-kind').classList.toggle('preference', !hard);
       $('weight-kind').textContent = hard ? 'Điều kiện cứng' : 'Ưu tiên mềm';
-      $('weight-summary').textContent = hard ? ($('weight-limit').value ? `Cân nặng tối đa ${$('weight-limit').value} kg` : 'Chưa nhập ngưỡng kg') : 'Ưu tiên máy nhẹ';
+      $('weight-summary').textContent = !hard ? 'Ưu tiên máy nhẹ'
+        : ready ? `Cân nặng tối đa ${limit.valueAsNumber.toLocaleString('vi-VN')} kg` : 'Cần ngưỡng kg hợp lệ';
       $('weight-explainer').textContent = hard ? 'Bắt buộc để qua bộ lọc.' : 'Không phải ngưỡng loại sản phẩm.';
       $('remove-weight').textContent = hard ? 'Bỏ điều kiện' : 'Bỏ ưu tiên';
-      if (none) {
-        $('notice').hidden = false;
-        $('notice').textContent = `Đã bỏ ưu tiên cân nặng. Trần ${money(Number($('budget').value))} cho ${$('budget-scope').value === 'basket' ? 'cả máy + chuột' : 'riêng laptop'} vẫn được giữ.`;
-      } else {
-        $('notice').hidden = true;
-        $('notice').textContent = '';
+    }
+
+    function showNotice(message) {
+      $('notice').textContent = message;
+      $('notice').hidden = false;
+    }
+
+    function changeWeightMode() {
+      refreshConditions();
+      if (selectedMode() === 'none') {
+        const kept = $('budget').validity.valid
+          ? ` Trần ${money($('budget').valueAsNumber)} cho ${budgetScope()} vẫn được giữ.` : '';
+        showNotice('Đã bỏ điều kiện và ưu tiên về cân nặng.' + kept);
       }
     }
-    document.querySelectorAll('input[name="weight-mode"]').forEach(input => input.addEventListener('change', () => setMode(input.value)));
-    $('remove-weight').addEventListener('click', () => setMode('none'));
-    $('weight-limit').addEventListener('input', () => { if (selectedMode() === 'hard') setMode('hard'); });
-    for (const id of ['budget', 'budget-scope']) $(id).addEventListener('input', () => { if (selectedMode() === 'none') setMode('none'); });
-    $('confirm').addEventListener('click', () => {
-      const mode = selectedMode();
-      const amount = Number($('budget').value);
-      const maxWeight = Number($('weight-limit').value);
-      if (!amount || amount < 1) {
-        $('notice').hidden = false; $('notice').textContent = 'Nhập trần giá lớn hơn 0 đồng trước khi xác nhận.'; $('budget').focus(); return;
-      }
-      if (mode === 'hard' && (!maxWeight || maxWeight <= 0)) {
-        $('notice').hidden = false; $('notice').textContent = 'Nhập ngưỡng kg nếu muốn dùng cân nặng làm điều kiện bắt buộc.'; $('weight-limit').focus(); return;
-      }
-      const weightText = mode === 'none' ? 'Không dùng cân nặng làm ưu tiên.' : mode === 'soft' ? 'Cân nặng vẫn là ưu tiên.' : `Cân nặng tối đa ${maxWeight} kg là điều kiện bắt buộc.`;
-      $('notice').hidden = false;
-      $('notice').textContent = `${weightText} Trần ${money(amount)} cho ${$('budget-scope').value === 'basket' ? 'cả máy + chuột' : 'riêng laptop'} được giữ nguyên.`;
+
+    document.querySelectorAll('input[name="weight-mode"]').forEach(input => input.addEventListener('change', changeWeightMode));
+    $('remove-weight').addEventListener('click', () => {
+      $('weight-none').checked = true;
+      changeWeightMode();
+      $('weight-none').focus();
     });
-    setMode('soft');
+    for (const [id] of fields) {
+      $(id).addEventListener('input', () => {
+        $(id).removeAttribute('aria-invalid');
+        $(id + '-error').textContent = '';
+        refreshConditions();
+      });
+    }
+    $('budget-scope').addEventListener('change', refreshConditions);
+    $('mouse').addEventListener('change', refreshConditions);
+    $('confirm').addEventListener('click', () => {
+      $('notice').hidden = true;
+      for (const [id, message] of fields) {
+        const field = $(id);
+        if (field.disabled || field.validity.valid) continue;
+        field.setAttribute('aria-invalid', 'true');
+        $(id + '-error').textContent = message;
+        field.focus();
+        return;
+      }
+      const mode = selectedMode();
+      const weightText = mode === 'none' ? 'Không xét cân nặng.'
+        : mode === 'soft' ? 'Ưu tiên máy nhẹ.' : $('weight-summary').textContent + '.';
+      const mouseText = $('mouse').checked ? 'Kèm chuột.' : 'Không kèm chuột.';
+      showNotice(`Đã xác nhận trần ${money($('budget').valueAsNumber)} cho ${budgetScope()}. RAM từ ${$('ram').valueAsNumber} GB, GPU rời từ ${$('vram').valueAsNumber} GB VRAM. ${mouseText} ${weightText}`);
+    });
+    refreshConditions();
   </script>
 </body>
 </html>

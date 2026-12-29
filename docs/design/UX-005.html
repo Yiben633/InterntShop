@@ -65,6 +65,7 @@
     .subtle-button:hover:not(:disabled) { color: #fff; }
     .adjust-form { margin-top: 11px; padding: 14px; border: 1px solid #b8d7c7; border-radius: 12px; background: #f8fcf9; }
     .adjust-form[hidden], .error-box[hidden], .order-editor[hidden] { display: none; }
+    form:has(.error-box:not([hidden])) .plain-button { display: none; }
     .form-title { margin-bottom: 9px; }
     .field-grid { display: grid; grid-template-columns: minmax(0, .65fr) minmax(0, 1fr); gap: 10px; }
     .field { display: grid; gap: 5px; min-width: 0; color: #355149; font-size: 12px; font-weight: 750; }
@@ -84,7 +85,8 @@
     .success { min-height: 21px; margin: 9px 0 0; color: var(--green-dark); font-size: 13px; }
     .history { margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); }
     .history h3 { margin-bottom: 7px; font-size: 13px; }
-    .history-list { display: grid; gap: 5px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+    .history-list { display: grid; gap: 5px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .product-copy, .projected, .error-box, .success { overflow-wrap: anywhere; }
     .order-card { padding: 13px; border: 1px solid var(--line); border-radius: 12px; }
     .order-head { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
     .order-id { margin: 0 0 4px; font-size: 16px; font-weight: 850; font-variant-numeric: tabular-nums; }
@@ -97,7 +99,6 @@
     .order-error { margin-top: 10px; }
     .privacy-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
     .footer { margin-top: 16px; color: var(--muted); font-size: 11px; }
-    .global-status { min-height: 22px; margin: 10px 0 0; color: var(--green-dark); font-size: 13px; }
     @media (max-width: 760px) {
       .wrap { width: min(100% - 28px, 620px); }
       main { padding-top: 26px; }
@@ -120,7 +121,7 @@
       .field-grid { grid-template-columns: minmax(0, 1fr); }
       .form-actions, .error-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
       .form-actions button, .error-actions button { width: 100%; }
-      .order-head { align-items: start; }
+      .order-head, .panel-head { flex-wrap: wrap; }
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
   </style>
@@ -154,7 +155,7 @@
         </div>
         <ul class="product-list" id="product-list" aria-label="Sản phẩm trong kho"></ul>
 
-        <form class="adjust-form" id="adjust-form" aria-labelledby="adjust-title" hidden>
+        <form class="adjust-form" id="adjust-form" aria-labelledby="adjust-title" novalidate hidden>
           <div class="form-title">
             <p class="eyebrow">Điều chỉnh có kiểm tra</p>
             <h3 id="adjust-title">Lập điều chỉnh tồn</h3>
@@ -162,10 +163,10 @@
           </div>
           <div class="field-grid">
             <label class="field" for="delta">Thay đổi số lượng
-              <input id="delta" type="number" step="1" inputmode="numeric" autocomplete="off">
+              <input id="delta" type="text" placeholder="-2 hoặc +3" autocomplete="off" required>
             </label>
             <label class="field" for="reason">Lý do bắt buộc
-              <input id="reason" type="text" maxlength="120" autocomplete="off" placeholder="Ví dụ: Kiểm kê cuối ngày">
+              <input id="reason" type="text" maxlength="120" autocomplete="off" placeholder="Ví dụ kiểm kê cuối ngày" required>
             </label>
           </div>
           <p class="projected" id="projected" aria-live="polite"></p>
@@ -234,12 +235,11 @@
               </div>
             </section>
           </form>
-          <p class="success" id="order-notice" role="status" aria-live="polite"></p>
+          <p class="success" id="order-notice" role="status" aria-live="polite" tabindex="-1"></p>
         </article>
         <p class="privacy-note">Quản trị không xem hội thoại hoặc ý định của người mua. Quyền thực tế cần được kiểm tra ở backend.</p>
       </section>
     </div>
-    <p class="global-status" id="global-status" role="status" aria-live="polite"></p>
     <p class="footer">UX-005 · Dữ liệu và đơn hàng chỉ tồn tại trong bản vẽ tương tác. Không gọi API, không sửa catalog/DB và không tạo đơn thật.</p>
   </main>
   <script>
@@ -247,10 +247,11 @@
       { sku: 'L02', name: 'Sao Mai 15', type: 'Laptop · Đang bán', stock: 1 },
       { sku: 'A01', name: 'Chuột Sỏi A', type: 'Chuột · Đang bán', stock: 4 },
     ];
-    const order = { id: 'ORD-DEMO-001', status: 'pending', items: 'L02 · Sao Mai 15 + A01 · Chuột Sỏi A', totalVnd: 19780000 };
+    const order = { status: 'pending' };
     const stateLabels = { pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', shipping: 'Đang giao', delivered: 'Đã giao' };
     const allowedNext = { pending: ['confirmed'], confirmed: ['shipping'], shipping: ['delivered'], delivered: [] };
     let selectedSku = null;
+    let invalidField = 'delta';
     const changes = [];
 
     function renderProducts() {
@@ -282,13 +283,23 @@
       document.getElementById('sku-count').textContent = String(products.length);
     }
 
+    function adjustment(stock) {
+      const text = document.getElementById('delta').value.trim().replace(/^−/, '-');
+      const delta = /^[+-]?\d+$/.test(text) ? Number(text) : NaN;
+      const projected = stock + delta;
+      if (Number.isNaN(delta) || delta === 0) return { error: 'Nhập một số nguyên khác 0, ví dụ -2 hoặc +3.' };
+      if (!Number.isSafeInteger(delta) || !Number.isSafeInteger(projected)) {
+        return { error: 'Số lượng quá lớn để tính chính xác. Hãy nhập mức thay đổi nhỏ hơn.' };
+      }
+      return { delta, projected };
+    }
+
     function updateProjection() {
       const product = products.find(x => x.sku === selectedSku);
       if (!product) return;
-      const deltaText = document.getElementById('delta').value;
-      const delta = deltaText === '' ? 0 : Number(deltaText);
-      const projected = product.stock + delta;
-      document.getElementById('projected').innerHTML = `Tồn hiện tại <strong>${product.stock}</strong> · sau điều chỉnh <strong>${projected}</strong> món`;
+      const draft = adjustment(product.stock);
+      const next = draft.error ? '' : ` · sau điều chỉnh ${draft.projected} món`;
+      document.getElementById('projected').textContent = `Tồn hiện tại ${product.stock} món${next}`;
     }
 
     function openAdjustment(sku) {
@@ -298,13 +309,16 @@
       document.getElementById('adjust-product').textContent = `${product.name} · Tồn hiện tại ${product.stock} món`;
       document.getElementById('delta').value = '';
       document.getElementById('reason').value = '';
+      document.getElementById('inventory-status').textContent = '';
       document.getElementById('adjust-error').hidden = true;
       document.getElementById('adjust-form').hidden = false;
       updateProjection();
       document.getElementById('delta').focus();
     }
 
-    function rejectAdjustment(title, message) {
+    function rejectAdjustment(title, message, field = 'delta') {
+      invalidField = field;
+      document.getElementById('fix-adjust').textContent = field === 'reason' ? 'Nhập lý do' : 'Sửa mức điều chỉnh';
       document.getElementById('adjust-error-title').textContent = title;
       document.getElementById('adjust-error-copy').textContent = message;
       document.getElementById('adjust-error').hidden = false;
@@ -329,18 +343,17 @@
     document.getElementById('adjust-form').addEventListener('submit', event => {
       event.preventDefault();
       const product = products.find(x => x.sku === selectedSku);
-      const deltaText = document.getElementById('delta').value;
-      const delta = Number(deltaText);
+      const draft = adjustment(product.stock);
       const reason = document.getElementById('reason').value.trim();
-      if (!deltaText || !Number.isInteger(delta) || delta === 0) {
-        rejectAdjustment('Mức điều chỉnh chưa hợp lệ', 'Nhập một số nguyên khác 0 để tăng hoặc giảm tồn. Bản ghi chưa được lưu.');
+      if (draft.error) {
+        rejectAdjustment('Mức điều chỉnh chưa hợp lệ', draft.error);
         return;
       }
       if (!reason) {
-        rejectAdjustment('Thiếu lý do điều chỉnh', 'Nhập lý do để người khác có thể đối soát thay đổi tồn. Bản ghi chưa được lưu.');
+        rejectAdjustment('Thiếu lý do điều chỉnh', 'Nhập lý do để người khác có thể đối soát thay đổi tồn. Bản ghi chưa được lưu.', 'reason');
         return;
       }
-      const projected = product.stock + delta;
+      const { delta, projected } = draft;
       if (projected < 0) {
         rejectAdjustment('Số tồn sau điều chỉnh không hợp lệ', `Tồn ${product.stock} món cộng mức thay đổi ${delta} sẽ thành ${projected}. Tồn không thể âm. Sửa mức giảm hoặc đóng bản nháp để quay lại danh sách.`);
         return;
@@ -371,22 +384,20 @@
       }
     }
 
-    document.getElementById('cancel-adjust').addEventListener('click', () => {
+    function cancelAdjustment() {
       document.getElementById('adjust-form').hidden = true;
       document.getElementById('inventory-status').textContent = 'Đã đóng bản nháp. Số tồn chưa thay đổi.';
       focusAdjustmentTrigger();
-    });
+    }
+    document.getElementById('cancel-adjust').addEventListener('click', cancelAdjustment);
+    document.getElementById('dismiss-adjust').addEventListener('click', cancelAdjustment);
     document.getElementById('fix-adjust').addEventListener('click', () => {
       document.getElementById('adjust-error').hidden = true;
-      document.getElementById('delta').focus();
-    });
-    document.getElementById('dismiss-adjust').addEventListener('click', () => {
-      document.getElementById('adjust-form').hidden = true;
-      document.getElementById('inventory-status').textContent = 'Đã đóng bản nháp. Số tồn chưa thay đổi.';
-      focusAdjustmentTrigger();
+      document.getElementById(invalidField).focus();
     });
 
     function openOrderEditor() {
+      document.getElementById('order-notice').textContent = '';
       document.getElementById('order-editor').hidden = false;
       document.getElementById('order-error').hidden = true;
       document.getElementById('next-status').value = order.status;
@@ -400,6 +411,7 @@
     document.getElementById('order-editor').addEventListener('submit', event => {
       event.preventDefault();
       const requested = document.getElementById('next-status').value;
+      document.getElementById('order-notice').textContent = '';
       if (!allowedNext[order.status].includes(requested)) {
         const reason = order.status === 'pending' && requested === 'shipping'
           ? 'Đơn đang chờ xác nhận. Hãy xác nhận đơn trước khi chuyển sang đang giao.'
@@ -416,10 +428,15 @@
       document.getElementById('pending-count').textContent = order.status === 'pending' ? '1' : '0';
       document.getElementById('order-error').hidden = true;
       document.getElementById('order-notice').textContent = `Trạng thái đơn minh họa đã đổi thành ${stateLabels[order.status]}.`;
-      document.getElementById('next-status').value = order.status;
+      if (allowedNext[order.status].length === 0) {
+        document.getElementById('order-editor').hidden = true;
+        document.getElementById('edit-order').disabled = true;
+        document.getElementById('order-notice').focus();
+      }
     });
     document.getElementById('next-status').addEventListener('change', () => {
       document.getElementById('order-error').hidden = true;
+      document.getElementById('order-notice').textContent = '';
     });
     document.getElementById('fix-order').addEventListener('click', () => {
       document.getElementById('order-error').hidden = true;

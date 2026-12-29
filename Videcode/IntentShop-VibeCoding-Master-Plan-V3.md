@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**14/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**15/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -333,6 +333,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 **Bản vẽ trước khi code** · UX-001 đến UX-005
+
+**Rà soát sau nghiệm thu** · [UX-001 đến UX-005](../docs/qa/S01/REVIEW-UX-001-005.md) · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · DONE. Năm bản vẽ và các ca sửa lỗi đã được kiểm tra lại. Tiến độ vẫn là 15/450 thẻ DONE.
 
 <a id="ux-001"></a>
 
