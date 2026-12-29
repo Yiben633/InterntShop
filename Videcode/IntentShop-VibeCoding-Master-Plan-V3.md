@@ -177,6 +177,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 **Vùng làm việc** · `docs/design/` · Q01–Q10 · 25 thẻ · [Về lịch](#lich)
 
+**Theo dõi tiến độ** · Bản chính nằm trong `Videcode/`. Xem [đối chiếu INI-001 đến INI-010](../docs/qa/S01/REVIEW-INI-001-010.md) để phân biệt kết quả khảo sát ban đầu, các lần nghiệm thu và những điểm đã đính chính.
+
 **Khảo sát chỉ đọc** · INI-001 đến INI-005
 
 <a id="ini-001"></a>
@@ -190,7 +192,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. `D:\InterntShop` chưa khởi tạo Git; nhánh, HEAD và trạng thái tệp theo Git không khả dụng. Danh sách mục ở gốc trước/sau khảo sát giống nhau; không sửa tệp khi khảo sát.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE. Khi khảo sát, `D:\InterntShop` chưa có Git. Không xác định được nhánh, HEAD hay thay đổi theo Git. Trước và sau chỉ đối chiếu được 3 mục ở gốc, gồm hai thư mục và một tệp ZIP. Git được khởi tạo sau đó theo yêu cầu riêng.
+
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-002"></a>
@@ -204,7 +207,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Kiểm kê 17 tệp; không có `.env` thật, tệp cá nhân hoặc artifact sinh tự động hiện diện. Danh sách loại trừ gồm `.env`, `.env.*` trừ `.env.example`, `.venv/`, `__pycache__/`, `*.pyc`; không ghi giá trị cấu hình. Danh sách tệp trước/sau trùng khớp.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE. Cả hai lần kiểm kê trước khi tạo Git đều có cùng 17 đường dẫn. Theo tên tệp chỉ thấy `.env.example`, chưa thấy `.env` thật hoặc tệp sinh tự động. Kiểm kê tên không xác minh được nội dung cá nhân hay tệp trong ZIP. Loại trừ `.env`, `.env.*` trừ `.env.example`, `.venv/`, `__pycache__/` và `*.pyc`. Không ghi giá trị cấu hình.
+
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-003"></a>
@@ -232,7 +236,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. `py check.py` thoát 0. `py -m unittest -v test_api` chưa chạy ca nào vì thiếu `httpx`; không cài phụ thuộc. Lệnh live không chạy vì có thể gọi Gemini tính phí. Artifact `__pycache__` phát sinh trong lần thử đã được xóa; danh sách 18 tệp và working tree trở lại như trước. Ghi chú: `check.py` đọc bản kế hoạch đóng gói cũ trong `IntentShop-Gemini/`.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE. Tại `8a0eaf9`, trong `IntentShop-Gemini/`, `py check.py` thoát 0 với CSV và bản mẫu 0/450. Kế hoạch chính khi đó là 3/450. `py -m unittest -v test_api` bị BLOCKED khi nạp `httpx`, chưa chạy ca nào trong 18 ca. Không cài phụ thuộc hoặc gọi Gemini. Đã dọn tệp `.pyc` vừa sinh, 18 đường dẫn khớp Git và kho sạch. Xem kết quả kiểm tra lại trong biên bản đối chiếu.
+
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 <a id="ini-005"></a>
@@ -246,7 +251,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đối chiếu lại danh sách tệp trước và sau khảo sát. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. `main` và `origin/main` cùng tại `9f35c9e`; working tree sạch, không có staged/untracked, và 18 đường dẫn trên đĩa khớp 18 tệp Git. Các commit cập nhật tiến độ là phần ghi nhận nghiệm thu được người dùng yêu cầu; không có thay đổi ngoài ý muốn.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE. Tại thời điểm đối chiếu, `main` và `origin/main` cùng ở `9f35c9e`, kho sạch, 18 đường dẫn ngoài `.git/` khớp Git. So với INI-002 có thêm `.gitignore` ở gốc khi đưa dự án lên GitHub theo yêu cầu. Từ lần nhập đầu `c8b506c` đến hết INI-005, chỉ kế hoạch chính thay đổi trong Git. Không phát hiện thay đổi ngoài ý muốn.
+
 **Nếu lỗi** · Giữ nguyên kho, đính chính riêng biên bản.
 
 **Phạm vi và người dùng** · INI-006 đến INI-010
@@ -262,7 +268,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Biên bản `docs/qa/S01/INI-006.md` nêu đầu ra, câu hỏi nghiên cứu, phép đo từng mục tiêu, kịch bản chuẩn và rà soát 13 chiều; hành vi ứng dụng và mô hình chưa chạy.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE · [INI-006](../docs/qa/S01/INI-006.md) · Xác định đầu ra, hai câu hỏi nghiên cứu, phép đo và kịch bản 20 triệu. Chưa có kết quả thực nghiệm.
+
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-007"></a>
@@ -276,7 +283,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Ma trận guest/buyer/admin, quy tắc chủ sở hữu backend, ca T02/T29 và rà soát 13 chiều ở `docs/qa/S01/INI-007.md`; runtime chưa chạy vì demo chưa có tài khoản/phân quyền.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE · [INI-007](../docs/qa/S01/INI-007.md) · Đặc tả quyền theo vai trò và chủ sở hữu với 10 ca dự kiến. Chưa chạy T02 và T29 trên ứng dụng.
+
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-008"></a>
@@ -290,7 +298,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. P0/P1/P2 và cổng an toàn được lập tại `docs/qa/S01/INI-008.md`; thanh toán thật và ráp PC không chặn bảo vệ. Kịch bản 20 triệu được đối chiếu ở mức tài liệu; runtime chưa chạy.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE · [INI-008](../docs/qa/S01/INI-008.md) · Phân loại P0, P1 và P2. Thanh toán thật và ráp PC nằm ngoài phạm vi bảo vệ.
+
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-009"></a>
@@ -304,7 +313,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] **Hồi quy** · Đọc lại tình huống sinh viên có 20 triệu đồng. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
-**Biên bản nghiệm thu** · Người duyệt: người dùng (xác nhận trong hội thoại) · Ngày: 2026-12-29 · Kết luận: DONE. Sơ đồ có xác nhận điều kiện và xác nhận COD riêng; giá/tồn được kiểm lại trước giao dịch; các nhánh rỗng/xung đột không tạo đơn. Runtime chưa chạy.  
+**Biên bản nghiệm thu** · Người dùng đã duyệt ngày 2026-12-29 · DONE · [INI-009](../docs/qa/S01/INI-009.md) · Đặc tả luồng tư vấn, duyệt bộ và xác nhận đặt COD riêng. Chưa kiểm tra giao dịch trên ứng dụng.
+
 **Nếu lỗi** · Đưa đặc tả về bản đã duyệt, lưu riêng giả định bị bác.
 
 <a id="ini-010"></a>

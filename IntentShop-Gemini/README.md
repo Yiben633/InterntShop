@@ -61,6 +61,10 @@ Khi bật AI, mỗi lần bấm phân tích gửi câu nhập đến generateCon
 
 ## 3. Tự kiểm tra
 
+Trong kho IntentShop, `check.py` ưu tiên kế hoạch chính tại `../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md`. Nếu thiếu tệp này khi dùng demo độc lập, lệnh đọc bản mẫu cạnh script. Dòng đầu của kết quả cho biết tệp đã chọn. Lệnh báo lỗi nếu bộ đếm đầu tệp lệch số thẻ DONE. Các tệp CSV luôn được đọc từ thư mục demo.
+
+Để chỉ kiểm tra kế hoạch và dữ liệu mẫu từ gốc kho trên Windows, chạy `py -B IntentShop-Gemini/check.py`. Lệnh này dùng thư viện chuẩn của Python.
+
 Sau khi cài, chạy trong PowerShell tại thư mục giải nén.
 
 ~~~powershell

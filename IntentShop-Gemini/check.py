@@ -6,7 +6,9 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent
-PLAN = ROOT / "IntentShop-VibeCoding-Master-Plan-V3.md"
+BUNDLED_PLAN = ROOT / "IntentShop-VibeCoding-Master-Plan-V3.md"
+WORKSPACE_PLAN = ROOT.parent / "Videcode" / BUNDLED_PLAN.name
+PLAN = WORKSPACE_PLAN if WORKSPACE_PLAN.is_file() else BUNDLED_PLAN
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -19,6 +21,7 @@ def rows(name):
         return list(csv.DictReader(f))
 
 def plan_check():
+    print("Kế hoạch đang đọc ·", PLAN.parent.name + "/" + PLAN.name)
     doc = PLAN.read_text(encoding="utf-8")
     cards = re.findall(r"^#### ([A-Z]+-\d{3}) · (.+)\n\n\*\*([A-Z_]+)\*\* · (M\d\d) · (.+)$", doc, re.M)
     require(len(cards) == len({c[0] for c in cards}) == 450, "Số lượng hoặc mã thẻ sai")
@@ -29,6 +32,10 @@ def plan_check():
         if a[3] != b[3]:
             require("NT-"+a[3][1:]+" GO" in b[4], "Thiếu phiếu trước "+b[0])
     found = Counter(c[2] for c in cards)
+    header = re.search(r"^\*\*(\d+)/450 DONE\b", doc, re.M)
+    require(header is not None, "Thiếu bộ đếm tiến độ ở đầu kế hoạch")
+    require(int(header[1]) == found["DONE"],
+            f"Bộ đếm ghi {header[1]} nhưng có {found['DONE']} thẻ DONE")
     print("Kế hoạch · 450 mã duy nhất, 16 phiếu module, 12 phiếu giai đoạn.")
     print("Tiến độ theo thẻ ·",found["DONE"],"/ 450 DONE")
     for code,title,status,mod,dep in cards:
