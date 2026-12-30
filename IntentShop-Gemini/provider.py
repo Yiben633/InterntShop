@@ -58,9 +58,11 @@ lt nếu 'dưới', lte nếu 'tối đa' hoặc 'không quá', approx nếu 'kh
 ' tầm ' hoặc chưa xác định đó là trần, none nếu chưa có số tiền.
 budget_scope là basket nếu gồm cả chuột, laptop nếu trần chỉ cho máy,
 unknown nếu chưa rõ. ram_gb, vram_gb là mức tối thiểu. weight_g là tối đa,
-không tự gán số cho từ nhẹ. Cần GPU rời thì discrete=true, không cần thì false.
+không tự gán số cho từ nhẹ. Ưu tiên hoặc không cần RAM, VRAM thì để null.
+Cần GPU rời thì discrete=true. Chỉ khi cấm GPU rời thì exclude_discrete=true.
+Không cần, chỉ ưu tiên hay chưa nói đến GPU rời thì cả hai trường là false.
 mouse=true chỉ khi muốn kèm chuột. Chỉ điền số nếu có căn cứ, thiếu dùng null.
-purposes gồm các mục đích ngắn tiếng Việt, tách từng mục, tránh dữ liệu cá nhân.
+purposes dùng cụm từ ngắn có trong lời người mua, tách từng mục, tránh dữ liệu cá nhân.
 evidence chỉ gồm các trích đoạn nguyên văn ngắn chứa điều kiện người mua nêu.
 Nếu có ràng buộc khác chưa diễn đạt được hoặc mâu thuẫn, nêu trong clarification.
 Không suy diễn cấu hình từ việc học AI hoặc chơi game. Dùng null khi không cần hỏi.

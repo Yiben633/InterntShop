@@ -59,7 +59,7 @@ article p{margin:8px 0}
 <label>VRAM tối thiểu (GB)<input id="vram" type="number" min="1" max="1024"></label>
 <label>Cân nặng tối đa (g)<input id="weight" type="number" min="1" max="30000"></label>
 <label class="wide">Mục đích sử dụng, cách nhau bằng dấu phẩy<input id="purpose" maxlength="500"></label>
-<label><input id="gpu" type="checkbox"> Cần GPU rời</label>
+<label>GPU rời<select id="gpu" required><option value="any">Không bắt buộc</option><option value="require">Bắt buộc</option><option value="exclude">Loại trừ</option></select></label>
 <label><input id="mouse" type="checkbox"> Kèm chuột</label>
 </div>
 <div class="row"><small>Tổng tiền tính theo giá mẫu trong kho.</small><button id="go">Xác nhận và tìm</button></div>
@@ -75,7 +75,15 @@ let rev=0
 function invalidate(){rev++;$('results').replaceChildren();show('msg','')}
 $('text').oninput=()=>{invalidate();$('review').hidden=true}
 $('search').oninput=invalidate
-$('op').onchange=()=>{$('amount').disabled=$('op').value==='none';$('amount').required=!$('amount').disabled}
+function updateBudget(){
+ const capped=$('op').value!=='none'
+ $('amount').disabled=!capped
+ $('amount').required=capped
+ $('scope').disabled=!capped
+ $('scope').required=capped && $('mouse').checked
+}
+$('op').onchange=updateBudget
+$('mouse').onchange=updateBudget
 async function api(path,body){
  const r=await fetch('/api/v1/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  const data=await r.json()
@@ -94,8 +102,10 @@ $('parse').onsubmit=async e=>{
   const d=await api('ai/intent',{text:$('text').value})
   if(ticket!==rev)return
   const x=d.intent
-  for(const [id,v] of Object.entries({amount:x.amount_vnd,ram:x.ram_gb,vram:x.vram_gb,weight:x.weight_g,purpose:x.purposes.join(', '),op:x.budget_op==='approx'?'':x.budget_op,scope:x.budget_scope==='unknown'?(x.mouse&&x.amount_vnd?'':'basket'):x.budget_scope}))$(id).value=v??''
-  $('op').onchange();$('gpu').checked=x.discrete;$('mouse').checked=x.mouse
+  for(const [id,v] of Object.entries({amount:x.amount_vnd,ram:x.ram_gb,vram:x.vram_gb,weight:x.weight_g,purpose:x.purposes.join(', '),op:['lt','lte'].includes(x.budget_op)?x.budget_op:'',scope:x.budget_scope==='unknown'?'':x.budget_scope}))$(id).value=v??''
+  $('gpu').value=x.exclude_discrete?'exclude':x.discrete?'require':'any'
+  $('mouse').checked=x.mouse
+  updateBudget()
   const mode=d.mode==='gemini'?'Gemini':('Quy tắc cục bộ'+(d.warning?' ('+d.warning+')':''))
   show('note',mode+' · '+(d.question||'Kiểm tra lại các điều kiện trước khi tìm.'))
   $('review').hidden=false;$('review').scrollIntoView({block:'nearest'})
@@ -105,7 +115,13 @@ $('parse').onsubmit=async e=>{
 $('search').onsubmit=async e=>{
  e.preventDefault();invalidate();const ticket=rev
  $('go').disabled=true;show('go','Đang tìm…')
- const body={confirmed:true,amount_vnd:$('op').value==='none'?null:val('amount'),budget_op:$('op').value,budget_scope:$('scope').value,ram_gb:val('ram'),vram_gb:val('vram'),weight_g:val('weight'),mouse:$('mouse').checked,discrete:$('gpu').checked,purposes:$('purpose').value.split(',').map(x=>x.trim()).filter(Boolean)}
+ const body={
+  confirmed:true, amount_vnd:$('op').value==='none'?null:val('amount'), budget_op:$('op').value,
+  budget_scope:$('scope').disabled?undefined:$('scope').value||'laptop',
+  ram_gb:val('ram'), vram_gb:val('vram'), weight_g:val('weight'), mouse:$('mouse').checked,
+  discrete:$('gpu').value==='require', exclude_discrete:$('gpu').value==='exclude',
+  purposes:$('purpose').value.split(',').map(x=>x.trim()).filter(Boolean)
+ }
  try{
   const r=await api('ai/recommendations',body)
   if(ticket!==rev)return

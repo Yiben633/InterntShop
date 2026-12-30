@@ -414,6 +414,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 **Thiết kế dữ liệu và giao tiếp** · ARC-001 đến ARC-005
 
+**Rà soát sau nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Bản sửa và kết quả kiểm tra ARC-001–005](../docs/qa/S01/REVIEW-ARC-001-005.md). Giữ nguyên kết quả nghiệm thu gốc của năm thẻ.
+
 <a id="arc-001"></a>
 
 #### ARC-001 · Chia ranh giới web, API, DB và bộ suy luận

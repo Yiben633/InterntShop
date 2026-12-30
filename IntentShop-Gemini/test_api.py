@@ -44,6 +44,109 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
         static=json.loads(Path(__file__).with_name("openapi.json").read_text(encoding="utf-8"))
         self.assertEqual(static,schema)
 
+    async def test_success_contracts(self):
+        schema = app.openapi()
+        for path, method, model in (
+            ("health/ready", "get", "Readiness"),
+            ("ai/intent", "post", "IntentResponse"),
+            ("ai/recommendations", "post", "Recommendations"),
+        ):
+            ok = schema["paths"]["/api/v1/" + path][method]["responses"]["200"]
+            self.assertEqual(ok["content"]["application/json"]["schema"],
+                             {"$ref": "#/components/schemas/" + model})
+        ready = (await self.http.get("/api/v1/health/ready")).json()
+        self.assertIsNone(ready["config_warning"])
+        self.assertIs(ready["provider_checked"], False)
+        item = (await self.results(mouse=False, amount_vnd=None, budget_op="none")).json()["items"][0]
+        self.assertIsNone(item["mouse"])
+        self.assertIsNone(item["budget_left_vnd"])
+
+    async def test_explicit_confirmation_and_scope(self):
+        for value in (1, 1.0, "true", None):
+            with self.subTest(value=value):
+                response = await self.results(confirmed=value)
+                self.assertEqual(response.status_code, 422)
+                self.assertIn(["body", "confirmed"], response.json()["error"]["fields"])
+        response = await self.http.post("/api/v1/ai/recommendations",
+                                        json={k:v for k,v in QUERY.items() if k != "budget_scope"})
+        self.assertEqual(response.status_code, 422)
+
+    async def test_vnd_grouping_and_boundaries(self):
+        for original, amount in (("290.000đ", 290000), ("290 000 đồng", 290000),
+                                 ("19.500 triệu", 19500000), ("19.500.000 VND", 19500000),
+                                 ("10.000.000.000đ", 10000000000)):
+            with self.subTest(original=original):
+                result = (await self.intent("Tối đa " + original)).json()["intent"]
+                self.assertEqual((result["budget_op"], result["amount_vnd"]), ("lte", amount))
+
+    async def test_preferences_are_not_minimums(self):
+        for text in ("Ưu tiên RAM 16 GB", "Không cần RAM 16 GB", "Không cần GPU rời 6 GB",
+                     "Ưu tiên GPU rời 6 GB", "Không cần chuột", "Không chấp nhận chuột"):
+            with self.subTest(text=text):
+                intent = (await self.intent(text)).json()["intent"]
+                self.assertFalse(intent["mouse"] or intent["discrete"])
+                self.assertIsNone(intent["vram_gb"])
+                self.assertIsNone(intent["ram_gb"])
+        mixed = (await self.intent("Ưu tiên RAM 16 GB, cần GPU rời 6 GB")).json()["intent"]
+        self.assertIsNone(mixed["ram_gb"])
+        self.assertTrue(mixed["discrete"])
+        self.assertEqual(mixed["vram_gb"], 6)
+
+    async def test_explicit_gpu_exclusion(self):
+        for phrase, excluded in (("Không cần GPU rời", False), ("Không chấp nhận GPU rời", True)):
+            intent = (await self.intent(phrase + ", RAM 16 GB, tối đa 20 triệu riêng máy")).json()["intent"]
+            self.assertFalse(intent["discrete"])
+            self.assertIs(intent["exclude_discrete"], excluded)
+            selected = {k:v for k,v in intent.items() if k not in ("evidence", "clarification")}
+            rows = (await self.results(**selected)).json()["items"]
+            self.assertEqual([r["sku"] for r in rows], ["L08","L01"] if excluded else ["L08","L01","L02"])
+        self.assertEqual((await self.results(exclude_discrete=True)).status_code, 422)
+
+    async def test_provider_cannot_reverse_explicit_conditions(self):
+        self.live_fixture()
+        for text, changes in (
+            (TEXT, {"ram_gb":6, "vram_gb":16}),
+            (TEXT, {"budget_scope":"laptop"}),
+            (TEXT, {"mouse":False}),
+            (TEXT, {"purposes":["lập trình", "học AI"]}),
+            ("RAM 16 GB", {"vram_gb":16}),
+            ("GPU rời 6 GB", {"ram_gb":6}),
+            ("Tối đa 20 triệu kèm chuột", {"budget_scope":"laptop"}),
+            ("Không cần GPU rời", {"discrete":True}),
+            ("Ưu tiên RAM 16 GB", {"ram_gb":16}),
+            ("Máy khoảng 20 triệu", {"budget_op":"lte"}),
+            ("Không quá 1,5 kg", {"weight_g":None}),
+        ):
+            with self.subTest(text=text, changes=changes):
+                base = local_parse(text).model_dump()
+                with patch.object(provider, "extract", return_value=json.dumps(base | changes)):
+                    answer = (await self.intent(text)).json()
+                self.assertEqual(answer["warning"], "INVALID_OR_UNGROUNDED")
+                self.assertEqual(answer["intent"], base)
+
+    async def test_explicit_scope_and_gpu_alias(self):
+        text = "Tối đa 20 triệu riêng laptop, card đồ họa rời 6 GB và chuột"
+        parsed = (await self.intent(text)).json()["intent"]
+        self.assertEqual((parsed["budget_scope"], parsed["vram_gb"]), ("laptop", 6))
+        self.assertIs(parsed["discrete"], True)
+        self.live_fixture()
+        with patch.object(provider, "extract", return_value=json.dumps(parsed)):
+            self.assertEqual((await self.intent(text)).json()["mode"], "gemini")
+        with patch.object(provider, "similarity") as similarity:
+            for change in ({"amount_vnd":19700000}, {"purposes":[]}):
+                self.assertEqual((await self.results(**change)).json()["mode"], "filters")
+            similarity.assert_not_called()
+
+    async def test_missing_required_capacity(self):
+        from app import MACHINES
+        for field in ("ram_gb", "vram_gb"):
+            with self.subTest(field=field), patch.dict(next(r for r in MACHINES if r["sku"]=="L02"),
+                                                       {field:None}):
+                self.assertEqual((await self.results()).json()["items"], [])
+                item = (await self.results(**{field:None})).json()["items"][0]
+                self.assertNotIn("None", str(item["facts"]))
+                self.assertIn("Chưa rõ", str(item["facts"]))
+
     async def test_amount(self):
         for text, expected in (("tối đa 19,5 triệu",19500000),("dưới 20tr",20000000),("20.000.000đ",20000000)):
             self.assertEqual((await self.intent(text)).json()["intent"]["amount_vnd"],expected)

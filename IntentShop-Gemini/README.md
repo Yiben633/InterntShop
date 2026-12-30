@@ -72,11 +72,13 @@ Sau khi cài, chạy trong PowerShell tại thư mục giải nén.
 .\.venv\Scripts\python.exe -m unittest -v test_api
 ~~~
 
-Trên macOS hoặc Linux thay đường dẫn Python bằng `.venv/bin/python`. Lệnh đầu kiểm cấu trúc 450 thẻ và dữ liệu mẫu. Lệnh sau chạy 18 kiểm thử ngoại tuyến. Phản hồi giả chỉ dùng trong bộ kiểm thử. Tệp `acceptance.csv` chứa 34 ca độc lập của đồ án đầy đủ, ban đầu đều NOT RUN. Khi chạy AI thật, ghi phiên bản, mã ca, kết quả và lỗi đã lược dữ liệu riêng.
+Trên macOS hoặc Linux thay đường dẫn Python bằng `.venv/bin/python`. Lệnh đầu kiểm cấu trúc 450 thẻ và dữ liệu mẫu. Lệnh sau chạy bộ kiểm thử ngoại tuyến trong `test_api.py`. Phản hồi giả chỉ dùng trong bộ kiểm thử. Tệp `acceptance.csv` chứa 34 ca độc lập của đồ án đầy đủ, ban đầu đều NOT RUN. Khi chạy AI thật, ghi phiên bản, mã ca, kết quả và lỗi đã lược dữ liệu riêng.
 
 - Thử trần 20.000.000 đồng với RAM 16 GB, GPU rời 6 GB và chuột. Mong đợi L02 + A01 giá 19.780.000 đồng.
 - Sửa trần cả bộ thành 19.700.000 đồng. Mong đợi rỗng. Với trần bằng 19.780.000 đồng, chọn “Tối đa” thì đạt, “Dưới” thì không.
 - Nhập “khoảng 20 triệu”. Phải chọn cách hiểu giá trước khi tiếp tục. Nếu chọn không giới hạn thì không áp trần.
+- Thử “Không cần GPU rời” rồi “Không chấp nhận GPU rời”. Trường GPU lần lượt hiển thị “Không bắt buộc” và “Loại trừ”. Khi gọi API tìm, dùng `exclude_discrete=true` để loại GPU rời. Bật đồng thời `discrete` và `exclude_discrete` trả 422.
+- Gửi `confirmed` bằng giá trị JSON `true`. Nếu có trần và kèm chuột, cần chọn `budget_scope` là `basket` hoặc `laptop`. [Hợp đồng ARC-004](../docs/design/ARC-004.md) mô tả các trường và lỗi.
 
 ## 4. Mở rộng vào đồ án
 

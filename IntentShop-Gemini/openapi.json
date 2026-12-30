@@ -14,7 +14,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
               }
             }
           }
@@ -40,7 +42,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntentResponse"
+                }
               }
             }
           },
@@ -76,7 +80,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Recommendations"
+                }
               }
             }
           },
@@ -100,6 +106,7 @@
         "properties": {
           "code": {
             "type": "string",
+            "const": "CHECK_INPUT",
             "title": "Code"
           },
           "message": {
@@ -157,6 +164,204 @@
         ],
         "title": "ErrorEnvelope"
       },
+      "Intent": {
+        "properties": {
+          "amount_vnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Vnd"
+          },
+          "budget_op": {
+            "type": "string",
+            "enum": [
+              "lt",
+              "lte",
+              "approx",
+              "none"
+            ],
+            "title": "Budget Op"
+          },
+          "budget_scope": {
+            "type": "string",
+            "enum": [
+              "laptop",
+              "basket",
+              "unknown"
+            ],
+            "title": "Budget Scope"
+          },
+          "ram_gb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ram Gb"
+          },
+          "vram_gb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vram Gb"
+          },
+          "weight_g": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight G"
+          },
+          "discrete": {
+            "type": "boolean",
+            "title": "Discrete"
+          },
+          "exclude_discrete": {
+            "type": "boolean",
+            "title": "Exclude Discrete"
+          },
+          "mouse": {
+            "type": "boolean",
+            "title": "Mouse"
+          },
+          "purposes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Purposes"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clarification"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount_vnd",
+          "budget_op",
+          "budget_scope",
+          "ram_gb",
+          "vram_gb",
+          "weight_g",
+          "discrete",
+          "exclude_discrete",
+          "mouse",
+          "purposes",
+          "evidence",
+          "clarification"
+        ],
+        "title": "Intent"
+      },
+      "IntentResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "gemini"
+            ],
+            "title": "Mode"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/Intent"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "requires_confirmation": {
+            "type": "boolean",
+            "const": true,
+            "title": "Requires Confirmation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "warning",
+          "intent",
+          "question",
+          "requires_confirmation"
+        ],
+        "title": "IntentResponse"
+      },
+      "Product": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "price_vnd": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Price Vnd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sku",
+          "name",
+          "price_vnd"
+        ],
+        "title": "Product"
+      },
       "Question": {
         "properties": {
           "text": {
@@ -175,6 +380,162 @@
           "text"
         ],
         "title": "Question"
+      },
+      "Readiness": {
+        "properties": {
+          "catalog": {
+            "type": "string",
+            "const": "synthetic",
+            "title": "Catalog"
+          },
+          "available_laptops": {
+            "type": "integer",
+            "title": "Available Laptops"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "gemini"
+            ],
+            "title": "Mode"
+          },
+          "config_warning": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "MISSING_KEY"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Warning"
+          },
+          "provider_checked": {
+            "type": "boolean",
+            "const": false,
+            "title": "Provider Checked"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "catalog",
+          "available_laptops",
+          "mode",
+          "config_warning",
+          "provider_checked"
+        ],
+        "title": "Readiness"
+      },
+      "Recommendation": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "price_vnd": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Price Vnd"
+          },
+          "mouse": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Product"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_vnd": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Total Vnd"
+          },
+          "budget_left_vnd": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Left Vnd"
+          },
+          "facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sku",
+          "name",
+          "price_vnd",
+          "mouse",
+          "total_vnd",
+          "budget_left_vnd",
+          "facts"
+        ],
+        "title": "Recommendation"
+      },
+      "Recommendations": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "filters",
+              "keyword",
+              "hybrid"
+            ],
+            "title": "Mode"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Items"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "warning",
+          "items",
+          "message"
+        ],
+        "title": "Recommendations"
       },
       "Search": {
         "properties": {
@@ -213,6 +574,7 @@
               "basket"
             ],
             "title": "Budget Scope",
+            "description": "Bắt buộc chọn phạm vi nếu có trần giá và kèm chuột.",
             "default": "basket"
           },
           "ram_gb": {
@@ -257,6 +619,12 @@
           "discrete": {
             "type": "boolean",
             "title": "Discrete",
+            "default": false
+          },
+          "exclude_discrete": {
+            "type": "boolean",
+            "title": "Exclude Discrete",
+            "description": "Loại GPU rời. Không bật cùng discrete.",
             "default": false
           },
           "mouse": {

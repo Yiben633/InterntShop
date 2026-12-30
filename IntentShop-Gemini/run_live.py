@@ -23,7 +23,7 @@ def verify_live():
     intent = result["intent"]
     print(f"generateContent · {provider.TEXT_MODEL} · {monotonic()-start:.2f}s · đã nhận JSON.")
     expected = {"amount_vnd":20000000, "budget_op":"lte", "budget_scope":"basket",
-                "ram_gb":16, "vram_gb":6, "mouse":True, "discrete":True}
+                "ram_gb":16, "vram_gb":6, "mouse":True, "discrete":True, "exclude_discrete":False}
     wrong = [k for k,v in expected.items() if intent.get(k)!=v]
     if not intent["purposes"]:
         wrong.append("purposes")

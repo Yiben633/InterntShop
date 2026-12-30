@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import provider
@@ -33,7 +33,7 @@ class Strict(BaseModel):
 
 
 class ErrorDetail(Strict):
-    code: str
+    code: Literal["CHECK_INPUT"]
     message: str
     fields: list[list[str | int]]
     request_id: str
@@ -58,6 +58,7 @@ class Intent(Strict):
     vram_gb: int | None
     weight_g: int | None
     discrete: bool
+    exclude_discrete: bool
     mouse: bool
     purposes: list[str]
     evidence: list[str]
@@ -65,6 +66,8 @@ class Intent(Strict):
 
     @model_validator(mode="after")
     def check_fields(self):
+        if self.discrete and self.exclude_discrete:
+            raise ValueError("Yêu cầu GPU rời mâu thuẫn.")
         if (self.amount_vnd is None) != (self.budget_op == "none"):
             raise ValueError("Ngân sách và toán tử chưa khớp.")
         for number, high in [(self.amount_vnd, 10**10), (self.ram_gb, 4096),
@@ -80,21 +83,71 @@ class Search(Strict):
     confirmed: Literal[True]
     amount_vnd: int | None = Field(default=None, gt=0, le=10**10)
     budget_op: Literal["lt", "lte", "none"] = "none"
-    budget_scope: Literal["laptop", "basket"] = "basket"
+    budget_scope: Literal["laptop", "basket"] = Field(
+        default="basket", description="Bắt buộc chọn phạm vi nếu có trần giá và kèm chuột."
+    )
     ram_gb: int | None = Field(default=None, ge=1, le=4096)
     vram_gb: int | None = Field(default=None, ge=1, le=1024)
     weight_g: int | None = Field(default=None, ge=1, le=30000)
     discrete: bool = False
+    exclude_discrete: bool = Field(default=False, description="Loại GPU rời. Không bật cùng discrete.")
     mouse: bool = False
     purposes: list[str] = Field(default_factory=list, max_length=8)
 
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def explicit_confirmation(cls, value):
+        if value is not True:
+            raise ValueError("Cần xác nhận rõ ràng.")
+        return value
+
     @model_validator(mode="after")
     def validate_selection(self):
+        if self.discrete and self.exclude_discrete:
+            raise ValueError("Yêu cầu GPU rời mâu thuẫn.")
+        if self.mouse and self.amount_vnd and "budget_scope" not in self.model_fields_set:
+            raise ValueError("Chọn phạm vi áp dụng trần khi kèm chuột.")
         if (self.amount_vnd is None) != (self.budget_op == "none"):
             raise ValueError("Chọn trần hoặc bỏ giới hạn.")
         if any(not p or len(p)>80 for p in self.purposes):
             raise ValueError("Mục đích quá dài.")
         return self
+
+
+class Readiness(Strict):
+    catalog: Literal["synthetic"]
+    available_laptops: int
+    mode: Literal["local", "gemini"]
+    config_warning: Literal["MISSING_KEY"] | None
+    provider_checked: Literal[False]
+
+
+class IntentResponse(Strict):
+    mode: Literal["local", "gemini"]
+    warning: str | None
+    intent: Intent
+    question: str | None
+    requires_confirmation: Literal[True]
+
+
+class Product(Strict):
+    sku: str
+    name: str
+    price_vnd: int = Field(gt=0)
+
+
+class Recommendation(Product):
+    mouse: Product | None
+    total_vnd: int = Field(gt=0)
+    budget_left_vnd: int | None = Field(ge=0)
+    facts: list[str]
+
+
+class Recommendations(Strict):
+    mode: Literal["filters", "keyword", "hybrid"]
+    warning: str | None
+    items: list[Recommendation] = Field(max_length=3)
+    message: str
 
 
 @app.exception_handler(RequestValidationError)
@@ -111,13 +164,15 @@ def clean(text):
 
 
 def money(text):
-    pattern = r"(?<![\d.,])(\d{1,3}(?:[. ]\d{3}){2,3}|\d+(?:[.,]\d+)?)\s*(trieu|tr|k|vnd|dong|d)\b"
+    pattern = r"(?<![\d.,])(\d{1,3}(?:[. ]\d{3}){1,3}|\d+(?:[.,]\d+)?)\s*(trieu|tr|k|vnd|dong|d)\b"
     for m in re.finditer(pattern, text):
         value, unit = m.groups()
         mult = {"tr": 1000000, "trieu": 1000000, "k": 1000}.get(unit, 1)
         value = value.replace(" ", "")
-        if value.count(".") >= 2:
+        if mult == 1 and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", value):
             value = value.replace(".", "")
+        elif value.count(".") > 1:
+            continue
         if len(value) > 16:
             continue
         amount = Decimal(value.replace(",", ".")) * mult
@@ -125,8 +180,20 @@ def money(text):
             yield int(amount), m.start()
 
 
+def feature_text(text):
+    normalized = " ".join(clean(text).split())
+    return re.sub(r"\bcard (?:do hoa )?roi\b", "gpu roi", normalized)
+
+
+OPTIONAL_FEATURE = re.compile(
+    r"\b(?:khong chap nhan|khong muon|khong can|khong lay|khong|uu tien)\s+"
+    r"(?P<feature>gpu roi|vram|ram|chuot)\b"
+    r"(?:\s+(?:vram\s+)?(?:(?:toi thieu|tu|it nhat|>=)\s*)?\d+\s*(?:gb|g)\b)?"
+)
+
+
 def local_parse(original):
-    text = clean(original)
+    text = feature_text(original)
     amounts = list(money(text))
     amount, op = None, "none"
     if len(amounts) == 1:
@@ -139,8 +206,12 @@ def local_parse(original):
         else:
             op = "approx"
 
+    # Remove only the qualified phrase, preserving adjacent hard requirements.
+    exclude_discrete = bool(re.search(r"\bkhong (?:chap nhan|muon) gpu roi\b", text))
+    required = OPTIONAL_FEATURE.sub(" ", text)
+
     def size(label, maximum):
-        match = re.search(r"\b(?:" + label + r")\b\s*(?:(?:toi thieu|tu|it nhat|>=)\s*)?(\d{1,4})\s*(?:gb|g)\b", text)
+        match = re.search(r"\b(?:" + label + r")\b\s*(?:(?:toi thieu|tu|it nhat|>=)\s*)?(\d{1,4})\s*(?:gb|g)\b", required)
         if match and 0 < int(match[1]) <= maximum:
             return int(match[1])
         return None
@@ -150,34 +221,60 @@ def local_parse(original):
     grams = int(Decimal(weight[1].replace(",", ".")) * (1000 if weight[2]=="kg" else 1)) if weight else None
     if grams is not None and not 0 < grams <= 30000:
         grams = None
-    mouse = "chuot" in text and not re.search(r"khong (?:can |lay )?chuot",text)
-    discrete = "gpu roi" in text and not re.search(r"khong (?:can |lay )?gpu roi",text)
-    scope = "basket" if any(k in text for k in ("ca bo","ca may va chuot","tong cong","tong ngan sach")) else "laptop" if "rieng may" in text else "unknown"
+    mouse = bool(re.search(r"\bchuot\b", required))
+    discrete = bool(re.search(r"\bgpu roi\b", required))
+    clarification = None
+    if discrete and exclude_discrete:
+        discrete = exclude_discrete = False
+        clarification = "Bạn muốn dùng hay loại trừ GPU rời?"
+    elif re.search(r"\buu tien (?:ram|vram|gpu roi|chuot)\b", text):
+        clarification = "Bản thử chưa xếp hạng theo ưu tiên này. Hãy kiểm tra các yêu cầu bắt buộc."
+    scope = "unknown"
+    if any(k in text for k in ("ca bo", "ca may va chuot", "ca laptop va chuot", "tong cong", "tong ngan sach")):
+        scope = "basket"
+    elif re.search(r"\b(?:rieng|chi cho) (?:may|laptop)\b", text):
+        scope = "laptop"
     purposes = [p for p in ("lập trình","học AI","chơi game","văn phòng","đồ họa","đa nhiệm")
                 if clean(p) in text]
     return Intent(amount_vnd=amount, budget_op=op, budget_scope=scope, ram_gb=ram,
                   vram_gb=vram, weight_g=grams, discrete=discrete, mouse=mouse,
-                  purposes=purposes, evidence=[], clarification=None)
+                  exclude_discrete=exclude_discrete, purposes=purposes, evidence=[], clarification=clarification)
 
 
-def verify(intent, text):
-    source = clean(text)
+def verify(intent, text, base=None):
+    if base is None:
+        base = local_parse(text)
+    source = feature_text(text)
     if any(not phrase or phrase not in text for phrase in intent.evidence):
         raise ValueError("evidence")
+    if any(clean(purpose) not in clean(text) for purpose in intent.purposes):
+        raise ValueError("purpose")
     if intent.amount_vnd is not None and intent.amount_vnd not in [n for n,_ in money(source)]:
         raise ValueError("amount")
-    for n in (intent.ram_gb, intent.vram_gb):
-        if n is not None and not re.search(rf"(?<![\d.,]){n}\s*(?:gb|g)\b", source):
+    for n, label in ((intent.ram_gb, r"ram"), (intent.vram_gb, r"vram|gpu")):
+        if n is not None and (not re.search(rf"\b(?:{label})\b", source)
+                              or not re.search(rf"(?<![\d.,]){n}\s*(?:gb|g)\b", source)):
             raise ValueError("capacity")
     if intent.weight_g is not None:
         weights = [Decimal(s.replace(",", "."))*(1000 if u=="kg" else 1)
                    for s,u in re.findall(r"(\d+(?:[.,]\d+)?)\s*(kg|g)\b",source)]
         if intent.weight_g not in weights:
             raise ValueError("weight")
-    base = local_parse(text)
-    if base.amount_vnd and (intent.amount_vnd != base.amount_vnd or
-            (base.budget_op != "approx" and intent.budget_op != base.budget_op)):
+    if base.amount_vnd and (intent.amount_vnd != base.amount_vnd or intent.budget_op != base.budget_op):
         raise ValueError("budget")
+    check_scope = base.budget_scope != "unknown" or (base.mouse and base.amount_vnd is not None)
+    if check_scope and base.budget_scope != intent.budget_scope:
+        raise ValueError("budget_scope")
+    for field in ("ram_gb", "vram_gb", "weight_g"):
+        expected = getattr(base, field)
+        if expected is not None and expected != getattr(intent, field):
+            raise ValueError(field)
+    for match in OPTIONAL_FEATURE.finditer(source):
+        field = {"ram":"ram_gb", "vram":"vram_gb", "gpu roi":"vram_gb", "chuot":"mouse"}[match["feature"]]
+        if getattr(intent, field) != getattr(base, field):
+            raise ValueError(field)
+    if (intent.discrete, intent.exclude_discrete, intent.mouse) != (base.discrete, base.exclude_discrete, base.mouse):
+        raise ValueError("gpu_or_mouse")
     if re.search(r"\b(khoang|tam|uoc chung)\s+\d",source) and intent.budget_op in ("lt","lte"):
         raise ValueError("approx")
     return intent
@@ -188,7 +285,7 @@ def home():
     return FileResponse(ROOT/"index.html")
 
 
-@app.get("/api/v1/health/ready")
+@app.get("/api/v1/health/ready", response_model=Readiness)
 def ready():
     return {"catalog": "synthetic", "available_laptops": len(MACHINES),
             "mode": "gemini" if provider.enabled() else "local",
@@ -196,7 +293,7 @@ def ready():
             "provider_checked": False}
 
 
-@app.post("/api/v1/ai/intent", responses={
+@app.post("/api/v1/ai/intent", response_model=IntentResponse, responses={
     422: {"model": ErrorEnvelope, "description": "Input không hợp lệ."}
 })
 def parse(data: Question):
@@ -205,7 +302,7 @@ def parse(data: Question):
     if provider.enabled():
         try:
             raw = provider.extract(data.text, Intent.model_json_schema())
-            parsed = verify(Intent.model_validate_json(raw), data.text)
+            parsed = verify(Intent.model_validate_json(raw), data.text, parsed)
             mode = "gemini"
         except provider.Unavailable as exc:
             warning = str(exc)
@@ -222,18 +319,36 @@ def parse(data: Question):
         question = question or "Bạn muốn đặt mức giá tối đa hay tìm không giới hạn?"
     return {"mode": mode, "warning": warning, "intent": parsed.model_dump(),
             "question": question, "requires_confirmation": True}
+
+
+def laptop_facts(r, *, for_ranking=False):
+    facts = [f"{label} {r[field]} GB" if r[field] is not None else f"Chưa rõ {label}"
+             for field, label in (("ram_gb", "RAM"), ("ssd_gb", "SSD"))]
+    if r["gpu_type"] == "discrete":
+        facts.append(f'GPU rời {r["vram_gb"]} GB VRAM' if r["vram_gb"] is not None
+                     else "GPU rời · Chưa rõ VRAM")
+    elif r["gpu_type"] == "integrated":
+        facts.append("đồ họa tích hợp" if for_ranking else "GPU tích hợp")
+    else:
+        facts.append("Chưa rõ loại GPU")
+    missing_weight = "chưa rõ khối lượng" if for_ranking else "Chưa rõ cân nặng"
+    facts.append(f'{r["weight_g"]} g' if r["weight_g"] is not None else missing_weight)
+    return facts
+
+
 def describe(r):
-    gpu = ("GPU rời " + str(r["vram_gb"]) + " GB VRAM") if r["gpu_type"]=="discrete" else "đồ họa tích hợp"
-    weight = str(r["weight_g"])+" g" if r["weight_g"] else "chưa rõ khối lượng"
-    return f'{r["name"]}, laptop RAM {r["ram_gb"]} GB, SSD {r["ssd_gb"]} GB, {gpu}, {weight}, ' + r["tags"].replace("_"," ").replace("+",", ")
+    tags = r["tags"].replace("_", " ").replace("+", ", ")
+    return f'{r["name"]}, laptop ' + ", ".join(laptop_facts(r, for_ranking=True) + [tags])
 
 
 def candidate(r, filters):
-    if filters.ram_gb and r["ram_gb"] < filters.ram_gb:
-        return None
-    if filters.vram_gb and r["vram_gb"] < filters.vram_gb:
-        return None
+    for field in ("ram_gb", "vram_gb"):
+        minimum = getattr(filters, field)
+        if minimum is not None and (r[field] is None or r[field] < minimum):
+            return None
     if filters.discrete and r["gpu_type"]!="discrete":
+        return None
+    if filters.exclude_discrete and r["gpu_type"] != "integrated":
         return None
     if filters.weight_g and (r["weight_g"] is None or r["weight_g"]>filters.weight_g):
         return None
@@ -248,9 +363,7 @@ def candidate(r, filters):
     if filters.amount_vnd and (check > filters.amount_vnd or
             (check == filters.amount_vnd and filters.budget_op=="lt")):
         return None
-    facts = [f'RAM {r["ram_gb"]} GB', f'SSD {r["ssd_gb"]} GB',
-             f'GPU rời {r["vram_gb"]} GB VRAM' if r["gpu_type"]=="discrete" else "GPU tích hợp",
-             f'{r["weight_g"]} g' if r["weight_g"] else "Chưa rõ cân nặng"]
+    facts = laptop_facts(r)
     if mouse:
         facts.append(f'Chuột {mouse["sku"]} dùng cổng {mouse["requires_port"]} có trên máy')
     return {"sku": r["sku"], "name": r["name"], "price_vnd": r["price_vnd"],
@@ -263,7 +376,7 @@ def tokens(s):
     return set(re.findall(r"[a-z0-9]+",clean(s)))
 
 
-@app.post("/api/v1/ai/recommendations", responses={
+@app.post("/api/v1/ai/recommendations", response_model=Recommendations, responses={
     422: {"model": ErrorEnvelope, "description": "Input không hợp lệ."}
 })
 def recommend(data: Search):
