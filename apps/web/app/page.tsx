@@ -1,3 +1,10 @@
+import {
+  formatGigabytes,
+  formatGrams,
+  formatStorageGigabytes,
+  formatVnd,
+} from "@/lib/formatters";
+
 export default function HomePage() {
   return (
     <main className="wrap" id="main-content">
@@ -18,15 +25,55 @@ export default function HomePage() {
         <p className="eyebrow">Danh mục cửa hàng</p>
         <h2 id="catalog-title">Vùng nội dung sản phẩm</h2>
         <p className="panel-copy">
-          Khung danh mục đã sẵn sàng. Tìm kiếm, bộ lọc và dữ liệu sản phẩm sẽ
-          được nối vào đây ở các bước giao diện tiếp theo.
+          Các ví dụ minh họa cách trình bày giá VND và thông số khi dữ liệu có
+          đủ hoặc chưa đủ.
         </p>
-        <div className="content-placeholder" role="group" aria-label="Vùng hiển thị sản phẩm">
-          <span className="placeholder-mark" aria-hidden="true">
-            IS
-          </span>
-          <p>Nội dung danh mục sẽ hiển thị tại đây</p>
+        <div className="format-grid" role="group" aria-label="Ví dụ định dạng giá và thông số">
+          <article className="format-card" aria-labelledby="price-format-title">
+            <h3 id="price-format-title">Giá bằng VND</h3>
+            <dl className="format-list">
+              <div>
+                <dt>Giá có dữ liệu</dt>
+                <dd>{formatVnd(19_490_000)}</dd>
+              </div>
+              <div>
+                <dt>Giá trị bằng 0</dt>
+                <dd>{formatVnd(0)}</dd>
+              </div>
+              <div>
+                <dt>Chưa có giá</dt>
+                <dd className="unknown-value">{formatVnd(null)}</dd>
+              </div>
+            </dl>
+          </article>
+
+          <article className="format-card" aria-labelledby="spec-format-title">
+            <h3 id="spec-format-title">Đơn vị thông số</h3>
+            <dl className="format-list">
+              <div>
+                <dt>RAM</dt>
+                <dd>{formatGigabytes(16)}</dd>
+              </div>
+              <div>
+                <dt>SSD</dt>
+                <dd>{formatStorageGigabytes(1_024)}</dd>
+              </div>
+              <div>
+                <dt>GPU rời</dt>
+                <dd>{formatGigabytes(6)}</dd>
+              </div>
+              <div>
+                <dt>Cân nặng</dt>
+                <dd>{formatGrams(2_150)}</dd>
+              </div>
+              <div>
+                <dt>Cân nặng chưa biết</dt>
+                <dd className="unknown-value">{formatGrams(null)}</dd>
+              </div>
+            </dl>
+          </article>
         </div>
+        <p className="example-note">Đây là ví dụ định dạng, chưa phải danh sách sản phẩm trực tiếp.</p>
       </section>
 
       <section className="info-panel" id="how-it-works" aria-labelledby="how-title">

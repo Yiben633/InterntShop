@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**41/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**42/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -841,13 +841,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### UI-002 · Định dạng tiền VND và đơn vị thông số
 
-**TODO** · M02 · Khung giao diện · Điều kiện đầu vào · UI-001 DONE
+**DONE** · M02 · Khung giao diện · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · UI-001 DONE
 
-- [ ] Định dạng tiền VND và đơn vị thông số. Lưu minh chứng vào `docs/qa/S02/UI-002.md`.
-- [ ] **Đạt khi** · Giá trị 0 và giá chưa biết hiển thị khác nhau.
-- [ ] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Định dạng tiền VND và đơn vị thông số. Lưu minh chứng vào [UI-002](../docs/qa/S02/UI-002.md).
+- [x] **Đạt khi** · Giá trị 0 và giá chưa biết hiển thị khác nhau.
+- [x] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu UI-002 ngày 2026-12-30. Ghi nhận trong biên bản.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Giá trị 0 và dữ liệu thiếu khác nhau; đơn vị hiển thị đúng; điều hướng và bố cục đạt trên mobile và desktop. [UI-002](../docs/qa/S02/UI-002.md).
 **Nếu lỗi** · Bỏ cấu hình client vừa đổi và dùng lại bản trước.
 
 <a id="ui-003"></a>

@@ -21,6 +21,7 @@ class WebLockReview(unittest.TestCase):
                 shutil.copyfile(WEB / name, root / name)
             shutil.copyfile(WEB / "next-env.d.ts", root / "next-env.d.ts")
             shutil.copytree(WEB / "app", root / "app")
+            shutil.copytree(WEB / "lib", root / "lib")
             shutil.copytree(WEB / "tests", root / "tests")
             lock = root / "package-lock.json"
             before = lock.read_bytes()
@@ -32,7 +33,7 @@ class WebLockReview(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertTrue(error in result.stdout + result.stderr, f"Expected {error}")
                 else:
-                    self.assertEqual(result.returncode, 0, result.stderr[-500:])
+                    self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-1000:])
                 self.assertTrue(before == lock.read_bytes(), "Lockfile changed")
 
             install = ("ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund")
@@ -40,6 +41,7 @@ class WebLockReview(unittest.TestCase):
                 npm(*install)
                 npm("ls", "--all")
                 npm("run", "typecheck")
+                npm("test")
             print("SHA-256", hashlib.sha256(before).hexdigest())
             (root / "invalid.ts").write_text("const numberOnly: number = 'invalid';", encoding="utf-8")
             npm("run", "typecheck", error="TS2322")

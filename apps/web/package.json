@@ -8,6 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/formatters.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"
