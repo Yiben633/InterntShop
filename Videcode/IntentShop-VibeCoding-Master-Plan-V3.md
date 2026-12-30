@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**45/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**46/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -905,13 +905,13 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### QA-001 · Nối màn trạng thái với API và DB thử
 
-**TODO** · M02 · Kiểm tra nền · Điều kiện đầu vào · UI-005 DONE
+**DONE** · M02 · Kiểm tra nền · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · UI-005 DONE
 
-- [ ] Nối màn trạng thái với API và DB thử. Lưu minh chứng vào `docs/qa/S02/QA-001.md`.
-- [ ] **Đạt khi** · Tắt DB làm trạng thái trang thay đổi đúng.
-- [ ] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Ghi kết quả quan sát được.
+- [x] Nối màn trạng thái với API và DB thử. Lưu minh chứng vào [QA-001](../docs/qa/S02/QA-001.md).
+- [x] **Đạt khi** · Tắt DB làm trạng thái trang thay đổi đúng.
+- [x] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Ca thử, kết quả thực và sai lệch. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [QA-001](../docs/qa/S02/QA-001.md) · Người dùng đã nghiệm thu ngày 2026-12-31. API readiness, PostgreSQL test, giao diện desktop/mobile, lỗi DB và tự phục hồi đều đã kiểm tra.
 **Nếu lỗi** · Giữ bộ kiểm tra từng chạy ổn, tách lỗi mới vào nhánh thử.
 
 <a id="qa-002"></a>

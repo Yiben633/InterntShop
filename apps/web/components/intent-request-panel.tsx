@@ -46,6 +46,7 @@ function failure(error: unknown): Extract<PanelState, { status: "error" }> {
 export function IntentRequestPanel() {
   const [text, setText] = useState("");
   const [state, setState] = useState<PanelState>({ status: "empty" });
+  const [databaseReady, setDatabaseReady] = useState<"checking" | "ready" | "unavailable">("checking");
   const input = useRef<HTMLTextAreaElement>(null);
   const activeController = useRef<AbortController | null>(null);
   const length = Array.from(text).length;
@@ -54,6 +55,46 @@ export function IntentRequestPanel() {
   const failed = state.status === "error";
   const hasQuestion = Boolean(text.trim()) && !tooLong;
   const canSubmit = hasQuestion && !loading && (!failed || state.retryable);
+
+  useEffect(() => {
+    let stopped = false;
+    let active: AbortController | null = null;
+
+    async function checkReadiness() {
+      if (active) return;
+      const controller = new AbortController();
+      active = controller;
+      const timer = window.setTimeout(() => controller.abort(), 7_000);
+      try {
+        const response = await fetch("/api/v1/health/ready", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload: unknown = await response.json();
+        const ready =
+          typeof payload === "object" &&
+          payload !== null &&
+          "ready" in payload &&
+          payload.ready === true;
+        if (!stopped && !controller.signal.aborted) {
+          setDatabaseReady(response.ok && ready ? "ready" : "unavailable");
+        }
+      } catch {
+        if (!stopped && !controller.signal.aborted) setDatabaseReady("unavailable");
+      } finally {
+        window.clearTimeout(timer);
+        if (active === controller) active = null;
+      }
+    }
+
+    void checkReadiness();
+    const interval = window.setInterval(() => void checkReadiness(), 5_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+      active?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     function leavePage() {
@@ -116,6 +157,19 @@ export function IntentRequestPanel() {
       <p className="panel-copy" id="intent-help">
         Bạn có thể viết “Laptop học lập trình, RAM 16 GB, giá dưới 20 triệu”.
       </p>
+      <div className="db-readiness" aria-live="polite" aria-atomic="true">
+        <span>Trạng thái cơ sở dữ liệu: </span>
+        <strong>
+          {databaseReady === "checking"
+            ? "Đang kiểm tra"
+            : databaseReady === "ready"
+              ? "Sẵn sàng"
+              : "Tạm thời không kết nối"}
+        </strong>
+        {databaseReady === "unavailable" && (
+          <span> · Danh mục mẫu vẫn dùng được. Trang sẽ tự kiểm tra lại.</span>
+        )}
+      </div>
 
       <form className="intent-form" onSubmit={handleSubmit}>
         <div className="intent-label">

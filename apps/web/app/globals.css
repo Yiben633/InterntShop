@@ -257,6 +257,19 @@ h1 {
   margin-bottom: 1.25rem;
 }
 
+.db-readiness {
+  margin-top: 0.9rem;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--line);
+  padding-left: 0.7rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.db-readiness strong {
+  color: var(--ink);
+}
+
 .intent-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

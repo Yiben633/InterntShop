@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import ts from "typescript";
+
+const source = await readFile(
+  new URL("../lib/readiness-bridge.ts", import.meta.url),
+  "utf8",
+);
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022,
+  },
+});
+const route = {};
+Function("exports", outputText)(route);
+
+function request(headers = {}) {
+  return new Request("http://127.0.0.1:3000/api/v1/health/ready", {
+    headers: { host: "127.0.0.1:3000", cookie: "private=session", ...headers },
+  });
+}
+
+test("readiness forwards only to a configured loopback API", async () => {
+  const observed = [];
+  const response = await route.forwardReadiness(request(), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async (url, init) => {
+      observed.push({ url: String(url), init });
+      return Response.json({ status: "ok" });
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ready: true });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(observed[0].url, "http://127.0.0.1:8000/api/v1/health/ready");
+  assert.deepEqual(observed[0].init.headers, { accept: "application/json" });
+  assert.equal(observed[0].init.redirect, "error");
+  assert.equal(observed[0].init.cache, "no-store");
+});
+
+test("database or API failures become a safe, uncached unavailable state", async () => {
+  for (const fetcher of [
+    async () => new Response("database details", { status: 503 }),
+    async () => Response.json({ status: "unknown" }),
+    async () => {
+      throw new TypeError("private connection detail");
+    },
+  ]) {
+    const response = await route.forwardReadiness(request(), {
+      baseUrl: "http://localhost:8000",
+      fetcher,
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ready: false });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("missing and non-loopback API addresses fail closed", async () => {
+  for (const baseUrl of [
+    undefined,
+    "not a URL",
+    "https://127.0.0.1:8000",
+    "http://example.com",
+    "http://user:password@127.0.0.1:8000",
+  ]) {
+    const response = await route.forwardReadiness(request(), {
+      baseUrl,
+      fetcher: async () => {
+        assert.fail("invalid configuration must not make a request");
+      },
+    });
+    assert.equal(response.status, 503);
+  }
+});
+
+test("refuses non-local and cross-origin browser requests", async () => {
+  const fetcher = async () => {
+    assert.fail("rejected browser requests must not reach the API");
+  };
+  const remote = new Request("http://example.com/api/v1/health/ready");
+  const crossOrigin = request({ origin: "https://example.com" });
+  for (const candidate of [remote, crossOrigin]) {
+    const response = await route.forwardReadiness(candidate, {
+      baseUrl: "http://127.0.0.1:8000",
+      fetcher,
+    });
+    assert.equal(response.status, 403);
+  }
+});

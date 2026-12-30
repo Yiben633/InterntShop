@@ -20,9 +20,22 @@ Mẫu API ở gốc kho và trong `IntentShop-Gemini/` dùng cùng bốn biến.
 
 ## Chạy giao diện với dữ liệu mẫu
 
-Sau khi cài phụ thuộc web và [môi trường Python của demo](../IntentShop-Gemini/README.md), mở hai cửa sổ PowerShell từ gốc kho. Dùng dữ liệu tổng hợp. Chế độ này không cần DB hay khóa Gemini.
+Sau khi cài phụ thuộc web, tạo `infra/.env` theo hướng dẫn bên dưới và cài môi trường Python của demo, mở bốn cửa sổ PowerShell từ gốc kho. Dùng DB test cùng dữ liệu tổng hợp. Không cần khóa Gemini.
 
-Trong cửa sổ thứ nhất, khởi động API demo cục bộ.
+Trong cửa sổ thứ nhất, khởi động PostgreSQL.
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait postgres
+~~~
+
+Trong cửa sổ thứ hai, khởi động API chính và chọn DB test.
+
+~~~powershell
+$env:INTENTSHOP_DB_TARGET = 'test'
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --no-access-log
+~~~
+
+Trong cửa sổ thứ ba, khởi động API demo cục bộ.
 
 ~~~powershell
 Set-Location IntentShop-Gemini
@@ -31,18 +44,19 @@ $env:INTENTSHOP_AI_MODE = 'local'
 .\.venv\Scripts\python.exe -X utf8 -B -m uvicorn app:app --host 127.0.0.1 --port 18751 --no-access-log
 ~~~
 
-Trong cửa sổ thứ hai, để trống `NEXT_PUBLIC_API_BASE_URL` lúc dựng web và bật chuyển tiếp đến cổng demo khi chạy.
+Trong cửa sổ thứ tư, để trống `NEXT_PUBLIC_API_BASE_URL` lúc dựng web, rồi bật chuyển tiếp đến API demo và API chính khi chạy.
 
 ~~~powershell
 $env:NEXT_PUBLIC_API_BASE_URL = ''
 npm --prefix apps/web run build
 $env:INTENTSHOP_DEMO_PORT = '18751'
+$env:INTENTSHOP_API_BASE_URL = 'http://127.0.0.1:8000'
 npm --prefix apps/web run start -- --hostname 127.0.0.1 --port 3000
 ~~~
 
-Mở [trang chủ](http://127.0.0.1:3000/), nhập “Laptop học lập trình, RAM 16 GB” và gửi. Trang sẽ hỏi về mức giá. Để kiểm tra phục hồi, tắt API bằng Ctrl+C, gửi lại, khởi động API và nhấn Space trên nút **Thử lại**. Dừng mỗi tiến trình bằng Ctrl+C khi dùng xong.
+Mở [trang chủ](http://127.0.0.1:3000/). Trạng thái DB tự kiểm tra lại mỗi 5 giây. Để thử mất kết nối, tắt PostgreSQL trong cửa sổ thứ nhất bằng `docker compose --env-file infra/.env -f infra/compose.yaml stop postgres`. Trạng thái sẽ đổi sang chưa kết nối, còn danh mục mẫu và phân tích nhu cầu cục bộ vẫn dùng được. Khởi động lại bằng `docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait postgres`. Dừng các API bằng Ctrl+C khi dùng xong.
 
-Chỉ bật `INTENTSHOP_DEMO_PORT` cho bản thử trên máy. Web tiếp nhận hai lệnh POST JSON từ cùng nguồn HTTP cục bộ ở `/api/v1/ai/intent` và `/api/v1/ai/recommendations`. Nếu thiếu cổng hoặc API ngừng hoạt động, web trả 503 và vẫn hiển thị danh mục mẫu. Nếu đã đặt `NEXT_PUBLIC_API_BASE_URL` khi dựng web, trình duyệt sẽ gọi thẳng địa chỉ đó và máy chủ đích cần cho phép truy cập từ nguồn của web. Xem [kết quả kiểm tra UI](../docs/qa/S02/REVIEW-UI-001-005.md).
+Chỉ bật `INTENTSHOP_DEMO_PORT` và `INTENTSHOP_API_BASE_URL` cho bản thử cục bộ. Tuyến readiness chỉ chuyển tiếp đến loopback, không giữ nội dung lỗi từ API. Tuyến phân tích nhu cầu nhận hai lệnh POST JSON từ cùng nguồn HTTP. Nếu DB hoặc API chính ngừng hoạt động, giao diện báo trạng thái chưa sẵn sàng. Xem [biên bản QA-001](../docs/qa/S02/QA-001.md) và [kết quả kiểm tra UI](../docs/qa/S02/REVIEW-UI-001-005.md).
 
 ## Tạo và khởi động
 
