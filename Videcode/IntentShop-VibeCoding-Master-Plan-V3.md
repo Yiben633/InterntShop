@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**32/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**33/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -703,14 +703,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### OPS-003 · Khóa bộ phụ thuộc Python đã chạy thử
 
-**TODO** · M02 · Cấu trúc kho · Điều kiện đầu vào · OPS-002 DONE
+**DONE** · M02 · Cấu trúc kho · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · OPS-002 DONE
 
-- [ ] **Tích hợp V3** · Dựng môi trường Python riêng, kiểm httpx, dotenv và Pydantic. Chạy test_api.py với mọi cuộc gọi ra ngoài bị chặn.
-- [ ] Khóa bộ phụ thuộc Python đã chạy thử. Lưu minh chứng vào `docs/qa/S02/OPS-003.md`.
-- [ ] **Đạt khi** · Cài lại trong môi trường rỗng cho cùng kết quả.
-- [ ] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được.
+- [x] **Tích hợp V3** · Dựng môi trường Python riêng, kiểm httpx, dotenv và Pydantic. Chạy [test_api.py](../IntentShop-Gemini/test_api.py) với kết nối ngoài bị chặn bằng [runner ngoại tuyến](../infra/tests/run_offline_api.py).
+- [x] Ghim đầy đủ bộ phụ thuộc Python trong [requirements.txt](../IntentShop-Gemini/requirements.txt). Lưu minh chứng vào [OPS-003](../docs/qa/S02/OPS-003.md).
+- [x] **Đạt khi** · Hai lần cài trong môi trường rỗng cho cùng snapshot gói và cùng kết quả 34/34 ca.
+- [x] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được trong [OPS-003](../docs/qa/S02/OPS-003.md).
+- [x] Người dùng đã nghiệm thu OPS-003 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/OPS-003.md).
 
-**Bằng chứng** · Cấu hình đã lọc, lệnh và kết quả diễn tập. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Hai môi trường Python sạch có cùng bộ gói; mỗi lượt API đạt 34/34 ca khi mạng ngoài bị chặn. [OPS-003](../docs/qa/S02/OPS-003.md).
 **Nếu lỗi** · Hoàn nguyên đúng tệp cấu hình vừa tạo.
 
 <a id="ops-004"></a>
