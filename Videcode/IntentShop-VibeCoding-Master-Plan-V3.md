@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**36/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**37/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -765,13 +765,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### BE-002 · Cấp phiên DB riêng theo request
 
-**TODO** · M02 · Khung API · Điều kiện đầu vào · BE-001 DONE
+**DONE** · M02 · Khung API · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · BE-001 DONE
 
-- [ ] Cấp phiên DB riêng theo request. Lưu minh chứng vào `docs/qa/S02/BE-002.md`.
-- [ ] **Đạt khi** · Giao dịch lỗi không để thay đổi lọt sang request sau.
-- [ ] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
+- [x] Cấp SQLAlchemy `Session` riêng bằng `Depends(get_db)` theo request. Lưu minh chứng tại [BE-002](../docs/qa/S02/BE-002.md).
+- [x] **Đạt khi** · Request lỗi rollback; request tiếp theo không thấy hàng chưa commit. Giao dịch thành công được request sau đọc lại.
+- [x] **Hồi quy** · Tại mốc BE-002, gọi lại liveness và readiness qua Uvicorn khi không có URL DB; cả hai trả 200 trước khi BE-003 gắn readiness với DB. Ghi kết quả trong [BE-002](../docs/qa/S02/BE-002.md).
+- [x] Kiểm URL dev/test, role app, cổng, ưu tiên biến môi trường và rollback trên PostgreSQL tạm.
+- [x] Người dùng đã nghiệm thu BE-002 ngày 2026-12-30.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Rollback và commit qua session riêng đạt trên SQLite tạm và PostgreSQL project tạm. [BE-002](../docs/qa/S02/BE-002.md).
 **Nếu lỗi** · Trở về bộ định tuyến nền và cấu hình trước đó.
 
 <a id="be-003"></a>

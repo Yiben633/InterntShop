@@ -2,6 +2,7 @@
 import os
 import socket
 import subprocess
+import sys
 import unittest
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
@@ -14,9 +15,13 @@ import psycopg
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "apps/api"))
+from app.database import get_db
+
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
 HEAD = "db003_baseline"
@@ -150,6 +155,71 @@ class DatabaseReview(unittest.TestCase):
             self.sql("TEST", "REVOKE TRUNCATE ON alembic_version FROM intentshop_app")
         self.script("verify-migrations", HEAD)
         self.script("verify-migrations", "wrong_head", expected=1)
+
+    def test_be002_request_session_uses_app_role_and_rolls_back_on_failure(self):
+        probe = "be002_session_probe"
+        with psycopg.connect(
+            self.env["DATABASE_MIGRATION_URL_TEST"], connect_timeout=5, autocommit=True
+        ) as migration_connection:
+            migration_connection.execute(
+                f"CREATE TABLE public.{probe} (value text PRIMARY KEY)"
+            )
+
+        try:
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                failed_request = get_db()
+                first_session = next(failed_request)
+                identity = first_session.execute(
+                    text("SELECT current_database(), current_user")
+                ).one()
+                self.assertEqual(
+                    tuple(identity),
+                    (self.env["POSTGRES_DB_TEST"], self.env["POSTGRES_APP_USER"]),
+                )
+                first_session.execute(
+                    text(f"INSERT INTO public.{probe} (value) VALUES (:value)"),
+                    {"value": "rollback-check"},
+                )
+                with self.assertRaisesRegex(RuntimeError, "forced rollback"):
+                    failed_request.throw(RuntimeError("forced rollback"))
+
+                next_request = get_db()
+                second_session = next(next_request)
+                self.assertIsNot(first_session, second_session)
+                self.assertEqual(
+                    second_session.execute(
+                        text(f"SELECT value FROM public.{probe}")
+                    ).scalars().all(),
+                    [],
+                )
+                next_request.close()
+
+                write_request = get_db()
+                third_session = next(write_request)
+                with third_session.begin():
+                    third_session.execute(
+                        text(f"INSERT INTO public.{probe} (value) VALUES (:value)"),
+                        {"value": "committed-check"},
+                    )
+                write_request.close()
+
+                read_request = get_db()
+                fourth_session = next(read_request)
+                self.assertIsNot(first_session, second_session)
+                self.assertIsNot(second_session, third_session)
+                self.assertIsNot(third_session, fourth_session)
+                self.assertEqual(
+                    fourth_session.execute(
+                        text(f"SELECT value FROM public.{probe} ORDER BY value")
+                    ).scalars().all(),
+                    ["committed-check"],
+                )
+                read_request.close()
+        finally:
+            with psycopg.connect(
+                self.env["DATABASE_MIGRATION_URL_TEST"], connect_timeout=5, autocommit=True
+            ) as migration_connection:
+                migration_connection.execute(f"DROP TABLE public.{probe}")
 
     def test_db004_vector_preflight(self):
         error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")
