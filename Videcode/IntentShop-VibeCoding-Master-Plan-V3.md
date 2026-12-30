@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**33/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**34/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -718,13 +718,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### OPS-004 · Khóa bộ phụ thuộc TypeScript đã chạy thử
 
-**TODO** · M02 · Cấu trúc kho · Điều kiện đầu vào · OPS-003 DONE
+**DONE** · M02 · Cấu trúc kho · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · OPS-003 DONE
 
-- [ ] Khóa bộ phụ thuộc TypeScript đã chạy thử. Lưu minh chứng vào `docs/qa/S02/OPS-004.md`.
-- [ ] **Đạt khi** · Lệnh cài cố định không tự sửa lockfile.
-- [ ] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được.
+- [x] Khóa bộ phụ thuộc TypeScript đã chạy thử trong [package.json](../apps/web/package.json) và lockfile. Lưu minh chứng vào [OPS-004](../docs/qa/S02/OPS-004.md).
+- [x] **Đạt khi** · Chạy `npm ci` hai lần; SHA-256 của `package-lock.json` không đổi.
+- [x] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được trong [OPS-004](../docs/qa/S02/OPS-004.md).
+- [x] Người dùng đã nghiệm thu OPS-004 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/OPS-004.md).
 
-**Bằng chứng** · Cấu hình đã lọc, lệnh và kết quả diễn tập. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · `npm ci` hai lần giữ nguyên lockfile; typecheck đạt. [OPS-004](../docs/qa/S02/OPS-004.md).
 **Nếu lỗi** · Hoàn nguyên đúng tệp cấu hình vừa tạo.
 
 <a id="ops-005"></a>
