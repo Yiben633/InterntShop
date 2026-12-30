@@ -13,7 +13,8 @@ function normalizeInteger(value: OptionalQuantity): number | null {
     throw new RangeError("Giá trị cần là số nguyên không âm.");
   }
 
-  return value;
+  // Intl.NumberFormat preserves the sign of -0, even for integer amounts.
+  return value === 0 ? 0 : value;
 }
 
 function formatIntegerWithUnit(value: OptionalQuantity, unit: string): string {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiResponseError, createApiClient } from "@/lib/api-client";
+import { ApiResponseError, createApiClient, InvalidApiResponse } from "@/lib/api-client";
 import type { components } from "@/lib/api.generated";
 
 type IntentResponse = components["schemas"]["IntentResponse"];
@@ -10,133 +10,159 @@ type PanelState =
   | { status: "empty" }
   | { status: "loading" }
   | { status: "ready"; result: IntentResponse }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; retryable: boolean; invalid?: boolean };
 
 const apiClient = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
 });
 
-function errorMessage(error: unknown): string {
+const maxLength = 600;
+const timeoutMs = 40_000;
+
+function failure(error: unknown): Extract<PanelState, { status: "error" }> {
   if (error instanceof ApiResponseError) {
-    const payload = error.payload as { error?: { message?: unknown } } | null;
-    if (typeof payload?.error?.message === "string") {
-      return payload.error.message;
+    if (error.status === 422 || error.status === 400) {
+      return {
+        status: "error", retryable: false, invalid: true,
+        message: "Hãy kiểm tra lại nội dung, số tiền và đơn vị rồi chỉnh sửa trước khi gửi.",
+      };
     }
-    return `Máy chủ trả về lỗi ${error.status}. Bạn có thể thử lại.`;
+    return {
+      status: "error",
+      retryable: error.retryable,
+      message: error.retryable
+        ? "Dịch vụ đang bận. Bạn có thể thử lại sau ít phút."
+        : "Chưa thể phân tích nhu cầu lúc này. Bạn vẫn có thể xem danh mục mẫu.",
+    };
   }
-  return "Chưa kết nối được với dịch vụ. Hãy kiểm tra kết nối rồi thử lại.";
+  return {
+    status: "error", retryable: true,
+    message: error instanceof InvalidApiResponse
+      ? "Không đọc được kết quả phân tích. Vui lòng thử lại."
+      : "Chưa kết nối được với dịch vụ. Hãy kiểm tra kết nối rồi thử lại.",
+  };
 }
 
 export function IntentRequestPanel() {
   const [text, setText] = useState("");
   const [state, setState] = useState<PanelState>({ status: "empty" });
+  const input = useRef<HTMLTextAreaElement>(null);
   const activeController = useRef<AbortController | null>(null);
-  const requestInFlight = useRef(false);
+  const length = Array.from(text).length;
+  const tooLong = length > maxLength;
+  const loading = state.status === "loading";
+  const failed = state.status === "error";
+  const hasQuestion = Boolean(text.trim()) && !tooLong;
+  const canSubmit = hasQuestion && !loading && (!failed || state.retryable);
 
   useEffect(() => {
-    return () => activeController.current?.abort();
+    function leavePage() {
+      if (!activeController.current) return;
+      activeController.current.abort();
+      activeController.current = null;
+      setState({ status: "empty" });
+    }
+    window.addEventListener("pagehide", leavePage);
+    return () => {
+      window.removeEventListener("pagehide", leavePage);
+      activeController.current?.abort();
+    };
   }, []);
 
-  async function submitRequest(value: string) {
-    const question = value.trim();
-    if (!question) {
-      setState({ status: "empty" });
-      return;
-    }
-    if (requestInFlight.current) {
-      return;
-    }
+  function editQuestion(value: string) {
+    activeController.current?.abort();
+    activeController.current = null;
+    setText(value);
+    setState({ status: "empty" });
+  }
 
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit || activeController.current) return;
+
+    const form = event.currentTarget;
     const controller = new AbortController();
     activeController.current = controller;
-    requestInFlight.current = true;
     setState({ status: "loading" });
+    const timer = window.setTimeout(() => {
+      if (activeController.current !== controller || controller.signal.aborted) return;
+      controller.abort();
+      activeController.current = null;
+      setState({ status: "error", retryable: true, message: "Phân tích mất quá lâu. Bạn có thể thử lại." });
+    }, timeoutMs);
+    controller.signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 
     try {
-      const result = await apiClient.parseIntent({ text: question }, controller.signal);
+      const result = await apiClient.parseIntent({ text: text.trim() }, controller.signal);
       if (!controller.signal.aborted && activeController.current === controller) {
         setState({ status: "ready", result });
       }
     } catch (error) {
       if (!controller.signal.aborted && activeController.current === controller) {
-        setState({ status: "error", message: errorMessage(error) });
+        const problem = failure(error);
+        setState(problem);
+        // Do not steal focus if the user has already moved away from this form.
+        if (problem.invalid && form.contains(document.activeElement)) input.current?.focus();
       }
     } finally {
-      if (activeController.current === controller) {
-        activeController.current = null;
-        requestInFlight.current = false;
-      }
+      window.clearTimeout(timer);
+      if (activeController.current === controller) activeController.current = null;
     }
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void submitRequest(text);
   }
 
   return (
     <section className="content-panel intent-panel" aria-labelledby="intent-title">
-      <p className="eyebrow">Thử hiểu nhu cầu</p>
       <h2 id="intent-title">Bạn đang tìm thiết bị nào?</h2>
       <p className="panel-copy" id="intent-help">
-        Viết nhu cầu bằng tiếng Việt. Ví dụ: laptop học lập trình, RAM 16 GB, giá dưới 20 triệu.
+        Bạn có thể viết “Laptop học lập trình, RAM 16 GB, giá dưới 20 triệu”.
       </p>
 
       <form className="intent-form" onSubmit={handleSubmit}>
-        <label className="intent-label" htmlFor="intent-text">
-          Nhu cầu của bạn
-        </label>
+        <div className="intent-label">
+          <label htmlFor="intent-text">Nhu cầu của bạn</label>
+          <span id="intent-count">{length}/{maxLength} ký tự</span>
+        </div>
         <textarea
+          ref={input}
           autoComplete="off"
           className="intent-input"
           id="intent-text"
-          maxLength={600}
-          onChange={(event) => setText(event.currentTarget.value)}
+          onChange={(event) => editQuestion(event.currentTarget.value)}
           placeholder="Mô tả loại máy, mục đích và ngân sách nếu có"
           rows={3}
-          aria-describedby="intent-help"
+          aria-describedby="intent-help intent-count intent-error"
+          aria-invalid={tooLong || (failed && state.invalid)}
           value={text}
         />
         <div className="intent-actions">
-          <button className="intent-submit" disabled={!text.trim() || state.status === "loading"} type="submit">
-            {state.status === "loading" ? "Đang gửi…" : "Phân tích nhu cầu"}
+          <button
+            className="intent-submit"
+            disabled={!hasQuestion}
+            aria-disabled={!canSubmit}
+            onKeyDown={(event) => {
+              if (event.repeat && event.key === "Enter") event.preventDefault();
+            }}
+            type="submit"
+          >
+            {loading ? "Đang gửi…" : failed && state.retryable ? "Thử lại" : "Phân tích nhu cầu"}
           </button>
         </div>
       </form>
 
-      {state.status === "empty" && (
-        <p className="intent-status" role="status" aria-live="polite">
-          Chưa có yêu cầu nào. Nhập nhu cầu ở trên để bắt đầu.
-        </p>
-      )}
-
-      {state.status === "loading" && (
-        <p className="intent-status" role="status" aria-live="polite">
-          Đang phân tích nhu cầu của bạn…
-        </p>
-      )}
-
-      {state.status === "ready" && (
-        <div className="intent-status intent-status-ready" role="status" aria-live="polite">
-          <strong>Đã nhận nhu cầu.</strong>
-          <span> Chế độ xử lý: {state.result.mode}.</span>
-          {state.result.question && <p>{state.result.question}</p>}
-          {state.result.warning && <p>{state.result.warning}</p>}
-        </div>
-      )}
-
-      {state.status === "error" && (
-        <div className="intent-status intent-status-error" role="alert" aria-live="assertive">
-          <p>{state.message}</p>
-          <button
-            className="retry-button"
-            onClick={() => void submitRequest(text)}
-            type="button"
-          >
-            Thử lại
-          </button>
-        </div>
-      )}
+      <output className="intent-status" htmlFor="intent-text" aria-live="polite" aria-atomic="true">
+        {state.status === "empty" && !text.trim() && !tooLong && "Chưa có yêu cầu nào. Nhập nhu cầu ở trên để bắt đầu."}
+        {loading && "Đang phân tích nhu cầu của bạn…"}
+        {state.status === "ready" && (
+          <>
+            <strong>Đã nhận nhu cầu.</strong>
+            {state.result.question && <span>{state.result.question}</span>}
+            {state.result.warning && <span>Đang dùng phân tích cơ bản. Hãy kiểm tra lại các điều kiện.</span>}
+          </>
+        )}
+      </output>
+      <div className="intent-status intent-status-error" id="intent-error" role="alert">
+        {tooLong ? "Nội dung vượt quá 600 ký tự. Hãy rút gọn trước khi gửi." : failed && state.message}
+      </div>
     </section>
   );
 }

@@ -19,12 +19,10 @@
 }
 
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 1rem;
 }
 
 body {
-  min-width: 320px;
   margin: 0;
   color: var(--ink);
   background: var(--canvas);
@@ -36,11 +34,7 @@ a {
   color: inherit;
 }
 
-a:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
-}
-
+a:focus-visible,
 button:focus-visible,
 textarea:focus-visible {
   outline: 3px solid var(--focus);
@@ -83,6 +77,7 @@ textarea:focus-visible {
 
 .topbar-inner {
   min-height: 72px;
+  flex-wrap: wrap;
   gap: 1rem;
 }
 
@@ -99,12 +94,16 @@ textarea:focus-visible {
 }
 
 .main-nav {
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: clamp(0.75rem, 3vw, 2rem);
 }
 
 .main-nav a,
 .footer-inner a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
   color: var(--muted);
   font-size: 14px;
   font-weight: 650;
@@ -255,18 +254,29 @@ h1 {
 }
 
 .intent-panel {
-  margin-top: 1.25rem;
+  margin-bottom: 1.25rem;
 }
 
 .intent-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
   margin-top: 1.2rem;
 }
 
 .intent-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
   font-size: 14px;
   font-weight: 750;
+}
+
+.intent-label span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .intent-input {
@@ -282,7 +292,7 @@ h1 {
 }
 
 .intent-input::placeholder {
-  color: #687a73;
+  color: var(--muted);
 }
 
 .intent-actions {
@@ -291,8 +301,7 @@ h1 {
   gap: 0.65rem;
 }
 
-.intent-submit,
-.retry-button {
+.intent-submit {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -307,46 +316,38 @@ h1 {
   cursor: pointer;
 }
 
-.intent-submit:hover:not(:disabled),
-.retry-button:hover:not(:disabled) {
+.intent-submit:hover:not([aria-disabled="true"]) {
   border-color: var(--green-dark);
   background: var(--green-dark);
 }
 
-.intent-submit:disabled,
-.retry-button:disabled {
+.intent-submit[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.62;
 }
 
-.intent-status {
+.intent-status,
+.intent-status span {
+  display: block;
+}
+
+.intent-status:not(:empty) {
   margin: 1rem 0 0;
-  border-left: 4px solid #8ab9a7;
+  overflow-wrap: anywhere;
+  border-left: 4px solid var(--green);
   border-radius: 0.45rem;
   padding: 0.8rem 0.9rem;
   color: var(--ink);
   background: #f3f8f5;
 }
 
-.intent-status p {
-  margin: 0 0 0.65rem;
+.intent-status span {
+  margin: 0.3rem 0 0;
 }
 
-.intent-status p:last-child {
-  margin-bottom: 0;
-}
-
-.intent-status-ready {
-  border-left-color: var(--green);
-}
-
-.intent-status-error {
+.intent-status-error:not(:empty) {
   border-left-color: #b94a36;
   background: #fff6f3;
-}
-
-.intent-status-error p {
-  margin-bottom: 0.8rem;
 }
 
 .info-panel {
@@ -402,7 +403,6 @@ h1 {
   border-radius: 0.65rem;
   background: linear-gradient(100deg, #e9efeb 20%, #f4f7f4 40%, #e9efeb 60%);
   background-size: 220% 100%;
-  animation: shimmer 1.5s ease-in-out infinite;
 }
 
 .loading-art {
@@ -498,13 +498,14 @@ h1 {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .loading-art,
+  .loading-line,
+  .loading-action {
+    animation: shimmer 1.5s ease-in-out infinite;
   }
 }

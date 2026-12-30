@@ -35,7 +35,9 @@ class WebLockReview(unittest.TestCase):
             before = lock.read_bytes()
 
             def npm(*args, error=None):
-                result = subprocess.run([NPM, *args], cwd=root, timeout=120, check=False,
+                # Reinstalling Next on Windows can spend over two minutes replacing node_modules.
+                timeout = 300 if args[0] == "ci" else 120
+                result = subprocess.run([NPM, *args], cwd=root, timeout=timeout, check=False,
                                         capture_output=True, encoding="utf-8", errors="replace")
                 if error:
                     self.assertNotEqual(result.returncode, 0)
@@ -44,13 +46,22 @@ class WebLockReview(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-1000:])
                 self.assertTrue(before == lock.read_bytes(), "Lockfile changed")
 
-            install = ("ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund")
-            for _ in range(2):
+            install = ("ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline")
+            for attempt in (1, 2):
+                print(f"npm ci {attempt}/2", flush=True)
                 npm(*install)
                 npm("ls", "--all")
                 npm("run", "typecheck")
                 npm("test")
-            print("SHA-256", hashlib.sha256(before).hexdigest())
+            print("SHA-256", hashlib.sha256(before).hexdigest(), flush=True)
+            types = root / "lib/api.generated.ts"
+            original = types.read_text(encoding="utf-8")
+            types.write_text(original, encoding="utf-8", newline="\r\n")
+            npm("run", "check:api-types")
+            types.write_text(original + "// drift\n", encoding="utf-8")
+            npm("run", "check:api-types", error="npm run generate:api-types")
+            npm("run", "generate:api-types")
+            self.assertEqual(types.read_text(encoding="utf-8"), original)
             (root / "invalid.ts").write_text("const numberOnly: number = 'invalid';", encoding="utf-8")
             npm("run", "typecheck", error="TS2322")
             manifest = root / "package.json"

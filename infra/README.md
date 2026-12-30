@@ -16,6 +16,34 @@ Mẫu API ở gốc kho và trong `IntentShop-Gemini/` dùng cùng bốn biến.
 
 Để thử hai lần cài TypeScript, kiểm tra lockfile và thử sai phiên bản trong thư mục tạm, chạy `py -B infra/tests/check_web_lock.py`.
 
+<a id="web-demo"></a>
+
+## Chạy giao diện với dữ liệu mẫu
+
+Sau khi cài phụ thuộc web và [môi trường Python của demo](../IntentShop-Gemini/README.md), mở hai cửa sổ PowerShell từ gốc kho. Dùng dữ liệu tổng hợp. Chế độ này không cần DB hay khóa Gemini.
+
+Trong cửa sổ thứ nhất, khởi động API demo cục bộ.
+
+~~~powershell
+Set-Location IntentShop-Gemini
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:INTENTSHOP_AI_MODE = 'local'
+.\.venv\Scripts\python.exe -X utf8 -B -m uvicorn app:app --host 127.0.0.1 --port 18751 --no-access-log
+~~~
+
+Trong cửa sổ thứ hai, để trống `NEXT_PUBLIC_API_BASE_URL` lúc dựng web và bật chuyển tiếp đến cổng demo khi chạy.
+
+~~~powershell
+$env:NEXT_PUBLIC_API_BASE_URL = ''
+npm --prefix apps/web run build
+$env:INTENTSHOP_DEMO_PORT = '18751'
+npm --prefix apps/web run start -- --hostname 127.0.0.1 --port 3000
+~~~
+
+Mở [trang chủ](http://127.0.0.1:3000/), nhập “Laptop học lập trình, RAM 16 GB” và gửi. Trang sẽ hỏi về mức giá. Để kiểm tra phục hồi, tắt API bằng Ctrl+C, gửi lại, khởi động API và nhấn Space trên nút **Thử lại**. Dừng mỗi tiến trình bằng Ctrl+C khi dùng xong.
+
+Chỉ bật `INTENTSHOP_DEMO_PORT` cho bản thử trên máy. Web tiếp nhận hai lệnh POST JSON từ cùng nguồn HTTP cục bộ ở `/api/v1/ai/intent` và `/api/v1/ai/recommendations`. Nếu thiếu cổng hoặc API ngừng hoạt động, web trả 503 và vẫn hiển thị danh mục mẫu. Nếu đã đặt `NEXT_PUBLIC_API_BASE_URL` khi dựng web, trình duyệt sẽ gọi thẳng địa chỉ đó và máy chủ đích cần cho phép truy cập từ nguồn của web. Xem [kết quả kiểm tra UI](../docs/qa/S02/REVIEW-UI-001-005.md).
+
 ## Tạo và khởi động
 
 Dev và test dùng hai database riêng trong cùng container PostgreSQL. Cổng mặc định là `127.0.0.1:55432`.

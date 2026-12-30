@@ -823,6 +823,8 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Khung giao diện** · UI-001 đến UI-005
 
+**Rà soát UI-001 đến UI-005** · Người dùng đã nghiệm thu bản sửa ngày 2026-12-31 · DONE · [Bản sửa và kết quả kiểm tra 13 chiều](../docs/qa/S02/REVIEW-UI-001-005.md). Giữ nguyên kết quả nghiệm thu gốc.
+
 <a id="ui-001"></a>
 
 #### UI-001 · Tạo khung Next.js tiếng Việt và vùng nội dung

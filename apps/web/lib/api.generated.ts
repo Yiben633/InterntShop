@@ -211,14 +211,14 @@ export interface components {
              * @default none
              * @enum {string}
              */
-            budget_op: "lt" | "lte" | "none";
+            budget_op?: "lt" | "lte" | "none";
             /**
              * Budget Scope
              * @description Bắt buộc chọn phạm vi nếu có trần giá và kèm chuột.
              * @default basket
              * @enum {string}
              */
-            budget_scope: "laptop" | "basket";
+            budget_scope?: "laptop" | "basket";
             /** Ram Gb */
             ram_gb?: number | null;
             /** Vram Gb */
@@ -229,18 +229,18 @@ export interface components {
              * Discrete
              * @default false
              */
-            discrete: boolean;
+            discrete?: boolean;
             /**
              * Exclude Discrete
              * @description Loại GPU rời. Không bật cùng discrete.
              * @default false
              */
-            exclude_discrete: boolean;
+            exclude_discrete?: boolean;
             /**
              * Mouse
              * @default false
              */
-            mouse: boolean;
+            mouse?: boolean;
             /** Purposes */
             purposes?: string[];
         };

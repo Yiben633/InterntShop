@@ -8,13 +8,13 @@ import { IntentRequestPanel } from "@/components/intent-request-panel";
 
 export default function HomePage() {
   return (
-    <main className="wrap" id="main-content">
+    <main className="wrap" id="main-content" tabIndex={-1}>
       <section className="hero" aria-labelledby="page-title">
         <p className="eyebrow">Chọn máy theo cách của bạn</p>
         <h1 id="page-title">Tìm thiết bị hợp với việc bạn làm.</h1>
         <p className="lede">
-          IntentShop đang được hoàn thiện. Bạn có thể xem khung danh mục và
-          cách các phần chính sẽ được sắp xếp ngay trên trang này.
+          Mô tả công việc, cấu hình và ngân sách bạn mong muốn, hoặc xem
+          cách đọc giá và thông số trong danh mục mẫu.
         </p>
         <a className="primary-link" href="#catalog">
           Đi đến danh mục
@@ -26,12 +26,12 @@ export default function HomePage() {
 
       <section className="content-panel" id="catalog" aria-labelledby="catalog-title">
         <p className="eyebrow">Danh mục cửa hàng</p>
-        <h2 id="catalog-title">Vùng nội dung sản phẩm</h2>
+        <h2 id="catalog-title">Giá và thông số mẫu</h2>
         <p className="panel-copy">
           Các ví dụ minh họa cách trình bày giá VND và thông số khi dữ liệu có
           đủ hoặc chưa đủ.
         </p>
-        <div className="format-grid" role="group" aria-label="Ví dụ định dạng giá và thông số">
+        <div className="format-grid">
           <article className="format-card" aria-labelledby="price-format-title">
             <h3 id="price-format-title">Giá bằng VND</h3>
             <dl className="format-list">
@@ -80,11 +80,11 @@ export default function HomePage() {
       </section>
 
       <section className="info-panel" id="how-it-works" aria-labelledby="how-title">
-        <p className="eyebrow">Bắt đầu dễ dàng</p>
-        <h2 id="how-title">Một nơi để chọn thiết bị phù hợp</h2>
+        <h2 id="how-title">Cách hoạt động</h2>
         <p className="panel-copy">
-          Bố cục co giãn theo màn hình, các phần nội dung có tiêu đề rõ ràng
-          và luôn có đường dẫn quay về đầu trang.
+          Nhập nhu cầu rồi chọn “Phân tích nhu cầu”. Nếu còn thiếu thông tin,
+          bạn có thể bổ sung vào ô nhập và gửi lại. Bạn vẫn xem được danh mục
+          mẫu khi dịch vụ tạm ngừng.
         </p>
       </section>
     </main>

@@ -10,7 +10,8 @@ const contractPath = resolve(workspaceDirectory, "IntentShop-Gemini", "openapi.j
 const generatedPath = resolve(appDirectory, "lib", "api.generated.ts");
 
 export async function renderApiTypes(contract = pathToFileURL(contractPath)) {
-  const ast = await openapiTS(contract);
+  // A backend default does not make the input field mandatory for the client.
+  const ast = await openapiTS(contract, { defaultNonNullable: false });
   return astToString(ast);
 }
 
@@ -20,10 +21,11 @@ async function main() {
     let current;
     try {
       current = await readFile(generatedPath, "utf8");
-    } catch {
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
       current = "";
     }
-    if (current !== generated) {
+    if (current.replaceAll("\r\n", "\n") !== generated.replaceAll("\r\n", "\n")) {
       console.error("Kiểu API đã sinh bị cũ. Chạy npm run generate:api-types rồi kiểm tra lại.");
       process.exitCode = 1;
       return;

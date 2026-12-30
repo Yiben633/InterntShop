@@ -11,7 +11,17 @@ const { outputText } = ts.transpileModule(source, {
   },
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
-const { ApiResponseError, createApiClient } = await import(moduleUrl);
+const { ApiResponseError, InvalidApiResponse, createApiClient } = await import(moduleUrl);
+
+const validIntent = {
+  mode: "local", warning: null, requires_confirmation: true, question: null,
+  intent: {
+    amount_vnd: null, budget_op: "none", budget_scope: "unknown",
+    ram_gb: 16, vram_gb: null, weight_g: null,
+    discrete: false, exclude_discrete: false, mouse: false,
+    purposes: [], evidence: [], clarification: null,
+  },
+};
 
 function jsonResponse(payload, { ok = true, status = 200 } = {}) {
   return {
@@ -28,13 +38,7 @@ test("posts the typed intent request and forwards its abort signal", async () =>
     baseUrl: "http://127.0.0.1:8000/",
     fetcher: async (url, init) => {
       observed = { url, init };
-      return jsonResponse({
-        mode: "local",
-        warning: null,
-        intent: {},
-        question: null,
-        requires_confirmation: true,
-      });
+      return jsonResponse(validIntent);
     },
   });
 
@@ -129,4 +133,63 @@ test("cancellation while reading a response body also rejects the request", asyn
   });
 
   await assert.rejects(client.parseIntent({ text: "Laptop" }, controller.signal), { name: "AbortError" });
+});
+
+test("HTML or empty error responses preserve status without exposing the body", async () => {
+  for (const [status, body] of [[404, "<html>not found</html>"], [503, ""]]) {
+    const client = createApiClient({ fetcher: async () => new Response(body, { status }) });
+    await assert.rejects(
+      client.parseIntent({ text: "Laptop" }, new AbortController().signal),
+      (error) => error instanceof ApiResponseError && error.status === status &&
+        error.payload === null && error.retryable === (status === 503),
+    );
+  }
+});
+
+test("only transient HTTP errors permit a retry and explicit refusal takes priority", () => {
+  for (const status of [400, 401, 403, 404, 409, 422, 429, 500, 503]) {
+    const error = new ApiResponseError(status, { error: { retryable: true } });
+    assert.equal(error.retryable, status === 429 || status === 503);
+    assert.equal(new ApiResponseError(status, { error: { retryable: false } }).retryable, false);
+  }
+});
+
+test("malformed successes cannot reach the intent panel", async () => {
+  const signal = new AbortController().signal;
+  for (const body of [null, {}, { ...validIntent, intent: {} }, { ...validIntent, question: {} },
+    { ...validIntent, warning: [] }, { ...validIntent, requires_confirmation: false },
+    { ...validIntent, intent: { ...validIntent.intent, amount_vnd: "100" } }]) {
+    const client = createApiClient({ fetcher: async () => Response.json(body) });
+    await assert.rejects(client.parseIntent({ text: "Laptop" }, signal), InvalidApiResponse);
+  }
+  const client = createApiClient({ fetcher: async () => new Response("not json") });
+  await assert.rejects(client.parseIntent({ text: "Laptop" }, signal), InvalidApiResponse);
+});
+
+test("a valid zero balance survives and malformed recommendations are rejected", async () => {
+  const item = {
+    sku: "L03", name: "Đồi Gió 14", price_vnd: 20_000_000, mouse: null,
+    total_vnd: 20_000_000, budget_left_vnd: 0, facts: ["SSD 1 TB"],
+  };
+  const request = (items) => createApiClient({
+    fetcher: async () => Response.json({ mode: "filters", message: "", warning: null, items }),
+  }).getRecommendations({ confirmed: true }, new AbortController().signal);
+  assert.deepEqual((await request([item])).items, [item]);
+  for (const invalid of [null, [null], [item, item, item, item], [{ ...item, mouse: {} }],
+    [{ ...item, price_vnd: -1 }], [{ ...item, budget_left_vnd: -1 }]]) {
+    await assert.rejects(request(invalid), InvalidApiResponse);
+  }
+});
+
+test("abort wins over a late network or JSON decoding failure", async () => {
+  for (const phase of ["fetch", "json"]) {
+    const controller = new AbortController();
+    const fail = async () => {
+      controller.abort();
+      throw new TypeError("late failure");
+    };
+    const fetcher = phase === "fetch" ? fail : async () => ({ ok: false, status: 503, json: fail });
+    const client = createApiClient({ fetcher });
+    await assert.rejects(client.getRecommendations({ confirmed: true }, controller.signal), { name: "AbortError" });
+  }
 });
