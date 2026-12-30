@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**35/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**36/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -750,13 +750,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### BE-001 · Tạo ứng dụng FastAPI và tiền tố phiên bản
 
-**TODO** · M02 · Khung API · Điều kiện đầu vào · OPS-005 DONE
+**DONE** · M02 · Khung API · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · OPS-005 DONE
 
-- [ ] Tạo ứng dụng FastAPI và tiền tố phiên bản. Lưu minh chứng vào `docs/qa/S02/BE-001.md`.
-- [ ] **Đạt khi** · Đường dẫn sai phiên bản trả lỗi có kiểm soát.
-- [ ] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
+- [x] Tạo ứng dụng FastAPI và tiền tố `/api/v1`. Lưu minh chứng vào [BE-001](../docs/qa/S02/BE-001.md).
+- [x] **Đạt khi** · `/api/v0`, `/api/v2` và `/api/v1.1` trả 404 có cấu trúc, không lộ stack trace.
+- [x] **Hồi quy** · Gọi lại `/api/v1/health/live` và `/api/v1/health/ready` qua ASGI và Uvicorn. Cả hai trả 200. Xem kết quả đa chiều trong [BE-001](../docs/qa/S02/BE-001.md).
+- [x] Đã kiểm hợp đồng OpenAPI, sai route, sai HTTP method và ứng dụng không cần biến DB ở giai đoạn này.
+- [x] Người dùng đã nghiệm thu BE-001 ngày 2026-12-30.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Health, tài liệu OpenAPI và lỗi phiên bản sai đều đạt trên hai phiên bản Python. [BE-001](../docs/qa/S02/BE-001.md).
 **Nếu lỗi** · Trở về bộ định tuyến nền và cấu hình trước đó.
 
 <a id="be-002"></a>

@@ -1,0 +1,1 @@
+"""IntentShop API application."""
