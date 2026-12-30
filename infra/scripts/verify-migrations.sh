@@ -1,41 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-database_dev="${POSTGRES_DB:?POSTGRES_DB must name the development database}"
-database_test="${DATABASE_TEST:?DATABASE_TEST must name the test database}"
-admin_role="${POSTGRES_USER:?POSTGRES_USER must be set}"
-app_role="${POSTGRES_APP_USER:?POSTGRES_APP_USER must be set}"
-app_password="${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}"
-migration_role="${POSTGRES_MIGRATION_USER:?POSTGRES_MIGRATION_USER must be set}"
-migration_password="${POSTGRES_MIGRATION_PASSWORD:?POSTGRES_MIGRATION_PASSWORD must be set}"
-
-for role in "$app_role" "$migration_role"; do
-  if [[ ! "$role" =~ ^[a-z][a-z0-9_]{0,62}$ ]]; then
-    echo "Role names must use lowercase ASCII letters, digits, and underscores." >&2
-    exit 1
-  fi
-done
-if [[ "$app_role" == "$migration_role" ]]; then
-  echo "Application and migration role names must differ." >&2
-  exit 1
-fi
-
-psql_admin() {
-  psql --no-psqlrc --set=ON_ERROR_STOP=1 --username "$admin_role" \
-    --dbname "$1" --tuples-only --no-align --command "$2"
-}
-
-psql_app() {
-  PGPASSWORD="$app_password" psql --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --host=127.0.0.1 --username "$app_role" --dbname "$1" \
-    --tuples-only --no-align --command "$2"
-}
-
-psql_migration() {
-  PGPASSWORD="$migration_password" psql --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --host=127.0.0.1 --username "$migration_role" --dbname "$1" \
-    --tuples-only --no-align --command "$2"
-}
+source /opt/intentshop-scripts/postgres-common.bash
+require_roles
 
 baseline_marker=""
 for database in "$database_dev" "$database_test"; do
@@ -61,8 +28,10 @@ for database in "$database_dev" "$database_test"; do
   fi
 
   app_acl="$(psql_admin "$database" \
-    "SELECT has_table_privilege('$app_role', 'public.alembic_version', 'SELECT')::text || '|' || has_table_privilege('$app_role', 'public.alembic_version', 'INSERT')::text || '|' || has_table_privilege('$app_role', 'public.alembic_version', 'UPDATE')::text || '|' || has_table_privilege('$app_role', 'public.alembic_version', 'DELETE')::text")"
-  if [[ "$app_acl" != "false|false|false|false" ]]; then
+    "SELECT has_table_privilege('$app_role', 'public.alembic_version',
+        'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+      OR has_any_column_privilege('$app_role', 'public.alembic_version', 'SELECT,INSERT,UPDATE,REFERENCES')")"
+  if [[ "$app_acl" != "f" ]]; then
     printf 'Application role has unexpected Alembic table privileges in %s: %s\n' \
       "$database" "$app_acl" >&2
     exit 1
@@ -74,8 +43,12 @@ for database in "$database_dev" "$database_test"; do
 
   marker="$(psql_migration "$database" \
     "SELECT COALESCE(string_agg(version_num, ',' ORDER BY version_num), '') FROM public.alembic_version")"
-  if [[ -z "$marker" ]]; then
-    echo "Alembic version table is empty in $database." >&2
+  if [[ -z "$marker" || "$marker" == *,* ]]; then
+    echo "Expected one Alembic revision in $database." >&2
+    exit 1
+  fi
+  if [[ -n "${1:-}" && "$marker" != "$1" ]]; then
+    printf 'Expected migration %s in %s, found %s.\n' "$1" "$database" "$marker" >&2
     exit 1
   fi
   if [[ -n "$baseline_marker" && "$marker" != "$baseline_marker" ]]; then

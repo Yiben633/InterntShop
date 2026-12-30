@@ -1,118 +1,85 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-database_dev="${POSTGRES_DB:?POSTGRES_DB must name the development database}"
-database_test="${DATABASE_TEST:?DATABASE_TEST must name the test database}"
-admin_role="${POSTGRES_USER:?POSTGRES_USER must be set}"
-app_role="${POSTGRES_APP_USER:?POSTGRES_APP_USER must be set}"
-app_password="${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}"
-migration_role="${POSTGRES_MIGRATION_USER:?POSTGRES_MIGRATION_USER must be set}"
-migration_password="${POSTGRES_MIGRATION_PASSWORD:?POSTGRES_MIGRATION_PASSWORD must be set}"
+source /opt/intentshop-scripts/postgres-common.bash
+require_roles
+require_test_target
+
+# Fail on a connection error or SQL typo. Only insufficient_privilege is expected.
+expect_denied() {
+  local message
+  if message="$(psql_app "$database" "BEGIN; $1; ROLLBACK" 2>&1)"; then
+    echo "Application unexpectedly allowed to run $1" >&2
+    exit 1
+  elif [[ "$message" != *"42501:"* ]]; then
+    printf 'Unexpected error checking %s: %s\n' "$1" "$message" >&2
+    exit 1
+  fi
+}
 
 for role in "$app_role" "$migration_role"; do
-  if [[ ! "$role" =~ ^[a-z][a-z0-9_]{0,62}$ ]]; then
-    echo "Role names must use lowercase ASCII letters, digits, and underscores." >&2
+  restricted="$(psql_admin postgres \
+    "SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit
+        OR rolreplication OR rolbypassrls OR has_database_privilege(rolname, 'postgres', 'CONNECT')
+        OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = pg_roles.oid))
+     FROM pg_roles WHERE rolname = '$role'")"
+  if [[ "$restricted" != t ]]; then
+    echo "Expected a restricted login without role memberships: $role" >&2
     exit 1
   fi
 done
-if [[ "$app_role" == "$migration_role" ||
-      "$app_role" == "$admin_role" ||
-      "$migration_role" == "$admin_role" ]]; then
-  echo "Admin, application, and migration role names must all differ." >&2
-  exit 1
-fi
 
-psql_admin() {
-  psql --no-psqlrc --set=ON_ERROR_STOP=1 --username "$admin_role" \
-    --dbname "$1" --tuples-only --no-align --command "$2"
-}
-
-psql_app() {
-  PGPASSWORD="$app_password" psql --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --host=127.0.0.1 --username "$app_role" --dbname "$1" \
-    --tuples-only --no-align --command "$2"
-}
-
-psql_migration() {
-  PGPASSWORD="$migration_password" psql --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --host=127.0.0.1 --username "$migration_role" --dbname "$1" \
-    --tuples-only --no-align --command "$2"
-}
-
-app_attributes="$(psql_admin postgres \
-  "SELECT rolcanlogin::text || '|' || rolsuper::text || '|' || rolcreatedb::text || '|' || rolcreaterole::text || '|' || rolinherit::text FROM pg_roles WHERE rolname='$app_role'")"
-migration_attributes="$(psql_admin postgres \
-  "SELECT rolcanlogin::text || '|' || rolsuper::text || '|' || rolcreatedb::text || '|' || rolcreaterole::text || '|' || rolinherit::text FROM pg_roles WHERE rolname='$migration_role'")"
-if [[ "$app_attributes" != "true|false|false|false|false" ||
-      "$migration_attributes" != "true|false|false|false|false" ]]; then
-  echo "App/migration roles must login without superuser, DB/role creation, or inheritance." >&2
-  exit 1
-fi
 if psql_app postgres "SELECT 1" >/dev/null 2>&1 ||
    psql_migration postgres "SELECT 1" >/dev/null 2>&1; then
   echo "App and migration roles must not connect to the postgres maintenance database." >&2
   exit 1
 fi
 
+privileges() {
+  psql_admin "$database" \
+    "SELECT has_database_privilege('$1', current_database(), 'CONNECT'),
+            has_schema_privilege('$1', 'public', 'USAGE'),
+            has_schema_privilege('$1', 'public', 'CREATE'),
+            has_database_privilege('$1', current_database(), 'CREATE'),
+            has_database_privilege('$1', current_database(), 'TEMPORARY')"
+}
+
 for database in "$database_dev" "$database_test"; do
-  app_privileges="$(psql_admin "$database" \
-    "SELECT has_database_privilege('$app_role', current_database(), 'CONNECT')::text || '|' || has_schema_privilege('$app_role', 'public', 'USAGE')::text || '|' || has_schema_privilege('$app_role', 'public', 'CREATE')::text || '|' || has_database_privilege('$app_role', current_database(), 'CREATE')::text || '|' || has_database_privilege('$app_role', current_database(), 'TEMPORARY')::text")"
-  migration_privileges="$(psql_admin "$database" \
-    "SELECT has_database_privilege('$migration_role', current_database(), 'CONNECT')::text || '|' || has_schema_privilege('$migration_role', 'public', 'USAGE')::text || '|' || has_schema_privilege('$migration_role', 'public', 'CREATE')::text || '|' || has_database_privilege('$migration_role', current_database(), 'CREATE')::text || '|' || has_database_privilege('$migration_role', current_database(), 'TEMPORARY')::text")"
-  if [[ "$app_privileges" != "true|true|false|false|false" ||
-        "$migration_privileges" != "true|true|true|false|false" ]]; then
-    printf 'Unexpected schema privileges in %s: app=%s migration=%s\n' \
+  psql_app "$database" "SELECT 1" >/dev/null
+  app_privileges="$(privileges "$app_role")"
+  migration_privileges="$(privileges "$migration_role")"
+  if [[ "$app_privileges" != "t|t|f|f|f" || "$migration_privileges" != "t|t|t|f|f" ]]; then
+    printf 'Unexpected privileges in %s: app=%s migration=%s\n' \
       "$database" "$app_privileges" "$migration_privileges" >&2
     exit 1
   fi
 
-  probe="db002_privilege_probe"
+  # Only remove a table created by this invocation, including on a failed assertion.
+  probe="db002_privilege_probe_${BASHPID}_${RANDOM}"
   psql_migration "$database" \
-    "DROP TABLE IF EXISTS public.$probe; CREATE TABLE public.$probe (id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, label text NOT NULL); ALTER TABLE public.$probe ADD COLUMN migration_marker integer; INSERT INTO public.$probe(label) VALUES ('migration')"
-  if psql_app "$database" "CREATE TABLE public.db002_app_ddl_must_fail (id integer)" >/dev/null 2>&1; then
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe; DROP TABLE IF EXISTS public.db002_app_ddl_must_fail"
-    echo "Application role unexpectedly created a persistent table." >&2
-    exit 1
-  fi
-  if [[ "$(psql_admin "$database" "SELECT to_regclass('public.db002_app_ddl_must_fail') IS NULL")" != "t" ]]; then
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe; DROP TABLE IF EXISTS public.db002_app_ddl_must_fail"
-    echo "Application DDL left a table behind." >&2
-    exit 1
-  fi
-  if psql_app "$database" "CREATE SCHEMA db002_app_schema_must_fail" >/dev/null 2>&1; then
-    psql_admin "$database" "DROP SCHEMA IF EXISTS db002_app_schema_must_fail CASCADE"
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe"
-    echo "Application role unexpectedly created a schema." >&2
-    exit 1
-  fi
-  if psql_app "$database" "CREATE TEMP TABLE db002_app_temp_ddl_must_fail (id integer)" >/dev/null 2>&1; then
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe"
-    echo "Application role unexpectedly created a temporary table." >&2
-    exit 1
-  fi
+    "CREATE TABLE public.$probe (id serial PRIMARY KEY, label text NOT NULL);
+     ALTER TABLE public.$probe ADD COLUMN migration_marker integer;
+     INSERT INTO public.$probe(label) VALUES ('migration')" >/dev/null
+  trap 'psql_migration "$database" "DROP TABLE public.$probe" >/dev/null' EXIT
 
-  psql_app "$database" \
-    "INSERT INTO public.$probe(label) VALUES ('application'); UPDATE public.$probe SET label='updated' WHERE label='application'; DELETE FROM public.$probe WHERE label='updated'"
-  if [[ "$(psql_app "$database" "SELECT count(*) FROM public.$probe")" != "1" ]]; then
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe"
-    echo "Application role could not use its default table/sequence privileges." >&2
-    exit 1
-  fi
-  if psql_app "$database" "ALTER TABLE public.$probe ADD COLUMN forbidden integer" >/dev/null 2>&1; then
-    psql_migration "$database" "DROP TABLE IF EXISTS public.$probe"
-    echo "Application role unexpectedly altered a persistent table." >&2
-    exit 1
-  fi
-  if psql_app "$database" "DROP TABLE public.$probe" >/dev/null 2>&1; then
-    echo "Application role unexpectedly dropped a persistent table." >&2
-    exit 1
-  fi
+  expect_denied "CREATE TABLE public.${probe}_new (id integer)"
+  expect_denied "CREATE SCHEMA ${probe}_schema"
+  expect_denied "CREATE TEMP TABLE ${probe}_temp (id integer)"
+  expect_denied "ALTER TABLE public.$probe ADD COLUMN forbidden integer"
+  expect_denied "DROP TABLE public.$probe"
+  expect_denied "TRUNCATE public.$probe"
+  expect_denied "SELECT setval('public.${probe}_id_seq', 1)"
 
-  psql_migration "$database" "DROP TABLE public.$probe"
-  if [[ "$(psql_admin "$database" "SELECT to_regclass('public.$probe') IS NULL")" != "t" ]]; then
-    echo "Privilege probe table was not removed from $database." >&2
+  # SERIAL calls nextval as the app, so this also checks the default sequence ACL.
+  if [[ "$(psql_app "$database" \
+    "INSERT INTO public.$probe(label) VALUES ('application');
+     UPDATE public.$probe SET label='updated' WHERE label='application';
+     DELETE FROM public.$probe WHERE label='updated';
+     SELECT label FROM public.$probe")" != $'INSERT 0 1\nUPDATE 1\nDELETE 1\nmigration' ]]; then
+    echo "Unexpected application CRUD results in $database." >&2
     exit 1
   fi
-  printf 'PASS · %s · app CRUD works; app schema/table/temp DDL denied; migration DDL allowed.\n' \
-    "$database"
+  psql_migration "$database" "DROP TABLE public.$probe" >/dev/null
+  trap - EXIT
+  printf 'PASS · %s · app CRUD allowed, DDL/TRUNCATE/setval denied, migration DDL allowed.\n' "$database"
 done

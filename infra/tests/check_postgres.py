@@ -1,0 +1,177 @@
+"""Run S02 regressions on a fresh Compose project. No user .env or existing volumes."""
+import os
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import psycopg
+from alembic import command
+from alembic.config import Config
+from dotenv import dotenv_values
+from sqlalchemy.engine import make_url
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / "infra/.env.example"
+SCRIPTS = "/opt/intentshop-scripts/"
+HEAD = "db003_baseline"
+
+
+class DatabaseReview(unittest.TestCase):
+    @classmethod
+    def compose(cls, *args, expected=0):
+        result = subprocess.run(
+            ["docker", "compose", "-p", cls.project, "--env-file", str(EXAMPLE),
+             "-f", "infra/compose.yaml", *args],
+            cwd=ROOT, env=cls.env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+        if result.returncode != expected:
+            raise AssertionError(f"{args[0]} exited {result.returncode}\n{result.stderr[-800:]}")
+        return result.stdout + result.stderr
+
+    @classmethod
+    def script(cls, name, *args, expected=0, **overrides):
+        options = [part for k, v in overrides.items() for part in ("-e", f"{k}={v}")]
+        return cls.compose("exec", "-T", *options, "postgres", "bash", SCRIPTS + name + ".sh",
+                           *args, expected=expected)
+
+    @classmethod
+    def sql(cls, target, query):
+        with psycopg.connect(host="127.0.0.1", port=cls.port, user=cls.env["POSTGRES_USER"],
+                             password=cls.env["POSTGRES_PASSWORD"], dbname=cls.env["POSTGRES_DB_" + target],
+                             connect_timeout=5, autocommit=True) as conn:
+            cursor = conn.execute(query)
+            if cursor.description:
+                return cursor.fetchone()[0]
+
+    @classmethod
+    def migrate(cls, target, action, *args, **overrides):
+        config = Config(str(ROOT / "IntentShop-Gemini/alembic.ini"),
+                        cmd_opts=Namespace(x=["target=" + target.lower()]))
+        with patch.dict(os.environ, {**cls.env, **overrides}):
+            action(config, *args)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = "intentshop-review-" + uuid4().hex[:12]
+        cls.env = {**os.environ, **dotenv_values(EXAMPLE, interpolate=False)}
+        cls.env.update(POSTGRES_PORT="0", POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test")
+        cls.vector = os.environ.get("REVIEW_PGVECTOR") == "1"
+        if cls.vector:
+            cls.env["POSTGRES_IMAGE"] = "pgvector/pgvector:1.0.0-pg17-bookworm"
+        cls.addClassCleanup(cls.compose, "down", "--volumes")
+        cls.compose("up", "--wait", "--wait-timeout", "60")
+        host, port = cls.compose("port", "postgres", "5432").strip().split(":")
+        if host != "127.0.0.1" or not port.isdecimal():
+            raise AssertionError("Unexpected Docker binding")
+        cls.port = int(port)
+        for target in ("DEV", "TEST"):
+            db = cls.env["POSTGRES_DB_" + target]
+            key = "DATABASE_MIGRATION_URL_" + target
+            cls.env[key] = make_url(cls.env[key]).set(port=cls.port, database=db).render_as_string(
+                hide_password=False)
+            cls.migrate(target, command.upgrade, "head")
+
+    def test_db001_reset_is_scoped_and_restores_permissions(self):
+        ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
+        before = self.sql("DEV", ids).split(",")
+        for bad in ("review_dev", "postgres", "template1", "unknown_db", "a" * 64):
+            self.script("reset-test-database", expected=1, DATABASE_TEST=bad)
+        self.script("reset-test-database", expected=1, POSTGRES_DB="review_test", DATABASE_TEST="review_dev")
+        self.script("reset-test-database", expected=1, POSTGRES_MIGRATION_PASSWORD="wrong")
+        self.assertEqual(before, self.sql("DEV", ids).split(","))
+        self.script("reset-test-database")
+        after = self.sql("DEV", ids).split(",")
+        self.assertEqual(before[0], after[0])
+        self.assertNotEqual(before[1], after[1])
+        self.assertIn("mismatch", self.script("verify-databases", expected=1))
+        self.migrate("TEST", command.upgrade, "head")
+        self.script("verify-databases")
+        self.script("verify-migrations", HEAD)
+
+    def test_db002_scram_and_existing_tables(self):
+        self.script("20-configure-roles")
+        self.script("20-configure-roles")
+        self.sql("TEST", "CREATE TABLE db002_privilege_probe AS SELECT 42 AS sentinel")
+        try:
+            for key in ("POSTGRES_APP_PASSWORD", "POSTGRES_MIGRATION_PASSWORD"):
+                self.assertIn("password authentication failed",
+                              self.script("verify-roles", expected=1, **{key: "wrong"}))
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(self.script, ["verify-roles", "verify-roles"]))
+            for result in results:
+                self.assertEqual(result.count("PASS"), 2)
+            self.assertEqual(self.sql("TEST", "SELECT sentinel FROM db002_privilege_probe"), 42)
+            self.assertEqual(self.sql("DEV", "SELECT count(*) FROM pg_tables WHERE tablename LIKE 'db002_%'"), 0)
+        finally:
+            self.sql("TEST", "DROP TABLE db002_privilege_probe")
+
+    def test_db003_repeat_upgrade_and_target_guards(self):
+        with self.assertRaises(RuntimeError):
+            self.migrate("invalid", command.upgrade, "head")
+        wrong = self.env["DATABASE_MIGRATION_URL_DEV"]
+        for url in ("", wrong, self.env["DATABASE_MIGRATION_URL_TEST"] + "?dbname=review_dev",
+                    self.env["DATABASE_MIGRATION_URL_TEST"].replace("intentshop_migrator", "intentshop_app")):
+            with self.assertRaises(RuntimeError):
+                self.migrate("TEST", command.upgrade, "head", DATABASE_MIGRATION_URL_TEST=url)
+        self.migrate("TEST", command.downgrade, "base")
+        self.assertEqual(self.sql("TEST", "SELECT count(*) FROM alembic_version"), 0)
+        self.migrate("TEST", command.upgrade, "head")
+        for target in ("DEV", "TEST"):
+            tables = "SELECT array_agg(oid ORDER BY oid) FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace"
+            original = self.sql(target, tables)
+            self.migrate(target, command.upgrade, "head")
+            self.assertEqual(original, self.sql(target, tables))
+            self.migrate(target, command.check)
+        self.sql("TEST", "GRANT TRUNCATE ON alembic_version TO intentshop_app")
+        try:
+            self.migrate("TEST", command.current)
+            self.assertIn("privileges", self.script("verify-migrations", HEAD, expected=1))
+        finally:
+            self.sql("TEST", "REVOKE TRUNCATE ON alembic_version FROM intentshop_app")
+        self.script("verify-migrations", HEAD)
+        self.script("verify-migrations", "wrong_head", expected=1)
+
+    def test_db004_vector_preflight(self):
+        error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")
+        self.assertIn("password authentication failed", error)
+        self.assertNotIn("BLOCKED", error)
+        output = self.script("verify-vector-support", expected=2)
+        self.assertEqual(output.count("BLOCKED"), 2)
+        if not self.vector:
+            self.assertEqual(output.count("files are unavailable"), 2)
+            return
+        self.assertEqual(output.count("not enabled"), 2)
+        for target in ("DEV", "TEST"):
+            self.sql(target, "CREATE EXTENSION vector")
+        self.assertEqual(self.script("verify-vector-support").count("PASS"), 2)
+        self.sql("TEST", "REVOKE EXECUTE ON FUNCTION l2_distance(vector,vector) FROM PUBLIC")
+        output = self.script("verify-vector-support", expected=2)
+        self.assertIn("PASS · review_dev", output)
+        self.assertIn("BLOCKED · review_test", output)
+        self.assertIn("distance operator", output)
+
+    def test_db005_restore_and_failure_cleanup(self):
+        self.sql("TEST", "CREATE TABLE db005_backup_probe (id integer PRIMARY KEY, note text)")
+        self.sql("TEST", "INSERT INTO db005_backup_probe VALUES (2,NULL),(1,'Sao lưu'),(3,'Sao lưu')")
+        query = "SELECT json_agg(t ORDER BY id) FROM db005_backup_probe t"
+        original = self.sql("TEST", query)
+        self.assertIn("rows match", self.script("backup-restore-test"))
+        self.assertEqual(self.sql("TEST", query), original)
+        # Corrupt only this rehearsal's archive after the list check, before restore.
+        fail = """pg_restore() {
+          command pg_restore "$@" || return $?
+          if [[ $1 == --list ]]; then : > "$2"; fi
+        }
+        source /opt/intentshop-scripts/backup-restore-test.sh"""
+        self.assertIn("pg_restore:", self.compose("exec", "-T", "postgres", "bash", "-c", fail, expected=1))
+        self.assertEqual(self.sql("TEST", query), original)
+        self.assertEqual(self.sql("DEV", "SELECT count(*) FROM pg_database WHERE datname LIKE 'db005_restore_%'"), 0)
+        self.assertEqual(self.compose("exec", "-T", "postgres", "find", "/tmp", "-name", "intentshop-db005.*"), "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

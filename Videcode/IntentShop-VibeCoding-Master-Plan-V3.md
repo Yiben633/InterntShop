@@ -596,6 +596,8 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Cơ sở dữ liệu thử** · DB-001 đến DB-005
 
+- [x] **Rà soát sau nghiệm thu** · [Bản sửa DB-001 đến DB-005 và kiểm tra 13 chiều](../docs/qa/S02/REVIEW-DB-001-005.md) · DONE · Người dùng nghiệm thu ngày 2026-12-30. Giữ 30/450 thẻ DONE. Image mặc định thiếu pgvector, đã xác minh cả nhánh dùng được trên môi trường riêng.
+
 <a id="db-001"></a>
 
 #### DB-001 · Tạo cấu hình PostgreSQL riêng cho dev và test

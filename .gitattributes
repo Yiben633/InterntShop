@@ -1,0 +1,2 @@
+infra/scripts/*.sh text eol=lf
+infra/scripts/*.bash text eol=lf
