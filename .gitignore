@@ -3,5 +3,8 @@
 !.env.example
 .venv/
 node_modules/
+.next/
+out/
+*.tsbuildinfo
 __pycache__/
 *.pyc

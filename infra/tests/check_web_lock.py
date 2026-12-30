@@ -19,6 +19,8 @@ class WebLockReview(unittest.TestCase):
             root = Path(folder)
             for name in ("package.json", "package-lock.json", "tsconfig.json"):
                 shutil.copyfile(WEB / name, root / name)
+            shutil.copyfile(WEB / "next-env.d.ts", root / "next-env.d.ts")
+            shutil.copytree(WEB / "app", root / "app")
             shutil.copytree(WEB / "tests", root / "tests")
             lock = root / "package-lock.json"
             before = lock.read_bytes()

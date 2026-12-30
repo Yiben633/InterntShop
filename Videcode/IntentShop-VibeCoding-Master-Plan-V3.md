@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**40/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**41/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -746,7 +746,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Khung API** · BE-001 đến BE-005
 
-**Rà soát BE-001 đến BE-005** · DONE · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · [Bản sửa và kiểm tra 13 chiều](../docs/qa/S02/REVIEW-BE-001-005.md). Năm thẻ gốc vẫn DONE. Bộ đếm là 40/450.
+**Rà soát BE-001 đến BE-005** · DONE · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · [Bản sửa và kiểm tra 13 chiều](../docs/qa/S02/REVIEW-BE-001-005.md). Năm thẻ gốc vẫn DONE. Bộ đếm ở lần rà soát đó là 40/450.
 
 <a id="be-001"></a>
 
@@ -827,13 +827,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### UI-001 · Tạo khung Next.js tiếng Việt và vùng nội dung
 
-**TODO** · M02 · Khung giao diện · Điều kiện đầu vào · BE-005 DONE
+**DONE** · M02 · Khung giao diện · Điều kiện đầu vào · BE-005 DONE
 
-- [ ] Tạo khung Next.js tiếng Việt và vùng nội dung. Lưu minh chứng vào `docs/qa/S02/UI-001.md`.
-- [ ] **Đạt khi** · Trang chưa tải xong không làm vỡ bố cục.
-- [ ] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Tạo khung Next.js tiếng Việt và vùng nội dung. Lưu minh chứng vào `docs/qa/S02/UI-001.md`.
+- [x] **Đạt khi** · Trang chưa tải xong không làm vỡ bố cục.
+- [x] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [UI-001](../docs/qa/S02/UI-001.md).
 **Nếu lỗi** · Bỏ cấu hình client vừa đổi và dùng lại bản trước.
 
 <a id="ui-002"></a>
