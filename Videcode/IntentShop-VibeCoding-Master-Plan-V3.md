@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**30/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**31/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -674,14 +674,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### OPS-001 · Khởi tạo cấu trúc apps, contracts, data và docs
 
-**TODO** · M02 · Cấu trúc kho · Điều kiện đầu vào · DB-005 DONE
+**DONE** · M02 · Cấu trúc kho · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · DB-005 DONE
 
-- [ ] Khởi tạo cấu trúc apps, contracts, data và docs. Lưu minh chứng vào `docs/qa/S02/OPS-001.md`.
-- [ ] **Đạt khi** · Không ghi đè thư mục đã tồn tại.
-- [ ] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được.
+- [x] Khởi tạo cấu trúc apps, contracts, data và docs bằng [lệnh dựng khung](../infra/scripts/init_workspace.py). Lưu minh chứng vào [OPS-001](../docs/qa/S02/OPS-001.md).
+- [x] **Đạt khi** · Kiểm tra trước toàn bộ đích; không ghi đè thư mục đã tồn tại.
+- [x] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được trong [OPS-001](../docs/qa/S02/OPS-001.md).
+- [x] Người dùng đã nghiệm thu OPS-001 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/OPS-001.md).
 
-**Bằng chứng** · Cấu hình đã lọc, lệnh và kết quả diễn tập. Ghi người duyệt, ngày và kết luận.  
-**Nếu lỗi** · Hoàn nguyên đúng tệp cấu hình vừa tạo.
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Cấu trúc được tạo an toàn; kiểm thử đa chiều đạt 4/4, chạy lặp và hồi quy môi trường đạt. [OPS-001](../docs/qa/S02/OPS-001.md).
+**Nếu lỗi** · Hoàn nguyên đúng tệp và thư mục do OPS-001 tạo; giữ nguyên thư mục đã có.
 
 <a id="ops-002"></a>
 
