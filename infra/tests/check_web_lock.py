@@ -27,6 +27,7 @@ class WebLockReview(unittest.TestCase):
                 shutil.copyfile(WEB / name, root / name)
             shutil.copyfile(WEB / "next-env.d.ts", root / "next-env.d.ts")
             shutil.copytree(WEB / "app", root / "app")
+            shutil.copytree(WEB / "components", root / "components")
             shutil.copytree(WEB / "lib", root / "lib")
             shutil.copytree(WEB / "scripts", root / "scripts")
             shutil.copytree(WEB / "tests", root / "tests")

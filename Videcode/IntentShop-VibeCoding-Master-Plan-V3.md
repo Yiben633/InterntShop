@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**44/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**45/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -886,13 +886,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### UI-005 · Tạo thông báo chờ, rỗng, lỗi và thử lại
 
-**TODO** · M02 · Khung giao diện · Điều kiện đầu vào · UI-004 DONE
+**DONE** · M02 · Khung giao diện · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · UI-004 DONE
 
-- [ ] Tạo thông báo chờ, rỗng, lỗi và thử lại. Lưu minh chứng vào `docs/qa/S02/UI-005.md`.
-- [ ] **Đạt khi** · Dùng bàn phím kích hoạt được thử lại đúng một lần.
-- [ ] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Tạo thông báo chờ, rỗng, lỗi và thử lại. Lưu minh chứng vào [UI-005](../docs/qa/S02/UI-005.md).
+- [x] **Đạt khi** · Dùng bàn phím kích hoạt được thử lại đúng một lần.
+- [x] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu UI-005 ngày 2026-12-30. Ghi nhận trong biên bản.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Trạng thái rỗng/chờ/lỗi rõ ràng; thử lại bằng bàn phím không gửi trùng; hồi quy mobile đạt. [UI-005](../docs/qa/S02/UI-005.md).
 **Nếu lỗi** · Bỏ cấu hình client vừa đổi và dùng lại bản trước.
 
 **Kiểm tra nền** · QA-001 đến QA-005

@@ -4,6 +4,7 @@ import {
   formatStorageGigabytes,
   formatVnd,
 } from "@/lib/formatters";
+import { IntentRequestPanel } from "@/components/intent-request-panel";
 
 export default function HomePage() {
   return (
@@ -20,6 +21,8 @@ export default function HomePage() {
           <span aria-hidden="true">↓</span>
         </a>
       </section>
+
+      <IntentRequestPanel />
 
       <section className="content-panel" id="catalog" aria-labelledby="catalog-title">
         <p className="eyebrow">Danh mục cửa hàng</p>
