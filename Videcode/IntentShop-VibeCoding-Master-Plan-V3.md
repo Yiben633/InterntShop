@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**20/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**21/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -494,12 +494,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-011 · Chọn nguồn dữ liệu và quy ước mô phỏng
 
-**TODO** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · ARC-005 DONE
+**DONE** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · ARC-005 DONE
 
-- [ ] Chọn nguồn dữ liệu và quy ước mô phỏng. Lưu minh chứng vào `docs/qa/S01/INI-011.md`.
-- [ ] **Đạt khi** · Dòng thiếu nguồn phải có nhãn tổng hợp hoặc bị loại.
-- [ ] **Hồi quy** · Kiểm từng yêu cầu P0 có mã ca thử. Ghi kết quả quan sát được.
+- [x] Chọn nguồn dữ liệu và quy ước mô phỏng. Lưu minh chứng tại [biên bản INI-011](../docs/qa/S01/INI-011.md).
+- [x] **Đạt khi** · Mọi dòng dùng thử có nhãn `synthetic`, nếu không thì bị checker từ chối. Giá trị không có số đo giữ trống, không đổi thành 0.
+- [x] **Hồi quy** · Đối chiếu từng Q01–Q10 với các mã T đại diện. Lưu kết quả trong biên bản.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Biên bản INI-011](../docs/qa/S01/INI-011.md). 12/12 SKU có nhãn nguồn tổng hợp, 34/34 ca giữ NOT RUN và Q01–Q10 có mã đại diện.
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục bộ tiêu chí cũ và ghi lý do đổi.
 
