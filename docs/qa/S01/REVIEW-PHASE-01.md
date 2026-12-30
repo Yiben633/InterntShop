@@ -3,6 +3,7 @@
 **DONE** · 2026-12-30 · Người rà soát · Codex · [M01, S01](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#m01) · Mốc trước sửa `f75802d`
 
 - [x] Người dùng đã nghiệm thu bản sửa Phase 1 ngày 2026-12-30 trong phạm vi thiết kế và demo cục bộ.
+- [x] Người dùng đã nghiệm thu lại NT-01 và xác nhận GO ngày 2026-12-30 cho bản sửa `7d19e09`.
 
 Đã đối chiếu 25/25 thẻ và 13 chiều. Không còn lỗi L0/L1 đã biết trong phần đã thử. Cả 46 kiểm thử ngoại tuyến đạt. [Sổ nghiệm thu sản phẩm](../../../IntentShop-Gemini/acceptance.csv) vẫn ghi 34/34 ca NOT RUN.
 

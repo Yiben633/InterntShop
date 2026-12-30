@@ -567,11 +567,11 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] Đã đối chiếu đủ 25 thẻ từ INI-001 đến INI-015, kể cả các ca từng hoãn. Chi tiết trong [biên bản NT-01](../docs/qa/S01/NT-01.md).
 - [x] Từ câu nói mơ hồ, chỉ ra lúc cần hỏi, khi nào được tìm và khi nào người mua quyết định mua hoặc dừng; liên kết tới catalog và T IDs.
 - [x] Ghi phát hiện T20, sửa biên bản INI-009, chạy lại checker và đánh giá đủ 13 chiều. Không còn lỗi L0/L1 mở trong phạm vi M01.
-- [x] Tài liệu: [NT-01](../docs/qa/S01/NT-01.md) · Minh chứng: checkers và 30/30 API offline · Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
+- [x] Lần duyệt gốc tại `5ba72cc` · [NT-01](../docs/qa/S01/NT-01.md) · 30/30 kiểm thử API ngoại tuyến · Người dùng đã xác nhận GO ngày 2026-12-30.
 
-**Trạng thái cổng** · REVIEW · Mở lại theo Phụ lục D cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md). [Biên bản NT-01](../docs/qa/S01/NT-01.md) lưu quyết định GO trước sửa.
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu lại [NT-01](../docs/qa/S01/NT-01.md) ngày 2026-12-30 cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md) tại `7d19e09`.
 
-- [ ] Xác nhận lại NT-01 sau khi rà cách hiểu điều kiện, chia tập và truy vết P0.
+- [x] Đã kiểm tra lại cách hiểu điều kiện, chia tập và truy vết P0. Đạt 46/46 kiểm thử ngoại tuyến gồm 34 kiểm thử API và 12 kiểm thử hồ sơ.
 
 ### G01 · Kết thúc giai đoạn 01
 
