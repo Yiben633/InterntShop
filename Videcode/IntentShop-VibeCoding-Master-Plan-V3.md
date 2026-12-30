@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**22/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**23/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -522,12 +522,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-013 · Lập cách chia tập phát triển và tập kiểm tra
 
-**TODO** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-012 DONE
+**DONE** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-012 DONE
 
-- [ ] Lập cách chia tập phát triển và tập kiểm tra. Lưu minh chứng vào `docs/qa/S01/INI-013.md`.
-- [ ] **Đạt khi** · Câu diễn đạt lại cùng ý không bị tách sang hai tập.
-- [ ] **Hồi quy** · Kiểm từng yêu cầu P0 có mã ca thử. Ghi kết quả quan sát được.
+- [x] Lập cách chia tập phát triển và tập kiểm tra theo family ý định. Lưu tại [biên bản INI-013](../docs/qa/S01/INI-013.md).
+- [x] **Đạt khi** · Mọi biến thể trong cùng family kế thừa cùng split; checker từ chối chuỗi trùng chính xác qua hai tập.
+- [x] **Hồi quy** · Đối chiếu Q01–Q10 với T IDs; self-test checker xác nhận 24/36, sáu nhóm 4/6 và phát hiện rò rỉ câu trùng.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Biên bản INI-013](../docs/qa/S01/INI-013.md). Checker self-test PASS; T30 chưa chạy trên bộ thật vì 60 family thuộc DAT-006 trở đi trong M14.
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục bộ tiêu chí cũ và ghi lý do đổi.
 
