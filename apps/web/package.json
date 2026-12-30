@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "generate:api-types": "node scripts/generate-api-types.mjs",
     "check:api-types": "node scripts/generate-api-types.mjs --check",
-    "test": "node --test tests/formatters.test.mjs tests/api-contract.test.mjs",
+    "test": "node --test tests/formatters.test.mjs tests/api-contract.test.mjs tests/api-client.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"
