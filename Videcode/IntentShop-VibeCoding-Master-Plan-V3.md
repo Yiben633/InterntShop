@@ -562,10 +562,12 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 ### NT-01 · Nghiệm thu M01
 
-- [ ] Đã đối chiếu 25 thẻ từ INI-001 đến INI-015, kể cả các ca từng hoãn.
-- [ ] Từ câu nói mơ hồ, chỉ ra lúc nào cần hỏi, khi nào được tìm, khi nào khách đồng ý mua. Truy được từng hành vi về dữ liệu và ca thử.
-- [ ] Ghi lỗi, lần chạy lại và kết luận theo [13 chiều](#eval). Không còn lỗi chặn trong phạm vi.
-- [ ] Bản dựng hoặc tài liệu ______ · Minh chứng ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+- [x] Đã đối chiếu đủ 25 thẻ từ INI-001 đến INI-015, kể cả các ca từng hoãn. Chi tiết trong [biên bản NT-01](../docs/qa/S01/NT-01.md).
+- [x] Từ câu nói mơ hồ, chỉ ra lúc cần hỏi, khi nào được tìm và khi nào người mua quyết định mua hoặc dừng; liên kết tới catalog và T IDs.
+- [x] Ghi phát hiện T20, sửa biên bản INI-009, chạy lại checker và đánh giá đủ 13 chiều. Không còn lỗi L0/L1 mở trong phạm vi M01.
+- [x] Tài liệu: [NT-01](../docs/qa/S01/NT-01.md) · Minh chứng: checkers và 30/30 API offline · Người rà: Codex · Đề nghị GO · Chờ người dùng xác nhận.
+
+**Trạng thái cổng** · GO · Người dùng đã xác nhận ngày 2026-12-30 · [Biên bản NT-01](../docs/qa/S01/NT-01.md). G01 còn chờ rà soát riêng.
 
 ### G01 · Kết thúc giai đoạn 01
 
