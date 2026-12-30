@@ -232,12 +232,20 @@ class DatabaseReview(unittest.TestCase):
             ) as client:
                 live = await client.get("/api/v1/health/live")
                 ready = await client.get("/api/v1/health/ready")
-                return live.status_code, live.json(), ready.status_code, ready.json()
+                return (
+                    live.status_code,
+                    live.json(),
+                    ready.status_code,
+                    ready.json(),
+                    ready.headers.get("x-request-id"),
+                )
 
         available_settings = {**self.env, "INTENTSHOP_DB_TARGET": "test"}
         with patch.dict(os.environ, available_settings):
             available = asyncio.run(health_responses())
-        self.assertEqual(available, (200, {"status": "ok"}, 200, {"status": "ok"}))
+        self.assertEqual(
+            available[:4], (200, {"status": "ok"}, 200, {"status": "ok"})
+        )
 
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -253,18 +261,15 @@ class DatabaseReview(unittest.TestCase):
         with patch.dict(os.environ, unavailable_settings):
             unavailable = asyncio.run(health_responses())
         self.assertEqual(unavailable[0:2], (200, {"status": "ok"}))
-        self.assertEqual(
-            unavailable[2:],
-            (
-                503,
-                {
-                    "detail": {
-                        "code": "DATABASE_UNAVAILABLE",
-                        "message": "Database is not ready.",
-                    }
-                },
-            ),
-        )
+        self.assertEqual(unavailable[2], 503)
+        self.assertEqual(set(unavailable[3]), {"error"})
+        error = unavailable[3]["error"]
+        self.assertEqual(error["code"], "DATABASE_UNAVAILABLE")
+        self.assertEqual(error["message"], "Database is not ready.")
+        self.assertTrue(error["retryable"])
+        self.assertEqual(error["request_id"], unavailable[4])
+        self.assertRegex(error["request_id"], r"^[0-9a-f]{32}$")
+        self.assertNotIn("Traceback", str(unavailable[3]))
 
     def test_db004_vector_preflight(self):
         error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")

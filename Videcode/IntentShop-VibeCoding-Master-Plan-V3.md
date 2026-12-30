@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**38/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**39/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -795,13 +795,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### BE-004 · Chuẩn hóa lỗi kèm request_id
 
-**TODO** · M02 · Khung API · Điều kiện đầu vào · BE-003 DONE
+**DONE** · M02 · Khung API · Người thực hiện · Codex · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · BE-003 DONE
 
-- [ ] Chuẩn hóa lỗi kèm request_id. Lưu minh chứng vào `docs/qa/S02/BE-004.md`.
-- [ ] **Đạt khi** · Lỗi nội bộ không trả stack trace cho trình duyệt.
-- [ ] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
+- [x] Chuẩn hóa lỗi kèm request_id. Lưu minh chứng tại [BE-004](../docs/qa/S02/BE-004.md).
+- [x] **Đạt khi** · Lỗi nội bộ không trả stack trace cho trình duyệt.
+- [x] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Hợp đồng lỗi, request_id và kiểm tra riêng tư đạt. [BE-004](../docs/qa/S02/BE-004.md).
 **Nếu lỗi** · Trở về bộ định tuyến nền và cấu hình trước đó.
 
 <a id="be-005"></a>

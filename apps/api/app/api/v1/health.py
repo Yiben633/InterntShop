@@ -10,21 +10,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import DatabaseConfigurationError, get_db
+from app.errors import ErrorEnvelope
 
 router = APIRouter(tags=["health"])
 
 
 class HealthResponse(BaseModel):
     status: Literal["ok"]
-
-
-class HealthUnavailableDetail(BaseModel):
-    code: Literal["DATABASE_UNAVAILABLE"]
-    message: str
-
-
-class HealthUnavailableResponse(BaseModel):
-    detail: HealthUnavailableDetail
 
 
 def readiness_session() -> Generator[Session, None, None]:
@@ -50,7 +42,7 @@ def live() -> HealthResponse:
 @router.get(
     "/health/ready",
     response_model=HealthResponse,
-    responses={503: {"model": HealthUnavailableResponse}},
+    responses={503: {"model": ErrorEnvelope}},
     summary="Check API and database readiness",
 )
 def ready(session: Annotated[Session, Depends(readiness_session)]) -> HealthResponse:

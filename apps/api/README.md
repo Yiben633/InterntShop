@@ -22,6 +22,10 @@ IntentShop-Gemini/.venv/Scripts/python.exe -B apps/api/tests/check_server.py
 
 `GET /api/v1/health/live` kiểm tra tiến trình và không gọi DB. `GET /api/v1/health/ready` chạy `SELECT 1` bằng role ứng dụng; trả 503 nếu thiếu cấu hình hoặc DB không kết nối được. Lỗi không kèm chi tiết kết nối.
 
+## Hợp đồng lỗi và request ID
+
+BE-004 trả lỗi theo dạng `{"error":{"code":"…","message":"…","retryable":false,"request_id":"…"}}`; lỗi kiểm tra dữ liệu có thể thêm `fields` gồm `path` và `code`. Mọi phản hồi đều có header `X-Request-ID` do máy chủ tạo, trùng với `error.request_id` trên phản hồi lỗi. Mã và thông báo được chọn từ danh sách an toàn; giá trị gửi lên, nội dung exception và stack trace không được đưa vào body. Lỗi 429 và 503 có `retryable: true`; các lỗi yêu cầu khác và lỗi nội bộ có `retryable: false`.
+
 ## Kết nối DB theo request
 
 BE-002 đọc `infra/.env` từ gốc kho rồi áp biến môi trường tiến trình ghi đè. `INTENTSHOP_DB_TARGET` chọn `dev` hoặc `test` và mặc định là `dev`. URL phải khớp target, cổng host và role ứng dụng. URL migration hoặc admin bị từ chối. Engine chỉ được tạo khi một route thật sự yêu cầu phiên DB nên liveness vẫn chạy khi DB chưa cấu hình.

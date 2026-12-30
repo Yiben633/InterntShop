@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -20,12 +21,12 @@ def free_port() -> int:
         return listener.getsockname()[1]
 
 
-def fetch_json(url: str) -> tuple[int, dict]:
+def fetch_json(url: str) -> tuple[int, dict, str | None]:
     try:
         with urlopen(url, timeout=1) as response:
-            return response.status, json.loads(response.read())
+            return response.status, json.loads(response.read()), response.headers.get("X-Request-ID")
     except HTTPError as error:
-        return error.code, json.loads(error.read())
+        return error.code, json.loads(error.read()), error.headers.get("X-Request-ID")
 
 
 def main() -> int:
@@ -76,7 +77,9 @@ def main() -> int:
                 output = process.stdout.read() if process.stdout else ""
                 raise RuntimeError(f"Uvicorn exited during startup. Output: {output}")
             try:
-                live_status, live_body = fetch_json(f"{base_url}/api/v1/health/live")
+                live_status, live_body, live_request_id = fetch_json(
+                    f"{base_url}/api/v1/health/live"
+                )
                 if live_status == 200:
                     break
             except (OSError, URLError):
@@ -85,26 +88,35 @@ def main() -> int:
                 raise RuntimeError("Uvicorn did not become ready within 30 seconds")
             time.sleep(0.05)
 
-        ready_status, ready_body = fetch_json(f"{base_url}/api/v1/health/ready")
-        version_status, version_body = fetch_json(f"{base_url}/api/v9/health/live")
-        expected_version_error = {
-            "error": {
-                "code": "UNSUPPORTED_API_VERSION",
-                "message": "The requested API version is not supported.",
-                "supported_versions": ["v1"],
-            }
-        }
+        ready_status, ready_body, ready_request_id = fetch_json(
+            f"{base_url}/api/v1/health/ready"
+        )
+        version_status, version_body, version_request_id = fetch_json(
+            f"{base_url}/api/v9/health/live"
+        )
         if (live_status, live_body) != (200, {"status": "ok"}):
             raise RuntimeError("Live endpoint returned an unexpected response")
-        expected_unready = {
-            "detail": {
-                "code": "DATABASE_UNAVAILABLE",
-                "message": "Database is not ready.",
-            }
-        }
-        if (ready_status, ready_body) != (503, expected_unready):
+        if not re.fullmatch(r"[0-9a-f]{32}", live_request_id or ""):
+            raise RuntimeError("Live response did not include a server request ID")
+        ready_error = ready_body.get("error", {})
+        if (
+            ready_status != 503
+            or ready_error.get("code") != "DATABASE_UNAVAILABLE"
+            or ready_error.get("retryable") is not True
+            or ready_error.get("request_id") != ready_request_id
+            or not re.fullmatch(r"[0-9a-f]{32}", ready_request_id or "")
+            or "Traceback" in str(ready_body)
+        ):
             raise RuntimeError("Ready endpoint did not return a safe 503 without DB config")
-        if (version_status, version_body) != (404, expected_version_error):
+        version_error = version_body.get("error", {})
+        if (
+            version_status != 404
+            or version_error.get("code") != "UNSUPPORTED_API_VERSION"
+            or version_error.get("request_id") != version_request_id
+            or not re.fullmatch(r"[0-9a-f]{32}", version_request_id or "")
+            or version_error.get("retryable") is not False
+            or version_error.get("message") != "The requested API version is not supported."
+        ):
             raise RuntimeError("Unsupported API version did not return its controlled 404")
         if process.poll() is not None:
             raise RuntimeError("Uvicorn exited after serving health requests")
