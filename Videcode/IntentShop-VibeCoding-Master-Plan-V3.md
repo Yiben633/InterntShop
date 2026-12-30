@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**24/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**25/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -550,12 +550,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-015 · Diễn tập luồng chính và luồng không có kết quả trên giấy
 
-**TODO** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-014 DONE
+**DONE** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-014 DONE
 
-- [ ] Diễn tập luồng chính và luồng không có kết quả trên giấy. Lưu minh chứng vào `docs/qa/S01/INI-015.md`.
-- [ ] **Đạt khi** · Ghi được điểm cần hỏi lại và lúc khách được quyền dừng.
-- [ ] **Hồi quy** · Kiểm từng yêu cầu P0 có mã ca thử. Ghi kết quả quan sát được.
+- [x] Diễn tập trên giấy luồng chính và hai nhánh không có kết quả. Lưu tại [biên bản INI-015](../docs/qa/S01/INI-015.md).
+- [x] **Đạt khi** · Ghi rõ hai lượt hỏi, điều kiện cần xác nhận, lý do trả rỗng và mọi điểm người mua có thể dừng.
+- [x] **Hồi quy** · Chạy checker INI-014 để đối chiếu Q01–Q10 với module và ca T; ghi rõ T01–T34 chưa chạy runtime.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Biên bản INI-015](../docs/qa/S01/INI-015.md). Diễn tập giấy và phép tính mẫu PASS; checker truy vết PASS. T01–T34 chưa chạy trên ứng dụng.
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục bộ tiêu chí cũ và ghi lý do đổi.
 
