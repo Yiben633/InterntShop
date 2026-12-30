@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**23/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**24/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -536,12 +536,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-014 · Gắn mã yêu cầu với module, ca thử và bằng chứng
 
-**TODO** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-013 DONE
+**DONE** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-013 DONE
 
-- [ ] Gắn mã yêu cầu với module, ca thử và bằng chứng. Lưu minh chứng vào `docs/qa/S01/INI-014.md`.
-- [ ] **Đạt khi** · Không có chức năng P0 bị bỏ trống ở cả ba cột.
-- [ ] **Hồi quy** · Kiểm từng yêu cầu P0 có mã ca thử. Ghi kết quả quan sát được.
+- [x] Gắn mã yêu cầu với module, ca thử và bằng chứng. Lưu tại [biên bản INI-014](../docs/qa/S01/INI-014.md) và ma trận CSV kèm theo.
+- [x] **Đạt khi** · Q01–Q10 đều có module, ca thử và nguồn bằng chứng; status runtime được ghi riêng.
+- [x] **Hồi quy** · Checker xác nhận module của từng T ID, T ID có trong sổ ca và mọi đường dẫn evidence tồn tại.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Biên bản INI-014](../docs/qa/S01/INI-014.md). Ma trận Q01–Q10 đạt kiểm tra tĩnh; T01–T34 chưa chạy trên ứng dụng.
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục bộ tiêu chí cũ và ghi lý do đổi.
 
