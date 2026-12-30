@@ -4,10 +4,11 @@
 
 - [x] Người dùng đã nghiệm thu bản sửa Phase 1 ngày 2026-12-30 trong phạm vi thiết kế và demo cục bộ.
 - [x] Người dùng đã nghiệm thu lại NT-01 và xác nhận GO ngày 2026-12-30 cho bản sửa `7d19e09`.
+- [x] Người dùng đã nghiệm thu lại G01 và xác nhận GO ngày 2026-12-30 sau quyết định NT-01 tại `b1f3d37`.
 
 Đã đối chiếu 25/25 thẻ và 13 chiều. Không còn lỗi L0/L1 đã biết trong phần đã thử. Cả 46 kiểm thử ngoại tuyến đạt. [Sổ nghiệm thu sản phẩm](../../../IntentShop-Gemini/acceptance.csv) vẫn ghi 34/34 ca NOT RUN.
 
-Theo Phụ lục D, đã mở lại [NT-01](NT-01.md) và [G01](G01.md) để duyệt bản sửa. Quyết định GO ngày 2026-12-30 tại `5ba72cc` và `f75802d` thuộc bản gốc. Trạng thái hiện hành ghi ở đầu mỗi phiếu. Giữ 25 thẻ DONE, không cộng phiếu vào tiến độ 25/450.
+Theo Phụ lục D, [NT-01](NT-01.md) và [G01](G01.md) đã được mở lại và duyệt GO cho bản sửa. Quyết định GO tại `5ba72cc` và `f75802d` thuộc bản gốc. Giữ 25 thẻ DONE, không cộng phiếu vào tiến độ 25/450. DB-001 đủ điều kiện bắt đầu.
 
 ## Lỗi tái hiện và kết quả sau sửa
 

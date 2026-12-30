@@ -575,12 +575,12 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 ### G01 · Kết thúc giai đoạn 01
 
-**Trạng thái cổng** · REVIEW · Mở lại cùng NT-01 cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md). [Biên bản G01](../docs/qa/S01/G01.md) lưu quyết định GO trước sửa.
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu lại [G01](../docs/qa/S01/G01.md) ngày 2026-12-30 cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md) sau khi NT-01 được xác nhận GO tại `b1f3d37`.
 
 - [x] Lần duyệt gốc ngày 2026-12-30 đã đối chiếu INI-015 DONE và quyết định NT-01 GO của người dùng.
 - [x] Duyệt yêu cầu, bản vẽ, ranh giới AI và cách đánh giá. Kết quả và giới hạn ghi trong [G01](../docs/qa/S01/G01.md).
 - [x] Tồn đọng runtime/DB/auth/order/AI/benchmark được chuyển đúng module tiếp theo; không còn L0/L1 mở trong S01. Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
-- [ ] Xác nhận lại G01 cho bản sửa sau khi NT-01 được duyệt lại.
+- [x] Đã xác nhận lại G01 cho bản sửa. INI-015 DONE, NT-01 GO và G01 GO đáp ứng điều kiện vào DB-001. Giữ tiến độ 25/450 DONE.
 
 ## Giai đoạn 02 · Nền kỹ thuật
 
