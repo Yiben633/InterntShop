@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**21/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**22/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -508,12 +508,13 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 #### INI-012 · Định nghĩa tìm kiếm từ khóa làm mốc đối chiếu
 
-**TODO** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-011 DONE
+**DONE** · M01 · Kế hoạch thử nghiệm · Điều kiện đầu vào · INI-011 DONE
 
-- [ ] Định nghĩa tìm kiếm từ khóa làm mốc đối chiếu. Lưu minh chứng vào `docs/qa/S01/INI-012.md`.
-- [ ] **Đạt khi** · Cả hai phương án dùng cùng phiên bản danh mục.
-- [ ] **Hồi quy** · Kiểm từng yêu cầu P0 có mã ca thử. Ghi kết quả quan sát được.
+- [x] Định nghĩa tìm kiếm từ khóa làm mốc đối chiếu. Lưu tại [biên bản INI-012](../docs/qa/S01/INI-012.md).
+- [x] **Đạt khi** · Baseline, vector và hybrid nhận cùng snapshot CSV, query và tập ứng viên cho mỗi lượt so sánh.
+- [x] **Hồi quy** · Đối chiếu Q01–Q10 với T IDs. Thêm test tokenizer, hòa điểm, query rỗng và tập ứng viên không đổi.
 
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · [Biên bản INI-012](../docs/qa/S01/INI-012.md). Baseline dùng hash catalog từ INI-011; API 30/30 PASS. T01–T34 vẫn NOT RUN.
 **Bằng chứng** · Biên bản hoặc bảng quyết định. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục bộ tiêu chí cũ và ghi lý do đổi.
 

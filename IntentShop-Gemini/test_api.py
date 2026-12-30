@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 
 import provider
-from app import app, local_parse
+from app import app, local_parse, tokens
 
 TEXT = "Laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột."
 QUERY = dict(confirmed=True, amount_vnd=20000000, budget_op="lte", budget_scope="basket",
@@ -173,6 +173,28 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(r["sku"],r["mouse"]["sku"],r["total_vnd"]) for r in res["items"]],
                          [("L02","A01",19780000)])
         self.network.assert_not_called()
+
+    async def test_keyword_normalization_and_tie_order(self):
+        self.assertEqual(tokens("Lập trình, lập trình đồ-họa AI"),
+                         {"lap", "trinh", "do", "hoa", "ai"})
+        broad = dict(amount_vnd=None, budget_op="none", budget_scope="laptop", mouse=False,
+                     discrete=False, exclude_discrete=False, ram_gb=None, vram_gb=None, weight_g=None)
+        no_hit = (await self.results(**broad, purposes=["xylophone unmatched"])).json()
+        self.assertEqual(no_hit["mode"], "keyword")
+        self.assertEqual([r["sku"] for r in no_hit["items"]], ["L01", "L02", "L03"])
+        unranked = (await self.results(**broad, purposes=[])).json()
+        self.assertEqual(unranked["mode"], "filters")
+        self.assertEqual([r["sku"] for r in unranked["items"]], ["L06", "L08", "L01"])
+
+    async def test_keyword_and_filter_use_same_eligible_candidates(self):
+        common = dict(amount_vnd=20000000, budget_op="lte", budget_scope="laptop",
+                      vram_gb=6, discrete=True, mouse=False)
+        filters = (await self.results(**common, purposes=[])).json()
+        keyword = (await self.results(**common, purposes=["lập trình"])).json()
+        self.assertEqual(filters["mode"], "filters")
+        self.assertEqual(keyword["mode"], "keyword")
+        self.assertEqual([r["sku"] for r in filters["items"]], ["L02"])
+        self.assertEqual([r["sku"] for r in keyword["items"]], ["L02"])
 
     async def test_no_solution(self):
         for kw in ({"amount_vnd":19700000},{"ram_gb":64},{"weight_g":1400}):
