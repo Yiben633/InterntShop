@@ -162,6 +162,37 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('[[ "$database_dev" == "$database_test" ]]', reset)
         self.assertNotIn("docker compose down -v", (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8"))
 
+    def test_db002_roles_keep_application_away_from_schema_ddl(self):
+        env = (trace.ROOT / "infra" / ".env.example").read_text(encoding="utf-8")
+        compose = (trace.ROOT / "infra" / "compose.yaml").read_text(encoding="utf-8")
+        configure = (trace.ROOT / "infra" / "scripts" / "20-configure-roles.sh").read_text(encoding="utf-8")
+        verify = (trace.ROOT / "infra" / "scripts" / "verify-roles.sh").read_text(encoding="utf-8")
+        values = dict(re.findall(r"^(\w+)=([^#\n]*)$", env, re.M))
+        self.assertEqual(values["POSTGRES_APP_USER"], "intentshop_app")
+        self.assertEqual(values["POSTGRES_MIGRATION_USER"], "intentshop_migrator")
+        self.assertNotIn(values["POSTGRES_USER"], (values["POSTGRES_APP_USER"], values["POSTGRES_MIGRATION_USER"]))
+        self.assertNotEqual(values["POSTGRES_APP_USER"], values["POSTGRES_MIGRATION_USER"])
+        for env_name in ("POSTGRES_APP_USER", "POSTGRES_APP_PASSWORD",
+                         "POSTGRES_MIGRATION_USER", "POSTGRES_MIGRATION_PASSWORD"):
+            self.assertIn(env_name, compose)
+        self.assertIn("/docker-entrypoint-initdb.d/20-configure-roles.sh", compose)
+        self.assertIn("NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT", configure)
+        self.assertIn("REVOKE CONNECT ON DATABASE postgres FROM PUBLIC", configure)
+        self.assertIn('REVOKE CONNECT, CREATE, TEMP ON DATABASE :"database_name"', configure)
+        self.assertIn('FROM PUBLIC, :"app_role", :"migration_role"', configure)
+        self.assertIn("REVOKE ALL ON SCHEMA public FROM PUBLIC", configure)
+        self.assertIn("GRANT USAGE, CREATE ON SCHEMA public TO :\"migration_role\"", configure)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :\"app_role\"", configure)
+        self.assertIn("has_schema_privilege('$app_role', 'public', 'CREATE')", verify)
+        self.assertIn("has_database_privilege('$app_role', current_database(), 'TEMPORARY')", verify)
+        self.assertIn("CREATE TABLE public.db002_app_ddl_must_fail", verify)
+        self.assertIn("CREATE SCHEMA db002_app_schema_must_fail", verify)
+        self.assertIn("CREATE TEMP TABLE db002_app_temp_ddl_must_fail", verify)
+        self.assertIn("ALTER TABLE public.$probe", verify)
+        self.assertIn("DROP TABLE public.$probe", verify)
+        self.assertIn("POSTGRES_APP_PASSWORD", verify)
+        self.assertIn("POSTGRES_MIGRATION_PASSWORD", verify)
+
     def test_arc_intent_and_sources(self):
         spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
         example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])

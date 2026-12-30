@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**26/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**27/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -614,13 +614,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### DB-002 · Khai báo tài khoản ứng dụng và vai trò migration
 
-**TODO** · M02 · Cơ sở dữ liệu thử · Điều kiện đầu vào · DB-001 DONE
+**DONE** · M02 · Cơ sở dữ liệu thử · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · DB-001 DONE
 
-- [ ] Khai báo tài khoản ứng dụng và vai trò migration. Lưu minh chứng vào `docs/qa/S02/DB-002.md`.
-- [ ] **Đạt khi** · Tài khoản chạy ứng dụng không sửa được cấu trúc bảng.
-- [ ] **Hồi quy** · Tạo lại DB thử từ rỗng và đối chiếu phiên bản schema. Ghi kết quả quan sát được.
+- [x] Khai báo tài khoản ứng dụng và vai trò migration. Lưu minh chứng vào [DB-002](../docs/qa/S02/DB-002.md) và [cấu hình PostgreSQL](../infra/README.md).
+- [x] **Đạt khi** · App kết nối dev/test và CRUD được, còn CREATE/ALTER/DROP bảng bị từ chối. Migration role tạo và sửa cấu trúc được.
+- [x] **Hồi quy** · Reset DB test, áp lại role config, so schema marker và chạy lại quyền trên cả hai database.
+- [x] Người dùng đã nghiệm thu DB-002 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/DB-002.md).
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · App CRUD được, không thể tạo/sửa/xóa cấu trúc; migration chạy DDL được. [DB-002](../docs/qa/S02/DB-002.md).
 **Nếu lỗi** · Gỡ thay đổi trên DB dùng một lần, giữ nguyên volume có sẵn.
 
 <a id="db-003"></a>
