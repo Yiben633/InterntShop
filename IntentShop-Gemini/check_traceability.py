@@ -1,101 +1,124 @@
-"""Validate P0 requirement-to-module/test/evidence traceability offline."""
+"""Cross-check the P0 matrix and runtime ledger against the main plan."""
 import csv
 import re
 import sys
+from collections import Counter
 from pathlib import Path
-
-
-for stream in (sys.stdout, sys.stderr):
-    if hasattr(stream, "reconfigure"):
-        stream.reconfigure(encoding="utf-8")
-
 
 ROOT = Path(__file__).resolve().parent.parent
 MATRIX = ROOT / "docs" / "qa" / "S01" / "INI-014-traceability.csv"
 CASES = ROOT / "IntentShop-Gemini" / "acceptance.csv"
+PLAN = ROOT / "Videcode" / "IntentShop-VibeCoding-Master-Plan-V3.md"
 REQUIREMENTS = {f"Q{number:02}" for number in range(1, 11)}
-MODULES = {f"M{number:02}" for number in range(1, 17)}
-STATUSES = {"NOT RUN", "PARTIAL", "PASS", "FAIL", "BLOCKED", "N/A"}
+CASE_IDS = {f"T{number:02}" for number in range(1, 35)}
+STATUSES = {"NOT RUN", "PASS", "FAIL", "BLOCKED", "N/A"}
 
 
 def rows(path: Path) -> list[dict[str, str]]:
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
+        reader = csv.DictReader(handle, strict=True)
+        if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError(f"{path.name} thiếu tiêu đề hoặc lặp tên cột")
+        result = list(reader)
+        if any(None in row or None in row.values() for row in result):
+            raise ValueError(f"{path.name} có dòng lệch số cột")
+        return result
 
 
-def check() -> list[str]:
-    errors: list[str] = []
-    matrix_rows = rows(MATRIX)
+def plan_rows(doc, prefix, expected):
+    result = {}
+    for line in re.findall(rf"^\| {prefix}\d\d \|.*$", doc, re.M):
+        code, *fields = (cell.strip() for cell in line.strip("|").split("|"))
+        if code in result or len(fields) != 3:
+            raise ValueError(f"{code} lặp hoặc sai số cột trong kế hoạch")
+        result[code] = fields
+    if set(result) != expected:
+        raise ValueError(f"Kế hoạch sai danh sách mã {prefix}")
+    return result
+
+
+def expand_ids(spec, prefix):
+    ids = set()
+    for part in spec.split(","):
+        match = re.fullmatch(rf"{prefix}(\d\d)(?:[–-]{prefix}(\d\d))?", part.strip())
+        if not match or (match[2] and match[2] < match[1]):
+            raise ValueError(f"Dải mã không hợp lệ {part}")
+        for number in range(int(match[1]), int(match[2] or match[1]) + 1):
+            ids.add(f"{prefix}{number:02}")
+    return ids
+
+
+def runtime_status(statuses):
+    for status in ("FAIL", "BLOCKED", "NOT RUN", "PASS"):
+        if status in statuses:
+            return status
+    return "N/A"
+
+
+def check():
+    errors = []
+    doc = PLAN.read_text(encoding="utf-8")
+    requirements = plan_rows(doc, "Q", REQUIREMENTS)
+    expected_cases = plan_rows(doc, "T", CASE_IDS)
     case_rows = rows(CASES)
-    accepted_case_ids = {row["case_id"] for row in case_rows}
-    case_modules = {row["case_id"]: row["module"] for row in case_rows}
-    found: dict[str, dict[str, str]] = {}
-    required_fields = (
-        "requirement",
-        "module_ids",
-        "test_case_ids",
-        "evidence_refs",
-        "evidence_to_capture",
-        "runtime_status",
-    )
-
-    for line, row in enumerate(matrix_rows, 2):
-        requirement_id = row.get("requirement_id", "").strip()
-        if requirement_id not in REQUIREMENTS:
-            errors.append(f"dòng {line}: mã yêu cầu không hợp lệ: {requirement_id}")
-            continue
-        if requirement_id in found:
-            errors.append(f"dòng {line}: {requirement_id} bị lặp")
-            continue
-        found[requirement_id] = row
-        for field in required_fields:
-            if not row.get(field, "").strip():
-                errors.append(f"{requirement_id}: thiếu {field}")
-
-        modules = [value.strip() for value in row.get("module_ids", "").split("|")]
-        if not modules or any(module not in MODULES for module in modules):
-            errors.append(f"{requirement_id}: module_ids không hợp lệ")
-
-        test_ids = [value.strip() for value in row.get("test_case_ids", "").split("|")]
-        if not test_ids or any(not re.fullmatch(r"T\d{2}", case_id) for case_id in test_ids):
-            errors.append(f"{requirement_id}: test_case_ids không hợp lệ")
-        for case_id in test_ids:
-            if case_id not in accepted_case_ids:
-                errors.append(f"{requirement_id}: không tìm thấy {case_id} trong acceptance.csv")
-            elif case_modules[case_id] not in modules:
-                errors.append(
-                    f"{requirement_id}: {case_id} thuộc {case_modules[case_id]}, "
-                    "không có module trong module_ids"
-                )
-
-        evidence = [value.strip() for value in row.get("evidence_refs", "").split("|")]
-        if not evidence:
-            errors.append(f"{requirement_id}: thiếu evidence_refs")
-        for relative_path in evidence:
-            if relative_path and not (ROOT / relative_path).is_file():
-                errors.append(f"{requirement_id}: không tìm thấy bằng chứng {relative_path}")
-
-        status = row.get("runtime_status", "").strip()
+    cases = {row["case_id"]: row for row in case_rows}
+    if len(cases) != len(case_rows) or set(cases) != CASE_IDS:
+        return ["Sổ ca phải có đúng T01–T34, mỗi mã một lần"]
+    for code, row in cases.items():
+        if [row[k] for k in ("module", "action", "expected")] != expected_cases[code]:
+            errors.append(f"{code} lệch module, thao tác hoặc kỳ vọng so với Phụ lục C")
+        status = row["status"]
         if status not in STATUSES:
-            errors.append(f"{requirement_id}: runtime_status không hợp lệ: {status}")
+            errors.append(f"{code} sai trạng thái")
+        if status == "NOT RUN" and (row["actual"].strip() or row["evidence"].strip()):
+            errors.append(f"{code} chưa chạy nhưng đã ghi kết quả hoặc bằng chứng")
+        if status in {"PASS", "FAIL"} and not (row["actual"].strip() and row["evidence"].strip()):
+            errors.append(f"{code} thiếu kết quả thực tế hoặc bằng chứng")
+        if status in {"BLOCKED", "N/A"} and not row["actual"].strip():
+            errors.append(f"{code} thiếu lý do {status}")
 
-    missing = REQUIREMENTS - found.keys()
-    for requirement_id in sorted(missing):
-        errors.append(f"thiếu yêu cầu P0 {requirement_id}")
-    if len(found) != len(REQUIREMENTS):
-        errors.append(f"có {len(found)} dòng yêu cầu, cần đúng 10")
+    found = set()
+    for row in rows(MATRIX):
+        code = row["requirement_id"]
+        if code not in requirements or code in found:
+            errors.append(f"Mã yêu cầu sai hoặc lặp {code}")
+            continue
+        found.add(code)
+        name, main_modules, test_spec = requirements[code]
+        if row["requirement"] != name or not row["evidence_to_capture"].strip():
+            errors.append(f"{code} sai tên yêu cầu hoặc thiếu mô tả bằng chứng")
+        tests = expand_ids(test_spec, "T")
+        modules = {f"M{m}" for m in expand_ids(main_modules, "")}
+        modules.update(expected_cases[t][0] for t in tests)
+        for field, required in (("test_case_ids", tests), ("module_ids", modules)):
+            actual = row[field].split("|")
+            if set(actual) != required or len(actual) != len(required):
+                errors.append(f"{code} sai {field}, cần {', '.join(sorted(required))}")
+        expected = runtime_status({cases[t]["status"] for t in tests})
+        if row["runtime_status"] != expected:
+            errors.append(f"{code} lệch sổ ca, cần {expected}")
+        refs = row["evidence_refs"].split("|")
+        for ref in refs:
+            target = (ROOT / ref).resolve()
+            if not ref.strip() or Path(ref).is_absolute() or not target.is_relative_to(ROOT) or not target.is_file():
+                errors.append(f"{code} đường dẫn bằng chứng không hợp lệ {ref!r}")
+        if not any(ref.startswith("docs/") for ref in refs):
+            errors.append(f"{code} thiếu tài liệu đối chiếu")
+    for code in sorted(REQUIREMENTS - found):
+        errors.append(f"Thiếu yêu cầu {code}")
     return errors
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     try:
         problems = check()
-    except (OSError, csv.Error, KeyError) as error:
-        print("LỖI ·", error)
-        raise SystemExit(1)
+        counts = Counter(row["status"] for row in rows(CASES))
+    except (OSError, csv.Error, KeyError, ValueError) as error:
+        raise SystemExit(f"LỖI · {error}")
     if problems:
-        for problem in problems:
-            print("LỖI ·", problem)
-        raise SystemExit(1)
-    print("TRACEABILITY PASS · Q01–Q10 đều có module, ca T và đường dẫn bằng chứng.")
-    print("Runtime · 34 ca T01–T34 chưa được nghiệm thu trên ứng dụng.")
+        raise SystemExit("\n".join(problems))
+    print("TRACEABILITY PASS · Q01–Q10 khớp kế hoạch, module, ca thử và đường dẫn bằng chứng.")
+    print("Sổ T01–T34 ·", ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))

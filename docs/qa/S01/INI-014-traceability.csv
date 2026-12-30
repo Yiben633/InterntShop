@@ -1,11 +1,11 @@
 requirement_id,requirement,module_ids,test_case_ids,evidence_refs,evidence_to_capture,runtime_status
-Q01,Đăng nhập và phân quyền,M03|M13,T02|T29,docs/qa/S01/INI-007.md|IntentShop-Gemini/acceptance.csv,"Phiên A/B, phản hồi 401/403, log đã lược dữ liệu riêng",NOT RUN
+Q01,Đăng nhập và phân quyền,M03|M13,T02|T29,docs/qa/S01/INI-007.md|IntentShop-Gemini/acceptance.csv,"Phiên A/B, phản hồi 401/403/404, log đã lược dữ liệu riêng",NOT RUN
 Q02,Quản trị hàng và đối soát kho,M04|M11|M12,T03|T21|T25,docs/qa/S01/INI-011.md|docs/qa/S01/ARC-005.md|IntentShop-Gemini/acceptance.csv,"Báo cáo nạp lặp, tồn và sổ trước/sau, tranh tồn, hoàn kho",NOT RUN
-Q03,Duyệt từ khóa và bộ lọc,M05,T04|T05,docs/qa/S01/INI-012.md|IntentShop-Gemini/acceptance.csv,"Tập SKU ở biên dưới và bằng trần, gồm hàng ẩn hoặc hết",NOT RUN
-Q04,Hiểu nhu cầu hỏi thêm và cho sửa,M06|M07,T06|T07|T08|T09|T10,docs/qa/S01/INI-006.md|docs/qa/S01/INI-009.md|docs/qa/S01/ARC-003.md|IntentShop-Gemini/acceptance.csv,"Intent có phiên bản, đầu ra parse, lượt làm rõ, sửa và phản hồi xung đột",NOT RUN
+Q03,"Duyệt, từ khóa và bộ lọc",M05,T04|T05,docs/qa/S01/INI-012.md|IntentShop-Gemini/acceptance.csv,"Tập SKU ở biên dưới và bằng trần, loại hàng ẩn và hết hàng",NOT RUN
+Q04,"Hiểu nhu cầu, hỏi thêm, cho sửa",M06|M07,T06|T07|T08|T09|T10,docs/qa/S01/INI-006.md|docs/qa/S01/INI-009.md|docs/qa/S01/ARC-003.md|IntentShop-Gemini/acceptance.csv,"Intent có phiên bản, đầu ra parse, lượt làm rõ, sửa và phản hồi xung đột",NOT RUN
 Q05,Lọc bắt buộc và truy xuất ngữ nghĩa,M08,T11|T12|T13,docs/qa/S01/INI-012.md|docs/qa/S01/ARC-003.md|IntentShop-Gemini/acceptance.csv,"Candidate SKU trước ranking và kết quả khi embedding tắt",NOT RUN
 Q06,Xếp hạng và giải thích có nguồn,M09,T14|T15|T16,docs/qa/S01/INI-006.md|docs/qa/S01/INI-012.md|IntentShop-Gemini/acceptance.csv,"Thứ hạng, căn cứ từ catalog, giá trị thiếu và kết quả rỗng",NOT RUN
 Q07,Bộ phụ kiện và giỏ,M10,T17|T18|T19,docs/qa/S01/INI-009.md|IntentShop-Gemini/acceptance.csv,"Bộ tương thích, tổng tiền, trạng thái giỏ trước/sau khi từ chối",NOT RUN
-Q08,Đặt xử lý và hủy đơn,M11|M12,T20|T21|T22|T23|T24|T25|T26,docs/qa/S01/INI-009.md|docs/qa/S01/ARC-005.md|docs/qa/S01/REVIEW-ARC-001-005.md|IntentShop-Gemini/acceptance.csv,"Preview, response đặt, khóa idempotency, snapshot đơn và sổ kho",NOT RUN
-Q09,Xóa phiên phục hồi và dùng khi AI lỗi,M13|M15,T27|T28|T29|T33,docs/qa/S01/INI-007.md|docs/qa/S01/INI-010.md|docs/qa/S01/INI-011.md|IntentShop-Gemini/acceptance.csv,"Kết quả chặn truy cập, nhật ký xóa, thao tác tay và checksum phục hồi",NOT RUN
+Q08,"Đặt, xử lý và hủy đơn",M11|M12,T20|T21|T22|T23|T24|T25|T26,docs/qa/S01/INI-009.md|docs/qa/S01/ARC-005.md|docs/qa/S01/REVIEW-ARC-001-005.md|IntentShop-Gemini/acceptance.csv,"Preview, response đặt, khóa idempotency, snapshot đơn và sổ kho",NOT RUN
+Q09,"Xóa phiên, phục hồi, dùng khi AI lỗi",M13|M15,T27|T28|T29|T33,docs/qa/S01/INI-007.md|docs/qa/S01/INI-010.md|docs/qa/S01/INI-011.md|IntentShop-Gemini/acceptance.csv,"Kết quả chặn truy cập, nhật ký xóa, thao tác tay và checksum phục hồi",NOT RUN
 Q10,Thực nghiệm và bàn giao có thể lặp lại,M14|M15|M16,T30|T31|T32|T33|T34,docs/qa/S01/INI-011.md|docs/qa/S01/INI-012.md|docs/qa/S01/INI-013.md|IntentShop-Gemini/acceptance.csv,"Hash catalog, manifest chia tập, cấu hình và đầu ra đo, diễn tập runbook",NOT RUN

@@ -13,7 +13,7 @@ Một sinh viên biết mình muốn lập trình, học AI và thỉnh thoảng
 
 ## V3 · Tích hợp API hiểu nhu cầu và tìm sản phẩm
 
-**Thay đổi từ V2.** Cả hai chức năng AI đều chuyển sang Gemini. Giữ nguyên 450 mã thẻ, 12 giai đoạn và 16 sprint. Các thẻ có dòng **Tích hợp V3** bổ sung công việc ngay tại bước liên quan. Nếu đang làm V1 hoặc V2, giữ trạng thái và biên bản cũ, rà phần bổ sung cho các thẻ đã làm rồi tiếp tục tại thẻ còn thiếu bằng chứng. Các thẻ trong bản phát hành này để TODO vì chưa nghiệm thu ứng dụng của bạn.
+**Thay đổi từ V2.** Cả hai chức năng AI đều chuyển sang Gemini. Giữ nguyên 450 mã thẻ, 12 giai đoạn và 16 sprint. Các thẻ có dòng **Tích hợp V3** bổ sung công việc ngay tại bước liên quan. Nếu đang làm V1 hoặc V2, giữ trạng thái và biên bản cũ, rà phần bổ sung cho các thẻ đã làm rồi tiếp tục tại thẻ còn thiếu bằng chứng. Bản mẫu đóng gói khởi đầu với 450 thẻ TODO. Tiến độ của kho này nằm ở đầu tệp và trong các biên bản nghiệm thu.
 
 ### Chạy Gemini trên Windows
 
@@ -179,6 +179,8 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 **Theo dõi tiến độ** · Bản chính nằm trong `Videcode/`. Xem [đối chiếu INI-001 đến INI-010](../docs/qa/S01/REVIEW-INI-001-010.md) để phân biệt kết quả khảo sát ban đầu, các lần nghiệm thu và những điểm đã đính chính.
 
+**Rà soát toàn bộ M01** · [Kết quả Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md) · DONE · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30. Giữ nguyên 25 thẻ DONE.
+
 **Khảo sát chỉ đọc** · INI-001 đến INI-005
 
 <a id="ini-001"></a>
@@ -334,7 +336,7 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 
 **Bản vẽ trước khi code** · UX-001 đến UX-005
 
-**Rà soát sau nghiệm thu** · [UX-001 đến UX-005](../docs/qa/S01/REVIEW-UX-001-005.md) · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · DONE. Năm bản vẽ và các ca sửa lỗi đã được kiểm tra lại. Tiến độ vẫn là 15/450 thẻ DONE.
+**Rà soát sau nghiệm thu** · [UX-001 đến UX-005](../docs/qa/S01/REVIEW-UX-001-005.md) · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · DONE. Tại lần duyệt UX, tiến độ là 15/450 thẻ DONE.
 
 <a id="ux-001"></a>
 
@@ -567,15 +569,18 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] Ghi phát hiện T20, sửa biên bản INI-009, chạy lại checker và đánh giá đủ 13 chiều. Không còn lỗi L0/L1 mở trong phạm vi M01.
 - [x] Tài liệu: [NT-01](../docs/qa/S01/NT-01.md) · Minh chứng: checkers và 30/30 API offline · Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
 
-**Trạng thái cổng** · GO · Người dùng đã xác nhận ngày 2026-12-30 · [Biên bản NT-01](../docs/qa/S01/NT-01.md). G01 còn chờ rà soát riêng.
+**Trạng thái cổng** · REVIEW · Mở lại theo Phụ lục D cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md). [Biên bản NT-01](../docs/qa/S01/NT-01.md) lưu quyết định GO trước sửa.
+
+- [ ] Xác nhận lại NT-01 sau khi rà cách hiểu điều kiện, chia tập và truy vết P0.
 
 ### G01 · Kết thúc giai đoạn 01
 
-**GO** · Người dùng đã xác nhận ngày 2026-12-30 · [Biên bản G01](../docs/qa/S01/G01.md)
+**Trạng thái cổng** · REVIEW · Mở lại cùng NT-01 cho [bản sửa Phase 1](../docs/qa/S01/REVIEW-PHASE-01.md). [Biên bản G01](../docs/qa/S01/G01.md) lưu quyết định GO trước sửa.
 
-- [x] NT-01 đã được xác nhận GO ngày 2026-12-30; checker xác nhận dependency INI-015 DONE + NT-01 GO.
+- [x] Lần duyệt gốc ngày 2026-12-30 đã đối chiếu INI-015 DONE và quyết định NT-01 GO của người dùng.
 - [x] Duyệt yêu cầu, bản vẽ, ranh giới AI và cách đánh giá. Kết quả và giới hạn ghi trong [G01](../docs/qa/S01/G01.md).
 - [x] Tồn đọng runtime/DB/auth/order/AI/benchmark được chuyển đúng module tiếp theo; không còn L0/L1 mở trong S01. Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
+- [ ] Xác nhận lại G01 cho bản sửa sau khi NT-01 được duyệt lại.
 
 ## Giai đoạn 02 · Nền kỹ thuật
 
@@ -6749,12 +6754,12 @@ Dùng 401 khi chưa đăng nhập, 403 khi thiếu vai trò, 404 cho tài nguyê
   "budget": {
     "scope": "basket", "op": "lte", "amount_vnd": 20000000,
     "target_vnd": null, "source_turn": 3,
-    "source_excerpt": "tối đa 20 triệu cả máy và chuột"
+    "source_excerpt": "Tối đa 20 triệu cho cả máy và chuột"
   },
   "hard": [
-    {"field": "ram_gb", "op": "gte", "value": 16, "unit": "GB", "source_turn": 3, "source_excerpt": "RAM 16 GB"},
+    {"field": "ram_gb", "op": "gte", "value": 16, "unit": "GB", "source_turn": 3, "source_excerpt": "RAM ít nhất 16 GB"},
     {"field": "gpu_type", "op": "eq", "value": "discrete", "source_turn": 5, "source_excerpt": "GPU rời"},
-    {"field": "vram_gb", "op": "gte", "value": 6, "unit": "GB", "source_turn": 5, "source_excerpt": "GPU rời 6 GB"}
+    {"field": "vram_gb", "op": "gte", "value": 6, "unit": "GB", "source_turn": 5, "source_excerpt": "GPU rời có ít nhất 6 GB VRAM"}
   ],
   "required_accessories": [
     {"item": "mouse", "source_turn": 3, "source_excerpt": "cả máy và chuột"}

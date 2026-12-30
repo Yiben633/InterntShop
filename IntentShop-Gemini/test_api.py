@@ -1,5 +1,7 @@
 """Offline tests. All provider calls are blocked or replaced by fixtures."""
+import csv
 import json
+from itertools import product
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -7,7 +9,7 @@ from unittest.mock import patch
 import httpx
 
 import provider
-from app import app, local_parse, tokens
+from app import Search, app, local_parse, recommend, tokens
 
 TEXT = "Laptop lập trình, RAM 16 GB, GPU rời 6 GB, tối đa 20 triệu cả máy và chuột."
 QUERY = dict(confirmed=True, amount_vnd=20000000, budget_op="lte", budget_scope="basket",
@@ -111,6 +113,12 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
             (TEXT, {"purposes":["lập trình", "học AI"]}),
             ("RAM 16 GB", {"vram_gb":16}),
             ("GPU rời 6 GB", {"ram_gb":6}),
+            ("RAM 16 GB, GPU rời", {"vram_gb":16}),
+            ("RAM 16 GB GPU rời", {"vram_gb":16}),
+            ("GPU rời 6 GB, RAM chưa rõ", {"ram_gb":6}),
+            ("GPU rời 6 GB RAM chưa rõ", {"ram_gb":6}),
+            ("GPU rời có ít nhất 6 GB VRAM", {"vram_gb":None}),
+            ("Ưu tiên máy nặng tối đa 1,5 kg", {"weight_g":1500}),
             ("Tối đa 20 triệu kèm chuột", {"budget_scope":"laptop"}),
             ("Không cần GPU rời", {"discrete":True}),
             ("Ưu tiên RAM 16 GB", {"ram_gb":16}),
@@ -123,6 +131,43 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
                     answer = (await self.intent(text)).json()
                 self.assertEqual(answer["warning"], "INVALID_OR_UNGROUNDED")
                 self.assertEqual(answer["intent"], base)
+
+    async def test_provider_can_use_capacity_before_component(self):
+        self.live_fixture()
+        text = "Cần 16 GB RAM, GPU rời với 6 GB VRAM"
+        intent = local_parse(text).model_dump() | {"ram_gb":16, "vram_gb":6}
+        with patch.object(provider, "extract", return_value=json.dumps(intent)):
+            answer = (await self.intent(text)).json()
+        self.assertIsNone(answer["warning"])
+        self.assertEqual(answer["intent"], intent)
+
+    async def test_student_gpu_and_accessory_wording(self):
+        opening = "Mình là sinh viên CNTT, cần laptop khoảng 20 triệu để lập trình, học AI và chơi game nhẹ."
+        estimate = (await self.intent(opening)).json()["intent"]
+        self.assertEqual(estimate["purposes"], ["lập trình", "học AI", "chơi game nhẹ"])
+        self.assertEqual((estimate["budget_op"], estimate["amount_vnd"]), ("approx", 20000000))
+        self.assertIsNone(estimate["ram_gb"])
+        self.assertIsNone(estimate["vram_gb"])
+        turn = "Chạy trên máy, cần GPU rời có ít nhất 6 GB VRAM."
+        gpu = (await self.intent(turn)).json()["intent"]
+        self.assertEqual((gpu["discrete"], gpu["vram_gb"]), (True, 6))
+        text = "Tối đa 20 triệu cho cả máy và phụ kiện, cần chuột, RAM 16 GB. " + turn
+        intent = (await self.intent(text)).json()["intent"]
+        self.assertEqual((intent["budget_scope"], intent["mouse"]), ("basket", True))
+        result = (await self.results(**{k:v for k,v in intent.items()
+                                        if k not in ("evidence", "clarification")})).json()
+        self.assertEqual([(r["sku"], r["mouse"]["sku"], r["total_vnd"]) for r in result["items"]],
+                         [("L02", "A01", 19780000)])
+
+    async def test_soft_weight_and_optional_gpu(self):
+        for prefix in ("Ưu tiên", "Không cần"):
+            choice = (await self.intent(prefix + " máy nặng tối đa 1,5 kg, RAM 16 GB")).json()["intent"]
+            self.assertEqual((choice["weight_g"], choice["ram_gb"]), (None, 16))
+            self.assertEqual(bool(choice["clarification"]), prefix == "Ưu tiên")
+            gpu = (await self.intent(prefix + " GPU rời có ít nhất 6 GB VRAM")).json()["intent"]
+            self.assertEqual((gpu["discrete"], gpu["vram_gb"]), (False, None))
+        required = (await self.intent("Ưu tiên máy nhẹ, nặng tối đa 1,5 kg")).json()["intent"]
+        self.assertEqual(required["weight_g"], 1500)
 
     async def test_explicit_scope_and_gpu_alias(self):
         text = "Tối đa 20 triệu riêng laptop, card đồ họa rời 6 GB và chuột"
@@ -211,6 +256,34 @@ class TestDemo(unittest.IsolatedAsyncioTestCase):
         at_most=(await self.results(budget_op="lte",**filters)).json()["items"]
         self.assertEqual(under,[])
         self.assertEqual([row["sku"] for row in at_most],["L03"])
+
+    def test_filter_matrix_against_fixture(self):
+        # Independent eligibility sets and cheapest compatible mice for Appendix C.
+        with Path(__file__).with_name("catalog.csv").open(encoding="utf-8-sig", newline="") as f:
+            prices = {r["sku"]: int(r["price_vnd"]) for r in csv.DictReader(f)}
+        mice = {"L01":"A01", "L02":"A01", "L03":"A02", "L04":"A01", "L06":"A02", "L08":"A01"}
+        by_ram = {None:set(mice), 16:set(mice) - {"L06"}, 32:{"L03", "L04"}}
+        by_weight = {None:set(mice), 1500:{"L01", "L06"}}
+        by_gpu = {"any":set(mice), "discrete6":{"L02", "L04"}, "integrated":{"L01", "L06", "L08"}}
+        limits = (19700000, 19780000, 20000000, 23000000)
+        cases = product((False, True), ("laptop", "basket"), ("lt", "lte"), limits, by_ram, by_weight, by_gpu)
+        for mouse, scope, op, limit, ram, weight, gpu in cases:
+            filters = Search(confirmed=True, mouse=mouse, budget_scope=scope, budget_op=op,
+                             amount_vnd=limit, ram_gb=ram, weight_g=weight, discrete=gpu=="discrete6",
+                             vram_gb=6 if gpu=="discrete6" else None, exclude_discrete=gpu=="integrated")
+            with self.subTest(filters=filters):
+                expected = []
+                for sku in by_ram[ram] & by_weight[weight] & by_gpu[gpu]:
+                    accessory = mice[sku] if mouse else None
+                    total = prices[sku] + (prices[accessory] if accessory else 0)
+                    left = limit - (prices[sku] if scope == "laptop" else total)
+                    if left > 0 or (left == 0 and op == "lte"):
+                        expected.append((total, sku, accessory, left))
+                result = recommend(filters)
+                self.assertEqual(result["mode"], "filters")
+                actual = [(r["total_vnd"], r["sku"], (r["mouse"] or {}).get("sku"), r["budget_left_vnd"])
+                          for r in result["items"]]
+                self.assertEqual(actual, sorted(expected)[:3])
 
     async def test_missing_weight(self):
         rows = (await self.results(ram_gb=16,vram_gb=None,discrete=False,mouse=False,weight_g=1500)).json()["items"]

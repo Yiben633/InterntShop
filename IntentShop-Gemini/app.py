@@ -185,10 +185,16 @@ def feature_text(text):
     return re.sub(r"\bcard (?:do hoa )?roi\b", "gpu roi", normalized)
 
 
+CAPACITY_PREFIX = r"\s*(?:co\s+)?(?:(?:toi thieu|tu|it nhat|>=|≥)\s*)?"
+WEIGHT_LIMIT = r"(?:toi da|khong qua|<=|≤)\s*(\d{1,5}(?:[.,]\d{1,3})?)\s*(kg|g)\b"
+OPTIONAL_WEIGHT = re.compile(
+    r"\b(?:uu tien|khong can)\s+(?:(?:may|laptop)\s+)?(?:(?:can nang|nang|khoi luong)\s+)?"
+    + WEIGHT_LIMIT
+)
 OPTIONAL_FEATURE = re.compile(
     r"\b(?:khong chap nhan|khong muon|khong can|khong lay|khong|uu tien)\s+"
     r"(?P<feature>gpu roi|vram|ram|chuot)\b"
-    r"(?:\s+(?:vram\s+)?(?:(?:toi thieu|tu|it nhat|>=)\s*)?\d+\s*(?:gb|g)\b)?"
+    rf"(?:(?:\s+vram)?{CAPACITY_PREFIX}\d+\s*(?:gb|g)\b(?:\s+vram\b)?)?"
 )
 
 
@@ -208,16 +214,16 @@ def local_parse(original):
 
     # Remove only the qualified phrase, preserving adjacent hard requirements.
     exclude_discrete = bool(re.search(r"\bkhong (?:chap nhan|muon) gpu roi\b", text))
-    required = OPTIONAL_FEATURE.sub(" ", text)
+    required = OPTIONAL_WEIGHT.sub(" ", OPTIONAL_FEATURE.sub(" ", text))
 
     def size(label, maximum):
-        match = re.search(r"\b(?:" + label + r")\b\s*(?:(?:toi thieu|tu|it nhat|>=)\s*)?(\d{1,4})\s*(?:gb|g)\b", required)
+        match = re.search(rf"\b(?:{label})\b{CAPACITY_PREFIX}(\d{{1,4}})\s*(?:gb|g)\b", required)
         if match and 0 < int(match[1]) <= maximum:
             return int(match[1])
         return None
     ram = size("ram", 4096)
     vram = size("vram|gpu roi|gpu", 1024)
-    weight = re.search(r"(?:toi da|khong qua|<=)\s*(\d{1,5}(?:[.,]\d{1,3})?)\s*(kg|g)\b",text)
+    weight = re.search(WEIGHT_LIMIT, required)
     grams = int(Decimal(weight[1].replace(",", ".")) * (1000 if weight[2]=="kg" else 1)) if weight else None
     if grams is not None and not 0 < grams <= 30000:
         grams = None
@@ -227,14 +233,16 @@ def local_parse(original):
     if discrete and exclude_discrete:
         discrete = exclude_discrete = False
         clarification = "Bạn muốn dùng hay loại trừ GPU rời?"
-    elif re.search(r"\buu tien (?:ram|vram|gpu roi|chuot)\b", text):
+    elif any(m[0].startswith("uu tien") for m in OPTIONAL_WEIGHT.finditer(text)) or re.search(
+            r"\buu tien (?:ram|vram|gpu roi|chuot)\b", text):
         clarification = "Bản thử chưa xếp hạng theo ưu tiên này. Hãy kiểm tra các yêu cầu bắt buộc."
     scope = "unknown"
-    if any(k in text for k in ("ca bo", "ca may va chuot", "ca laptop va chuot", "tong cong", "tong ngan sach")):
+    if re.search(r"\b(?:ca bo|ca (?:may|laptop) va (?:chuot|phu kien)|tong cong|tong ngan sach)\b", text):
         scope = "basket"
     elif re.search(r"\b(?:rieng|chi cho) (?:may|laptop)\b", text):
         scope = "laptop"
-    purposes = [p for p in ("lập trình","học AI","chơi game","văn phòng","đồ họa","đa nhiệm")
+    game = "chơi game nhẹ" if "choi game nhe" in text else "chơi game"
+    purposes = [p for p in ("lập trình","học AI",game,"văn phòng","đồ họa","đa nhiệm")
                 if clean(p) in text]
     return Intent(amount_vnd=amount, budget_op=op, budget_scope=scope, ram_gb=ram,
                   vram_gb=vram, weight_g=grams, discrete=discrete, mouse=mouse,
@@ -251,10 +259,16 @@ def verify(intent, text, base=None):
         raise ValueError("purpose")
     if intent.amount_vnd is not None and intent.amount_vnd not in [n for n,_ in money(source)]:
         raise ValueError("amount")
-    for n, label in ((intent.ram_gb, r"ram"), (intent.vram_gb, r"vram|gpu")):
-        if n is not None and (not re.search(rf"\b(?:{label})\b", source)
-                              or not re.search(rf"(?<![\d.,]){n}\s*(?:gb|g)\b", source)):
+    # A quantity for one component cannot justify another component's capacity.
+    unassigned = re.sub(rf"\b(?:ram|vram|gpu roi|gpu|ssd)\b{CAPACITY_PREFIX}\d+\s*(?:gb|g)\b",
+                        " ", source)
+    for field, label in (("ram_gb", "ram"), ("vram_gb", "vram|gpu")):
+        n = getattr(intent, field)
+        if (n is not None and getattr(base, field) is None
+                and not re.search(rf"(?<![\w.,]){n}\s*(?:gb|g)\s+(?:{label})\b", unassigned)):
             raise ValueError("capacity")
+    if OPTIONAL_WEIGHT.search(source) and intent.weight_g != base.weight_g:
+        raise ValueError("weight")
     if intent.weight_g is not None:
         weights = [Decimal(s.replace(",", "."))*(1000 if u=="kg" else 1)
                    for s,u in re.findall(r"(\d+(?:[.,]\d+)?)\s*(kg|g)\b",source)]

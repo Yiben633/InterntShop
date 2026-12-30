@@ -29,12 +29,19 @@ SPLITS = ("development", "test")
 
 def read_csv(path: str | Path, required: set[str]) -> list[dict[str, str]]:
     with Path(path).open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
+        reader = csv.DictReader(handle, strict=True)
         fields = set(reader.fieldnames or ())
+        if len(fields) != len(reader.fieldnames or ()):
+            raise ValueError(f"{path}: tên cột bị lặp")
         missing = required - fields
         if missing:
             raise ValueError(f"{path}: thiếu cột {', '.join(sorted(missing))}")
-        return list(reader)
+        result = []
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"{path}: dòng {reader.line_num} lệch số cột")
+            result.append(row)
+        return result
 
 
 def normalized_text(text: str) -> str:
@@ -46,6 +53,8 @@ def normalized_text(text: str) -> str:
 
 def assign(families: list[dict[str, str]], seed: str) -> list[dict[str, str]]:
     """Assign whole semantic families, with four of ten per group for development."""
+    if not seed.strip():
+        raise ValueError("seed trống")
     ids: set[str] = set()
     by_group: dict[str, list[str]] = defaultdict(list)
     for line, row in enumerate(families, 2):
@@ -82,7 +91,7 @@ def assign(families: list[dict[str, str]], seed: str) -> list[dict[str, str]]:
 
 
 def validate(
-    manifest: list[dict[str, str]], queries: list[dict[str, str]], seed: str | None = None
+    manifest: list[dict[str, str]], queries: list[dict[str, str]], seed: str
 ) -> list[str]:
     errors: list[str] = []
     family_rows: dict[str, dict[str, str]] = {}
@@ -116,7 +125,7 @@ def validate(
             errors.append(f"{group_id}: development cần 4 family")
         if split_count[(group_id, "test")] != 6:
             errors.append(f"{group_id}: test cần 6 family")
-    if seed:
+    if not errors:
         try:
             expected = {
                 row["family_id"]: row["split"]
@@ -138,7 +147,7 @@ def validate(
     for line, row in enumerate(queries, 2):
         query_id = row.get("query_id", "").strip()
         family_id = row.get("family_id", "").strip()
-        text = row.get("text", "")
+        text = row.get("text") or ""
         if not query_id or query_id in query_ids:
             errors.append(f"queries dòng {line}: query_id trống hoặc bị lặp")
         query_ids.add(query_id)
@@ -159,12 +168,12 @@ def validate(
     for family_id in family_rows:
         if family_queries[family_id] == 0:
             errors.append(f"{family_id}: chưa có câu truy vấn")
-    for key, owners in normalized_owners.items():
+    for owners in normalized_owners.values():
         if len(owners) > 1:
             splits = {family_rows[family_id].get("split", "") for family_id in owners}
             label = "rò rỉ qua hai tập" if len(splits) > 1 else "gắn vào nhiều family"
             errors.append(
-                f"câu sau chuẩn hóa {label}: {key!r} ({', '.join(sorted(owners))})"
+                f"câu sau chuẩn hóa {label} ({', '.join(sorted(owners))})"
             )
     return errors
 
@@ -232,7 +241,7 @@ def main() -> int:
     assign_parser.add_argument("--seed", required=True)
     check_parser = subparsers.add_parser("check", help="kiểm manifest và câu truy vấn")
     check_parser.add_argument("manifest", help="CSV có family_id,group_id,split")
-    check_parser.add_argument("queries", help="CSV có query_id,family_id,text")
+    check_parser.add_argument("queries", help="CSV có query_id,family_id,variant,text")
     check_parser.add_argument("--seed", required=True)
     subparsers.add_parser("self-test", help="kiểm validator bằng fixture tổng hợp")
     args = parser.parse_args()
@@ -244,6 +253,8 @@ def main() -> int:
         if args.command == "assign":
             rows = read_csv(args.families, {"family_id", "group_id"})
             result = assign(rows, args.seed)
+            if Path(args.families).resolve() == Path(args.output).resolve():
+                raise ValueError("Tệp đầu ra trùng tệp đầu vào")
             with Path(args.output).open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=["family_id", "group_id", "split"])
                 writer.writeheader()

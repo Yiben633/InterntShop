@@ -20,13 +20,31 @@ def rows(name):
     with (ROOT / name).open(encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
 
+def gate_status(doc, code):
+    """Read the gate itself. A dependency or a past decision is not a current GO."""
+    section = re.search(rf"^### {re.escape(code)} · .*?\n(.*?)(?=^## |\Z|^### )", doc, re.M | re.S)
+    if not section:
+        return "TODO"
+    status = re.search(r"^(?:\*\*Trạng thái cổng\*\* · )?(?:\*\*)?(GO|NO-GO|REVIEW)\b", section[1], re.M)
+    return status[1] if status else "TODO"
+
 def plan_check():
     print("Kế hoạch đang đọc ·", PLAN.parent.name + "/" + PLAN.name)
     doc = PLAN.read_text(encoding="utf-8")
     cards = re.findall(r"^#### ([A-Z]+-\d{3}) · (.+)\n\n\*\*([A-Z_]+)\*\* · (M\d\d) · (.+)$", doc, re.M)
     require(len(cards) == len({c[0] for c in cards}) == 450, "Số lượng hoặc mã thẻ sai")
-    require(len(re.findall(r"^### NT-\d\d ·",doc,re.M))==16,"Số phiếu module sai")
-    require(len(re.findall(r"^### G\d\d ·",doc,re.M))==12,"Số phiếu giai đoạn sai")
+    for prefix, count in (("NT-", 16), ("G", 12)):
+        gates = re.findall(rf"^### ({prefix}\d\d) ·", doc, re.M)
+        require(gates == [f"{prefix}{n:02}" for n in range(1, count+1)],
+                f"Số, mã hoặc thứ tự phiếu {prefix} sai")
+    blocks = re.split(r"^#### [A-Z]+-\d{3} · ", doc, flags=re.M)[1:]
+    for (code, _, status, _, _), block in zip(cards, blocks):
+        if status == "DONE":
+            checklist = re.findall(r"^- \[(.)\] (.+)$", block.split("\n### ")[0], re.M)
+            require(len(checklist) >= 3 and all(mark.lower() == "x" for mark, _ in checklist)
+                    and all(any(text.startswith(label) for _, text in checklist)
+                            for label in ("**Đạt khi**", "**Hồi quy**")),
+                    f"{code} DONE nhưng checklist chưa đủ")
     for a,b in zip(cards,cards[1:]):
         require(a[0]+" DONE" in b[4], "Kiểm tra phụ thuộc của " + b[0])
         if a[3] != b[3]:
@@ -42,6 +60,8 @@ def plan_check():
         if status != "DONE":
             print("Thẻ đầu chưa xong ·",mod,code,title,"—",status)
             print(dep,"· Đối chiếu biên bản và phiếu GO thủ công trước khi làm.")
+            for gate in re.findall(r"(NT-\d\d|G\d\d) GO", dep):
+                print("Trạng thái hiện tại ·", gate, gate_status(doc, gate))
             break
     else:
         print("Kiểm tra lại phiếu NT-16 và G12.")

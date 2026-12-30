@@ -1,0 +1,184 @@
+"""Offline regressions for the Phase 1 plan, fixture and QA records."""
+import io
+import json
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import check
+import check_split as split
+import check_traceability as trace
+
+
+class PhaseOne(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = trace.PLAN.read_text(encoding="utf-8")
+        cls.qa = trace.MATRIX.parent
+        cls.design = cls.qa.parents[1] / "design"
+
+    def test_accepted_cards_and_gate_records(self):
+        with redirect_stdout(io.StringIO()):
+            m01 = [row for row in check.plan_check() if row[3] == "M01"]
+        expected = [f"INI-{i:03}" for i in range(1, 11)]
+        expected += [f"{group}-{i:03}" for group in ("UX", "ARC") for i in range(1, 6)]
+        expected += [f"INI-{i:03}" for i in range(11, 16)]
+        self.assertEqual([row[0] for row in m01], expected)
+        for code, _, status, _, _ in m01:
+            with self.subTest(code=code):
+                self.assertEqual(status, "DONE")
+                file = "REVIEW-INI-001-010" if code in expected[:5] else code
+                record = (self.qa / (file + ".md")).read_text(encoding="utf-8")
+                self.assertIn(code, record)
+                if file == code:
+                    self.assertIn("DONE", record)
+        for gate in ("NT-01", "G01"):
+            status = check.gate_status(self.doc, gate)
+            self.assertIn(status, {"REVIEW", "GO"})
+            record = (self.qa / (gate + ".md")).read_text(encoding="utf-8")
+            self.assertIn(f"**Trạng thái cổng** · {status} ·", record)
+
+    def test_gate_ignores_past_approval_and_dependencies(self):
+        draft = "### G01 · S01\n\n**REVIEW** · Lần trước GO\n\n## M02\nG01 GO"
+        self.assertEqual(check.gate_status(draft, "G01"), "REVIEW")
+        self.assertEqual(check.gate_status(draft, "NT-01"), "TODO")
+
+    def test_incomplete_checklist_is_rejected(self):
+        for altered in (self.doc.replace("- [x]", "- [ ]", 1),
+                        re.sub(r"^- \[x\] \*\*Hồi quy\*\*.*$", "", self.doc, count=1, flags=re.M)):
+            with patch.object(Path, "read_text", return_value=altered), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "checklist"):
+                    check.plan_check()
+
+    def test_partial_coverage_is_not_a_pass(self):
+        for statuses, expected in (
+            ({"NOT RUN", "PASS"}, "NOT RUN"),
+            ({"PASS", "N/A"}, "PASS"),
+            ({"N/A"}, "N/A"),
+            ({"BLOCKED", "NOT RUN"}, "BLOCKED"),
+            ({"BLOCKED", "PASS", "FAIL"}, "FAIL"),
+        ):
+            self.assertEqual(trace.runtime_status(statuses), expected)
+
+    def test_matrix_matches_ledger_and_markdown(self):
+        self.assertEqual(trace.check(), [])
+        md = (self.qa / "INI-014.md").read_text(encoding="utf-8")
+        table = [line.strip("|").split("|") for line in md.splitlines() if re.match(r"^\| Q\d\d ", line)]
+        matrix = trace.rows(trace.MATRIX)
+        self.assertEqual(len(table), len(matrix))
+        for cells, row in zip(table, matrix):
+            code, name, modules, cases, refs, capture, status = (v.strip() for v in cells)
+            self.assertEqual((code, name), (row["requirement_id"], row["requirement"]))
+            self.assertEqual(modules.split(", "), row["module_ids"].split("|"))
+            self.assertEqual(trace.expand_ids(cases, "T"), set(row["test_case_ids"].split("|")))
+            links = [(self.qa / ref).resolve() for ref in re.findall(r"\]\(([^)]+)\)", refs)]
+            self.assertEqual(links, [trace.ROOT / p for p in row["evidence_refs"].split("|")])
+            self.assertEqual((capture, status), (row["evidence_to_capture"], row["runtime_status"]))
+
+    def test_qa_tables_share_the_same_p0_cases(self):
+        expected = {row["requirement_id"]: set(row["test_case_ids"].split("|"))
+                    for row in trace.rows(trace.MATRIX)}
+        for code in ("INI-011", "INI-012", "INI-013"):
+            with self.subTest(code=code):
+                doc = (self.qa / (code + ".md")).read_text(encoding="utf-8")
+                pairs = re.findall(r"^\| (Q\d\d) · [^|]+\| ([^|]+) \|", doc, re.M)
+                self.assertEqual(len(pairs), len(expected))
+                self.assertEqual({q: trace.expand_ids(t, "T") for q, t in pairs}, expected)
+
+    def test_bad_matrix_and_ledger_are_rejected(self):
+        for path, index, field, bad in (
+            (trace.MATRIX, 0, "test_case_ids", "T02"),
+            (trace.MATRIX, 1, "module_ids", "M04"),
+            (trace.MATRIX, 2, "evidence_refs", "|"),
+            (trace.MATRIX, 3, "runtime_status", "PASS"),
+            (trace.CASES, 1, "case_id", "T01"),
+            (trace.CASES, 19, "expected", "Đã tạo đơn"),
+            (trace.CASES, 2, "status", "PASS"),
+            (trace.CASES, 0, "status", "N/A"),
+            (trace.CASES, 0, "status", "BLOCKED"),
+            (trace.CASES, 3, "actual", "Chưa chạy nhưng ghi kết quả"),
+        ):
+            with self.subTest(field=field, bad=bad):
+                data = {p: trace.rows(p) for p in (trace.MATRIX, trace.CASES)}
+                for case in data[trace.CASES]:
+                    case.update(status="NOT RUN", actual="", evidence="")
+                for row in data[trace.MATRIX]:
+                    row["runtime_status"] = "NOT RUN"
+                data[path][index][field] = bad
+                with patch.object(trace, "rows", side_effect=data.__getitem__):
+                    self.assertTrue(trace.check())
+
+    def test_catalog_matches_appendix_c(self):
+        products = check.rows("catalog.csv")
+        actual = []
+        for p in products:
+            laptop = p["category"] == "laptop"
+            actual.append([p["sku"], p["name"], f"{int(p['price_vnd']):,}".replace(",", "."),
+                           p["stock"], {"1": "Có", "0": "Ẩn"}[p["active"]],
+                           f"{p['ram_gb']} / {p['ssd_gb']}" if laptop else "—",
+                           p["weight_g"] or "—", p["vram_gb"] or "—", p["ports"] or p["requires_port"]])
+        expected = [[cell.strip() for cell in line.strip("|").split("|")]
+                    for line in self.doc.splitlines() if re.match(r"^\| [LA]\d\d \|", line)]
+        self.assertCountEqual(actual, expected)
+
+    def test_erd_relations_match_foreign_keys(self):
+        erd = (self.design / "ARC-002.md").read_text(encoding="utf-8")
+        tables = re.findall(r"^    (\w+) \{\n(.*?)^    \}", erd, re.M | re.S)
+        actual = {name: body for name, body in tables if not name.endswith("_ref")}
+        self.assertEqual(len(actual), 21)
+        keys = {(name, column) for name, body in actual.items()
+                for column in re.findall(r"^ +uuid (\w+) .*?\bFK\b", body, re.M)}
+        matrix = re.findall(r"^\| `(\w+)\.(\w+) → (\w+)\.id`", erd, re.M)
+        self.assertEqual(len(matrix), 26)
+        self.assertCountEqual(keys, [(child, column) for child, column, _ in matrix])
+        edges = [(parent.removesuffix("_ref"), child.removesuffix("_ref"))
+                 for parent, child in re.findall(r"^    (\w+) \S+--\S+ (\w+) :", erd, re.M)]
+        expected = [(parent, child) for child, _, parent in matrix]
+        # This relationship is drawn on both the inventory and order slides.
+        self.assertCountEqual(edges, expected + [("order_items", "stock_movements")])
+        for parent, child in edges:
+            self.assertIn(parent, actual)
+            self.assertIn(child, actual)
+
+    def test_arc_intent_and_sources(self):
+        spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
+        example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])
+        appendix = self.doc.split("## Phụ lục B ·", 1)[1]
+        self.assertEqual(example, json.loads(appendix.split("~~~json", 1)[1].split("~~~", 1)[0]))
+        turns = dict(re.findall(r"^\| ([1-5]) \| (?:Khách|Trợ lý) \| “(.+)” \|", self.doc, re.M))
+        self.assertEqual(len(turns), 5)
+        design = dict(re.findall(r"^\| ([1-5]) \| (?:Người mua|Trợ lý) \| (.+) \|", spec, re.M))
+        self.assertEqual(turns, design)
+        script = (self.qa / "INI-015.md").read_text(encoding="utf-8")
+        dialogue = re.findall(r"^\| A([0-4]) [^|]+\| “(.+)” \|", script, re.M)
+        self.assertEqual(turns, {str(int(n) + 1): text for n, text in dialogue})
+        for field in [example["budget"], *example["hard"], *example["required_accessories"]]:
+            self.assertIn(field["source_turn"], (1, 3, 5))
+            self.assertIn(field["source_excerpt"], turns[str(field["source_turn"])])
+
+    def test_arc_routes_match_appendix_a(self):
+        spec = (self.design / "ARC-004.md").read_text(encoding="utf-8")
+        appendix = self.doc.split("### API dưới tiền tố", 1)[1].split("### Trạng thái", 1)[0]
+        def routes(section):
+            return set(re.findall(r"(?:GET|POST|PATCH|DELETE|PUT) /[\w/{}]+", section))
+        self.assertEqual(routes(appendix), routes(spec.split("## Demo OpenAPI", 1)[0]))
+
+    def test_split_invalid_inputs(self):
+        draft = [{"family_id": f"{g}-{i}", "group_id": g} for g in split.GROUPS for i in range(10)]
+        manifest = split.assign(draft, "fixed")
+        queries = [dict(query_id=f"q{i}", family_id=r["family_id"], variant="canonical", text=f"Mẫu {i}")
+                   for i, r in enumerate(manifest)]
+        self.assertEqual(split.validate(manifest, queries, "fixed"), [])
+        self.assertTrue(split.validate(manifest, queries, ""))
+        for change in ({"text": None}, {"split": "test"}, {"variant": ""}, {"query_id": "q1"}):
+            rows = [queries[0] | change, *queries[1:]]
+            self.assertTrue(split.validate(manifest, rows, "fixed"))
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "input.csv"
+            for contents in ("id,id\n1,1", "id,name\n1", "id\n1,extra"):
+                source.write_text(contents, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    split.read_csv(source, {"id"})

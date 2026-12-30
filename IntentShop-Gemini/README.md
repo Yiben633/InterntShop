@@ -18,7 +18,7 @@ Trên macOS hoặc Linux, sau khi cài thư viện theo hướng dẫn, chạy `
 
 ## 1. Chạy thủ công trên Windows hoặc macOS/Linux
 
-Giải nén toàn bộ. Tại thư mục chứa `app.py`, mở PowerShell. Dùng Python 3.12 như môi trường đã kiểm tra. Cần mạng khi cài thư viện.
+Giải nén toàn bộ. Tại thư mục chứa `app.py`, mở PowerShell. Hướng dẫn này dùng Python 3.12. Đợt rà soát Phase 1 chạy kiểm thử ngoại tuyến trên Python 3.14. Cần mạng khi cài thư viện.
 
 ~~~powershell
 py -3.12 -m venv .venv
@@ -74,6 +74,14 @@ Sau khi cài, chạy trong PowerShell tại thư mục giải nén.
 
 Trên macOS hoặc Linux thay đường dẫn Python bằng `.venv/bin/python`. Lệnh đầu kiểm cấu trúc 450 thẻ và dữ liệu mẫu. Lệnh sau chạy bộ kiểm thử ngoại tuyến trong `test_api.py`. Phản hồi giả chỉ dùng trong bộ kiểm thử. Tệp `acceptance.csv` chứa 34 ca độc lập của đồ án đầy đủ, ban đầu đều NOT RUN. Khi chạy AI thật, ghi phiên bản, mã ca, kết quả và lỗi đã lược dữ liệu riêng.
 
+Trong kho đầy đủ, chạy thêm các lệnh sau từ thư mục `IntentShop-Gemini` để đối chiếu kế hoạch, thiết kế, phiếu nghiệm thu và dữ liệu. Các lệnh này không gọi Gemini hay cập nhật trạng thái trong `acceptance.csv`.
+
+~~~powershell
+.\.venv\Scripts\python.exe -B check_traceability.py
+.\.venv\Scripts\python.exe -B check_split.py self-test
+.\.venv\Scripts\python.exe -B -m unittest -q test_phase1
+~~~
+
 - Thử trần 20.000.000 đồng với RAM 16 GB, GPU rời 6 GB và chuột. Mong đợi L02 + A01 giá 19.780.000 đồng.
 - Sửa trần cả bộ thành 19.700.000 đồng. Mong đợi rỗng. Với trần bằng 19.780.000 đồng, chọn “Tối đa” thì đạt, “Dưới” thì không.
 - Nhập “khoảng 20 triệu”. Phải chọn cách hiểu giá trước khi tiếp tục. Nếu chọn không giới hạn thì không áp trần.
@@ -82,6 +90,6 @@ Trên macOS hoặc Linux thay đường dẫn Python bằng `.venv/bin/python`. 
 
 ## 4. Mở rộng vào đồ án
 
-Mở **IntentShop-VibeCoding-Master-Plan-V3.md**, đọc mục V3 ở đầu file. `openapi.json` mô tả ba API của demo, có thể nhập vào Postman. `app.py` quản lý lọc và xếp hạng, `provider.py` giao tiếp Gemini, `index.html` là giao diện tối thiểu. Dữ liệu đọc từ `catalog.csv`. Bản demo dùng RAM, VRAM tối thiểu, trần giá, trọng lượng tối đa, GPU rời và một chuột tùy chọn. Các yêu cầu ngoài phạm vi, ví dụ hãng, pin, khoảng giá hai đầu hoặc hội thoại nhiều lượt, cần triển khai theo kế hoạch. Kiểm tra các trường đã hiểu trước khi xác nhận.
+Mở [kế hoạch chính trong Videcode](../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md) (bản cạnh script là mẫu đóng gói), đọc mục V3 ở đầu file. `openapi.json` mô tả ba API của demo, có thể nhập vào Postman. `app.py` quản lý lọc và xếp hạng, `provider.py` giao tiếp Gemini, `index.html` là giao diện tối thiểu. Dữ liệu đọc từ `catalog.csv`. Bản demo dùng RAM, VRAM tối thiểu, trần giá, trọng lượng tối đa, GPU rời và một chuột tùy chọn. Các yêu cầu ngoài phạm vi, ví dụ hãng, pin, khoảng giá hai đầu hoặc hội thoại nhiều lượt, cần triển khai theo kế hoạch. Kiểm tra các trường đã hiểu trước khi xác nhận.
 
 Tài liệu Google gồm [khóa API](https://ai.google.dev/gemini-api/docs/api-key), [generateContent](https://ai.google.dev/api/generate-content), [Embeddings](https://ai.google.dev/gemini-api/docs/embeddings) và [bảng giá](https://ai.google.dev/gemini-api/docs/pricing).
