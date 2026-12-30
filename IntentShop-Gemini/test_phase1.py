@@ -143,6 +143,25 @@ class PhaseOne(unittest.TestCase):
             self.assertIn(parent, actual)
             self.assertIn(child, actual)
 
+    def test_db001_dev_test_configuration_is_separate_and_local(self):
+        config = (trace.ROOT / "infra" / "compose.yaml").read_text(encoding="utf-8")
+        example = (trace.ROOT / "infra" / ".env.example").read_text(encoding="utf-8")
+        init = (trace.ROOT / "infra" / "scripts" / "10-create-test-database.sh").read_text(encoding="utf-8")
+        verify = (trace.ROOT / "infra" / "scripts" / "verify-databases.sh").read_text(encoding="utf-8")
+        reset = (trace.ROOT / "infra" / "scripts" / "reset-test-database.sh").read_text(encoding="utf-8")
+        variables = dict(re.findall(r"^(\w+)=([^#\n]*)$", example, re.M))
+        self.assertNotEqual(variables["POSTGRES_DB_DEV"], variables["POSTGRES_DB_TEST"])
+        self.assertIn(variables["POSTGRES_DB_DEV"], variables["DATABASE_URL_DEV"])
+        self.assertIn(variables["POSTGRES_DB_TEST"], variables["DATABASE_URL_TEST"])
+        self.assertIn("127.0.0.1:", config)
+        self.assertIn("postgres:17.12-alpine", config)
+        self.assertIn("postgres_data:/var/lib/postgresql/data", config)
+        self.assertIn('[[ "$database_dev" == "$database_test" ]]', init)
+        self.assertIn("alembic_version", verify)
+        self.assertIn('dropdb --if-exists --force', reset)
+        self.assertIn('[[ "$database_dev" == "$database_test" ]]', reset)
+        self.assertNotIn("docker compose down -v", (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8"))
+
     def test_arc_intent_and_sources(self):
         spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
         example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])

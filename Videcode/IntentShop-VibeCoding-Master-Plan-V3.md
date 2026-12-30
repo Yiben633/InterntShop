@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**25/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**26/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -600,13 +600,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### DB-001 · Tạo cấu hình PostgreSQL riêng cho dev và test
 
-**TODO** · M02 · Cơ sở dữ liệu thử · Điều kiện đầu vào · INI-015 DONE + NT-01 GO + G01 GO
+**DONE** · M02 · Cơ sở dữ liệu thử · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện vào đã đạt INI-015 DONE + NT-01 GO + G01 GO
 
-- [ ] Tạo cấu hình PostgreSQL riêng cho dev và test. Lưu minh chứng vào `docs/qa/S02/DB-001.md`.
-- [ ] **Đạt khi** · Tên cơ sở dữ liệu thử khác tên dùng phát triển.
-- [ ] **Hồi quy** · Tạo lại DB thử từ rỗng và đối chiếu phiên bản schema. Ghi kết quả quan sát được.
+- [x] Tạo cấu hình PostgreSQL riêng cho dev và test. Lưu minh chứng vào [DB-001](../docs/qa/S02/DB-001.md) và [hướng dẫn hạ tầng](../infra/README.md).
+- [x] **Đạt khi** · `intentshop_test` tách khỏi `intentshop_dev`, có URL riêng và cấu hình chỉ mở cổng loopback.
+- [x] **Hồi quy** · Đã tạo lại DB test từ rỗng. Marker schema bằng nhau ở cả hai DB, chưa có bảng migration vì Alembic thuộc DB-003.
+- [x] Người dùng đã nghiệm thu DB-001 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/DB-001.md).
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · PostgreSQL 17.12 Alpine healthy. DB test và dev riêng. Reset test xóa bảng probe, giữ nguyên OID database dev. Kết quả và giới hạn ở [DB-001](../docs/qa/S02/DB-001.md).
 **Nếu lỗi** · Gỡ thay đổi trên DB dùng một lần, giữ nguyên volume có sẵn.
 
 <a id="db-002"></a>
