@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**31/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**32/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -688,14 +688,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### OPS-002 · Tạo cấu hình mẫu và danh sách loại trừ Git
 
-**TODO** · M02 · Cấu trúc kho · Điều kiện đầu vào · OPS-001 DONE
+**DONE** · M02 · Cấu trúc kho · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · OPS-001 DONE
 
-- [ ] **Tích hợp V3** · Tạo .env.example cho bốn biến API, giữ GEMINI_API_KEY trống. Kiểm tra Git bỏ qua .env và .venv. Không in cấu hình bí mật khi chạy kiểm tra.
-- [ ] Tạo cấu hình mẫu và danh sách loại trừ Git. Lưu minh chứng vào `docs/qa/S02/OPS-002.md`.
-- [ ] **Đạt khi** · Tệp mẫu không chứa khóa hoặc thông tin đăng nhập thật.
-- [ ] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được.
+- [x] **Tích hợp V3** · Tạo [.env.example](../.env.example) cho bốn biến API, giữ GEMINI_API_KEY trống. Kiểm tra Git bỏ qua `.env` và `.venv/`; kiểm tra lệnh không in cấu hình bí mật.
+- [x] Tạo cấu hình mẫu; quy tắc loại trừ đã có trong [.gitignore](../.gitignore). Lưu minh chứng vào [OPS-002](../docs/qa/S02/OPS-002.md).
+- [x] **Đạt khi** · Tệp mẫu không chứa khóa hoặc thông tin đăng nhập thật.
+- [x] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được trong [OPS-002](../docs/qa/S02/OPS-002.md).
+- [x] Người dùng đã nghiệm thu OPS-002 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/OPS-002.md).
 
-**Bằng chứng** · Cấu hình đã lọc, lệnh và kết quả diễn tập. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Mẫu khóa API để trống; Git bỏ qua cấu hình cục bộ và kiểm tra không in khóa thử. [OPS-002](../docs/qa/S02/OPS-002.md).
 **Nếu lỗi** · Hoàn nguyên đúng tệp cấu hình vừa tạo.
 
 <a id="ops-003"></a>
