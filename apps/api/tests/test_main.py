@@ -1,5 +1,7 @@
-"""Offline contract tests for BE-001 and BE-003 health behavior."""
+"""Offline contract tests for API health, errors, and structured logging."""
 
+import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -17,6 +19,7 @@ API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
 from app.main import app, create_app
+from app.structured_logging import create_access_logger
 
 
 def assert_error_envelope(test: unittest.TestCase, response: httpx.Response, code: str) -> dict:
@@ -34,6 +37,10 @@ def assert_error_envelope(test: unittest.TestCase, response: httpx.Response, cod
 
 class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
+        self.log_stream = io.StringIO()
+        self.log_handler = app.state.access_logger.handlers[0]
+        self.original_log_stream = self.log_handler.stream
+        self.log_handler.stream = self.log_stream
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://testserver",
@@ -41,6 +48,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
+        self.log_handler.stream = self.original_log_stream
 
     async def test_liveness_returns_ok_without_database_configuration(self) -> None:
         with patch("app.database.load_database_settings", return_value={}):
@@ -138,14 +146,16 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         class ValidationProbe(BaseModel):
             quantity: int
 
-        test_app = create_app()
+        log_stream = io.StringIO()
+        test_app = create_app(logger=create_access_logger(log_stream))
 
         @test_app.post("/api/v1/_test/validation", include_in_schema=False)
         async def validation_probe(payload: ValidationProbe) -> dict[str, int]:
             return {"quantity": payload.quantity}
 
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=test_app), base_url="http://testserver"
+            transport=httpx.ASGITransport(app=test_app),
+            base_url="http://testserver",
         ) as client:
             response = await client.post(
                 "/api/v1/_test/validation", json={"quantity": "PRIVATE-SENTINEL"}
@@ -163,7 +173,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missing_error["fields"], [{"path": "/quantity", "code": "REQUIRED"}])
 
     async def test_http_statuses_share_safe_error_contract(self) -> None:
-        test_app = create_app()
+        test_app = create_app(logger=create_access_logger(io.StringIO()))
 
         @test_app.get("/api/v1/_test/http/{status}", include_in_schema=False)
         async def http_probe(status: int) -> None:
@@ -189,8 +199,64 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(error["retryable"], status in {429, 503})
                     self.assertNotIn("PRIVATE-SENTINEL", response.text)
 
+    async def test_request_logs_are_structured_and_redact_private_data(self) -> None:
+        class PrivateRequest(BaseModel):
+            chat: str
+            password: str
+
+        log_stream = io.StringIO()
+        test_app = create_app(logger=create_access_logger(log_stream))
+
+        @test_app.post("/api/v1/_test/private", include_in_schema=False)
+        async def private_probe(payload: PrivateRequest) -> dict[str, str]:
+            return {"status": "ok"}
+
+        chat = "RAW-CHAT-PRIVATE-SENTINEL"
+        password = "BODY-PASSWORD-PRIVATE-SENTINEL"
+        query_password = "QUERY-PASSWORD-PRIVATE-SENTINEL"
+        cookie = "COOKIE-PRIVATE-SENTINEL"
+        authorization = "AUTH-PRIVATE-SENTINEL"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=test_app),
+            base_url="http://testserver",
+            cookies={"session": cookie},
+        ) as client:
+            response = await client.post(
+                "/api/v1/_test/private",
+                params={"password": query_password},
+                json={"chat": chat, "password": password},
+                headers={"Authorization": authorization},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        lines = log_stream.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        record = json.loads(lines[0])
+        self.assertEqual(
+            set(record),
+            {
+                "timestamp",
+                "level",
+                "event",
+                "request_id",
+                "method",
+                "route",
+                "status_code",
+                "duration_ms",
+            },
+        )
+        self.assertEqual(record["event"], "http_request")
+        self.assertEqual(record["method"], "POST")
+        self.assertEqual(record["route"], "/api/v1/_test/private")
+        self.assertEqual(record["status_code"], 200)
+        self.assertEqual(record["request_id"], response.headers["x-request-id"])
+        self.assertIsInstance(record["duration_ms"], (int, float))
+        for secret in (chat, password, query_password, cookie, authorization):
+            self.assertNotIn(secret, lines[0])
+
     async def test_internal_errors_hide_exception_text_and_tracebacks(self) -> None:
-        test_app = create_app()
+        log_stream = io.StringIO()
+        test_app = create_app(logger=create_access_logger(log_stream))
 
         @test_app.get("/api/v1/_test/internal", include_in_schema=False)
         async def internal_probe() -> None:
@@ -207,6 +273,13 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(error["retryable"])
         self.assertEqual(error["message"], "An unexpected error occurred.")
         self.assertNotIn("PRIVATE-SENTINEL", response.text)
+        self.assertNotIn("PRIVATE-SENTINEL", log_stream.getvalue())
+        self.assertNotIn("Traceback", log_stream.getvalue())
+        log_records = [json.loads(line) for line in log_stream.getvalue().splitlines()]
+        self.assertEqual(len(log_records), 1)
+        self.assertEqual(log_records[0]["status_code"], 500)
+        self.assertEqual(log_records[0]["request_id"], response.headers["x-request-id"])
+        self.assertNotIn("exception", log_records[0])
 
     async def test_openapi_documents_only_the_versioned_health_routes(self) -> None:
         response = await self.client.get("/openapi.json")

@@ -1,4 +1,4 @@
-"""Start Uvicorn locally and verify the BE-001 HTTP contract."""
+"""Start Uvicorn locally and verify HTTP and private-data-safe JSON logs."""
 
 import json
 import os
@@ -60,7 +60,6 @@ def main() -> int:
         "127.0.0.1",
         "--port",
         str(port),
-        "--no-access-log",
     ]
     process = subprocess.Popen(
         command,
@@ -94,6 +93,9 @@ def main() -> int:
         version_status, version_body, version_request_id = fetch_json(
             f"{base_url}/api/v9/health/live"
         )
+        private_status, private_body, private_request_id = fetch_json(
+            f"{base_url}/api/v1/no-such-route?password=UVICORN-ACCESS-PRIVATE-SENTINEL"
+        )
         if (live_status, live_body) != (200, {"status": "ok"}):
             raise RuntimeError("Live endpoint returned an unexpected response")
         if not re.fullmatch(r"[0-9a-f]{32}", live_request_id or ""):
@@ -118,9 +120,50 @@ def main() -> int:
             or version_error.get("message") != "The requested API version is not supported."
         ):
             raise RuntimeError("Unsupported API version did not return its controlled 404")
+        private_error = private_body.get("error", {})
+        if (
+            private_status != 404
+            or private_error.get("code") != "NOT_FOUND"
+            or private_error.get("request_id") != private_request_id
+            or not re.fullmatch(r"[0-9a-f]{32}", private_request_id or "")
+        ):
+            raise RuntimeError("Unknown route did not return its controlled 404")
         if process.poll() is not None:
             raise RuntimeError("Uvicorn exited after serving health requests")
-        print("PASS · Uvicorn HTTP · live 200 · ready 503 without DB URLs · v9 controlled 404")
+        process.terminate()
+        try:
+            process_output = process.communicate(timeout=5)[0]
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process_output = process.communicate(timeout=5)[0]
+        log_records = []
+        for line in process_output.splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict) and record.get("event") == "http_request":
+                log_records.append(record)
+
+        expected_logs = {
+            live_request_id: ("GET", 200),
+            ready_request_id: ("GET", 503),
+            version_request_id: ("GET", 404),
+            private_request_id: ("GET", 404),
+        }
+        logs_by_id = {record.get("request_id"): record for record in log_records}
+        for request_id, (method, status) in expected_logs.items():
+            record = logs_by_id.get(request_id)
+            if (
+                record is None
+                or record.get("method") != method
+                or record.get("status_code") != status
+                or not isinstance(record.get("duration_ms"), (int, float))
+            ):
+                raise RuntimeError("Uvicorn did not emit the expected JSON request log")
+        if "UVICORN-ACCESS-PRIVATE-SENTINEL" in process_output:
+            raise RuntimeError("Uvicorn access log exposed a private query value")
+        print("PASS · Uvicorn HTTP + JSON logs · live 200 · ready 503 · private query redacted")
         return 0
     finally:
         if process.poll() is None:

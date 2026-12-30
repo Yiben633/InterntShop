@@ -26,6 +26,10 @@ IntentShop-Gemini/.venv/Scripts/python.exe -B apps/api/tests/check_server.py
 
 BE-004 trả lỗi theo dạng `{"error":{"code":"…","message":"…","retryable":false,"request_id":"…"}}`; lỗi kiểm tra dữ liệu có thể thêm `fields` gồm `path` và `code`. Mọi phản hồi đều có header `X-Request-ID` do máy chủ tạo, trùng với `error.request_id` trên phản hồi lỗi. Mã và thông báo được chọn từ danh sách an toàn; giá trị gửi lên, nội dung exception và stack trace không được đưa vào body. Lỗi 429 và 503 có `retryable: true`; các lỗi yêu cầu khác và lỗi nội bộ có `retryable: false`.
 
+## Nhật ký request
+
+BE-005 ghi mỗi request thành một dòng JSON vào stderr, với thời điểm, mức log, event, `request_id`, method, route mẫu, mã HTTP và thời lượng. Formatter chỉ xuất các trường trong allowlist; không ghi body, query string, cookie, authorization header, nội dung exception hay stack trace. Route được ghi theo mẫu đã đăng ký; đường dẫn không khớp chỉ ghi `unmatched`. Access log mặc định của Uvicorn bị tắt để không ghi lại query string bên cạnh log JSON an toàn.
+
 ## Kết nối DB theo request
 
 BE-002 đọc `infra/.env` từ gốc kho rồi áp biến môi trường tiến trình ghi đè. `INTENTSHOP_DB_TARGET` chọn `dev` hoặc `test` và mặc định là `dev`. URL phải khớp target, cổng host và role ứng dụng. URL migration hoặc admin bị từ chối. Engine chỉ được tạo khi một route thật sự yêu cầu phiên DB nên liveness vẫn chạy khi DB chưa cấu hình.

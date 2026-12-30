@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**39/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**40/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -809,13 +809,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### BE-005 · Thêm log có cấu trúc và lọc dữ liệu riêng
 
-**TODO** · M02 · Khung API · Điều kiện đầu vào · BE-004 DONE
+**DONE** · M02 · Khung API · Người thực hiện · Codex · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · BE-004 DONE
 
-- [ ] Thêm log có cấu trúc và lọc dữ liệu riêng. Lưu minh chứng vào `docs/qa/S02/BE-005.md`.
-- [ ] **Đạt khi** · Không thấy cookie, mật khẩu hay câu chat thô trong log.
-- [ ] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
+- [x] Thêm log có cấu trúc và lọc dữ liệu riêng. Lưu minh chứng tại [BE-005](../docs/qa/S02/BE-005.md).
+- [x] **Đạt khi** · Không thấy cookie, mật khẩu hay câu chat thô trong log.
+- [x] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Log JSON metadata-only và kiểm tra riêng tư đạt. [BE-005](../docs/qa/S02/BE-005.md).
 **Nếu lỗi** · Trở về bộ định tuyến nền và cấu hình trước đó.
 
 **Khung giao diện** · UI-001 đến UI-005

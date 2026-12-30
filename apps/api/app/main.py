@@ -1,7 +1,9 @@
 """FastAPI entry point and shared request/error handling for IntentShop."""
 
+import logging
 import re
 from collections.abc import Awaitable, Callable
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -12,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.health import router as health_router
 from app.errors import ErrorDetail, ErrorEnvelope, ErrorField
+from app.structured_logging import create_access_logger
 
 API_VERSION = "v1"
 _VERSION_PATH = re.compile(r"^/api/(v[^/]+)(?:/|$)")
@@ -86,7 +89,7 @@ def _validation_fields(errors: list[dict[str, Any]]) -> list[ErrorField]:
     return fields
 
 
-def create_app() -> FastAPI:
+def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
     """Build an API instance with the same public error contract as production."""
     application = FastAPI(
         title="IntentShop API",
@@ -96,25 +99,47 @@ def create_app() -> FastAPI:
         responses=_ERROR_RESPONSES,
     )
     application.include_router(health_router, prefix=f"/api/{API_VERSION}")
+    access_logger = logger if logger is not None else create_access_logger()
+    application.state.access_logger = access_logger
+    logging.getLogger("uvicorn.access").disabled = True
 
     @application.middleware("http")
     async def request_id_and_api_version(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Assign an opaque request ID and reject unsupported API versions."""
+        """Assign a request ID, reject unsupported versions, and log safe metadata."""
+        started = perf_counter()
         request.state.request_id = uuid4().hex
-        match = _VERSION_PATH.match(request.url.path)
-        if match and match.group(1) != API_VERSION:
-            return _error_response(
-                request,
-                status_code=404,
-                code="UNSUPPORTED_API_VERSION",
-                message="The requested API version is not supported.",
+        status_code = 500
+        try:
+            match = _VERSION_PATH.match(request.url.path)
+            if match and match.group(1) != API_VERSION:
+                response = _error_response(
+                    request,
+                    status_code=404,
+                    code="UNSUPPORTED_API_VERSION",
+                    message="The requested API version is not supported.",
+                )
+            else:
+                response = await call_next(request)
+            status_code = response.status_code
+            response.headers[_REQUEST_ID_HEADER] = request.state.request_id
+            return response
+        finally:
+            route = request.scope.get("route")
+            route_path = getattr(route, "path", "unmatched")
+            access_logger.info(
+                "http_request",
+                extra={
+                    "event": "http_request",
+                    "request_id": request.state.request_id,
+                    "method": request.method,
+                    "route": route_path,
+                    "status_code": status_code,
+                    "duration_ms": (perf_counter() - started) * 1000,
+                },
             )
-        response = await call_next(request)
-        response.headers[_REQUEST_ID_HEADER] = request.state.request_id
-        return response
 
     @application.exception_handler(RequestValidationError)
     async def request_validation_error(
