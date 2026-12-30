@@ -27,16 +27,33 @@ Role app đăng nhập được, có quyền dùng schema và CRUD trên bảng 
 
 Tệp `20-configure-roles.sh` chạy trong init của volume mới. Khi volume đã tồn tại như lần DB-001, chạy lệnh cấu hình role trong nhóm lệnh đầu tiên một lần. Script có thể chạy lại mà không tạo role trùng.
 
+## Alembic
+
+Alembic chạy từ `IntentShop-Gemini` và chỉ dùng `DATABASE_MIGRATION_URL_DEV` hoặc `DATABASE_MIGRATION_URL_TEST` từ `infra/.env` (hoặc biến môi trường). Nếu `.venv` chưa có, tạo bằng `py -3 -m venv IntentShop-Gemini/.venv`. Sau đó cài requirements và áp migration bằng role migration:
+
+~~~powershell
+IntentShop-Gemini/.venv/Scripts/python.exe -m pip install -r IntentShop-Gemini/requirements.txt
+Push-Location IntentShop-Gemini
+.venv/Scripts/python.exe -m alembic -x target=dev upgrade head
+.venv/Scripts/python.exe -m alembic -x target=test upgrade head
+Pop-Location
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-migrations.sh
+~~~
+
+Cần Python 3.11 trở lên. Chọn rõ `target=dev` hoặc `target=test`; thiếu URL sẽ dừng với thông báo cấu hình. Revision DB-003 là mốc ban đầu, chưa tạo bảng nghiệp vụ. Các thẻ DB-006 trở đi sở hữu bảng theo từng phần. Alembic ghi `alembic_version` do role migration sở hữu; app không được đọc/sửa mốc migration.
+
 ## Làm mới database test
 
 Lệnh này chỉ drop và tạo lại database mà `POSTGRES_DB_TEST` chỉ tới. Script từ chối chạy nếu tên test bằng tên dev. Volume PostgreSQL vẫn giữ nguyên.
 
 ~~~powershell
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/reset-test-database.sh
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/20-configure-roles.sh
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-databases.sh
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-roles.sh
 ~~~
 
-Dùng `docker compose down` để dừng mà giữ volume. Không thêm `-v` vào lệnh này vì nó xóa cả dữ liệu phát triển lẫn kiểm thử.
+Dùng `docker compose down` để dừng mà giữ volume. Không thêm `-v` vào lệnh này vì nó xóa cả dữ liệu phát triển lẫn kiểm thử. Reset tạo database test mới nên phải áp lại quyền của DB-002 trước khi migration role kết nối.
 
 ## Bằng chứng và phạm vi
 

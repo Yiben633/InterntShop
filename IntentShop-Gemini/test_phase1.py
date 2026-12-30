@@ -193,6 +193,29 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("POSTGRES_APP_PASSWORD", verify)
         self.assertIn("POSTGRES_MIGRATION_PASSWORD", verify)
 
+    def test_db003_alembic_baseline_is_repeatable_and_role_scoped(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        config = (project / "alembic.ini").read_text(encoding="utf-8")
+        environment = (project / "migrations" / "env.py").read_text(encoding="utf-8")
+        baseline = (project / "migrations" / "versions" / "0001_schema_baseline.py").read_text(encoding="utf-8")
+        requirements = (project / "requirements.txt").read_text(encoding="utf-8")
+        verifier = (trace.ROOT / "infra" / "scripts" / "verify-migrations.sh").read_text(encoding="utf-8")
+        self.assertIn("script_location = migrations", config)
+        self.assertIn("-x target=dev", (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("DATABASE_MIGRATION_URL_", environment)
+        self.assertIn("version_table_schema=\"public\"", environment)
+        self.assertIn("REVOKE ALL PRIVILEGES ON TABLE public.alembic_version", environment)
+        self.assertIn("target_metadata = MetaData()", environment)
+        self.assertIn('type_ == "table" and name == "alembic_version"', environment)
+        self.assertIn('revision: str = "db003_baseline"', baseline)
+        self.assertIn("down_revision: Union[str, None] = None", baseline)
+        self.assertNotIn("op.create_table", baseline)
+        self.assertNotIn("op.drop_table", baseline)
+        for package in ("SQLAlchemy==", "alembic==", "psycopg[binary]=="):
+            self.assertIn(package, requirements)
+        self.assertIn("has_table_privilege", verifier)
+        self.assertIn("current_user", verifier)
+
     def test_arc_intent_and_sources(self):
         spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
         example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])
