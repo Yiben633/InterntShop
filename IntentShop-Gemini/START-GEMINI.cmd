@@ -6,11 +6,8 @@ if not exist ".venv\Scripts\python.exe" (
   py -3.12 -m venv .venv
   if errorlevel 1 goto pythonerror
 )
-if not exist ".venv\intentshop-v3.ready" (
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-  if errorlevel 1 goto installerror
-  echo ok>".venv\intentshop-v3.ready"
-)
+".venv\Scripts\python.exe" -m pip install --disable-pip-version-check --quiet -r requirements.txt
+if errorlevel 1 goto installerror
 ".venv\Scripts\python.exe" run_live.py
 goto done
 :pythonerror

@@ -10,7 +10,7 @@ Gói có một bản demo chạy trên máy cá nhân và kế hoạch 450 thẻ
 2. Giải nén vào thư mục mới. Dùng khóa Gemini cho cả hai mô hình. Không sao chép cấu hình hoặc vector từ V2. Dữ liệu sản phẩm mẫu và thứ tự thẻ vẫn giữ nguyên.
 3. Chạy trình kiểm tra dưới đây. Lần khởi động kiểm tra bằng một câu mẫu, một lô mô tả sản phẩm và một truy vấn tìm kiếm. Thử thành công sẽ mở trình duyệt tại địa chỉ cục bộ.
 
-Mở `START-GEMINI.cmd` trên máy có Python 3.12 và trình khởi chạy `py`. Lần đầu, chương trình cài thư viện vào `.venv`. Đọc số lượt gọi và chỉ gõ `GO` nếu đồng ý sử dụng tài khoản API của mình. Khi chưa có khóa trong môi trường hoặc `.env`, nhập khóa ở dấu nhắc ẩn trên máy. Không cần gửi khóa trong chat. Chương trình không ghi khóa nhập tay ra file.
+Mở `START-GEMINI.cmd` trên máy có Python 3.12 và trình khởi chạy `py`. Chương trình tạo `.venv` nếu thiếu và đồng bộ các phiên bản trong `requirements.txt` mỗi lần mở. Đọc số lượt gọi và chỉ gõ `GO` nếu đồng ý sử dụng tài khoản API của mình. Khi chưa có khóa trong môi trường hoặc `.env`, nhập khóa ở dấu nhắc ẩn trên máy. Không cần gửi khóa trong chat. Chương trình không ghi khóa nhập tay ra file.
 
 Khi mô hình trả đúng điều kiện chuẩn và tìm ra L02 + A01, chương trình mở ứng dụng với hai API đã bật. Nếu không đạt, nó báo lỗi và dừng. Khi ứng dụng đang chạy, yêu cầu mới có thể phát sinh phí. Dừng bằng Ctrl+C. Lệnh này ưu tiên dùng Gemini cho riêng phiên đó, kể cả khi chế độ mặc định là local.
 
@@ -74,7 +74,7 @@ Sau khi cài, chạy trong PowerShell tại thư mục giải nén.
 
 Trên macOS hoặc Linux thay đường dẫn Python bằng `.venv/bin/python`. Lệnh đầu kiểm cấu trúc 450 thẻ và dữ liệu mẫu. Lệnh sau chạy bộ kiểm thử ngoại tuyến trong `test_api.py`. Phản hồi giả chỉ dùng trong bộ kiểm thử. Tệp `acceptance.csv` chứa 34 ca độc lập của đồ án đầy đủ, ban đầu đều NOT RUN. Khi chạy AI thật, ghi phiên bản, mã ca, kết quả và lỗi đã lược dữ liệu riêng.
 
-Trong kho đầy đủ, chạy thêm các lệnh sau từ thư mục `IntentShop-Gemini` để đối chiếu kế hoạch, thiết kế, phiếu nghiệm thu và dữ liệu. Các lệnh này không gọi Gemini hay cập nhật trạng thái trong `acceptance.csv`.
+Trong kho đầy đủ, dùng `.\.venv\Scripts\python.exe -B ../infra/tests/run_offline_api.py` từ `IntentShop-Gemini` để kiểm tra API với khóa rỗng, tắt đọc `.env` và chặn kết nối ngoài qua socket Python. Chạy thêm các lệnh sau từ cùng thư mục để đối chiếu kế hoạch, thiết kế, phiếu nghiệm thu và dữ liệu. Các lệnh này không gọi Gemini hay cập nhật trạng thái trong `acceptance.csv`.
 
 ~~~powershell
 .\.venv\Scripts\python.exe -B check_traceability.py

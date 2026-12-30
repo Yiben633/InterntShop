@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Create the top-level workspace folders without changing existing content."""
 
-from pathlib import Path
 import os
+import stat
 import sys
-
+from pathlib import Path
 
 DIRECTORIES = ("apps", "contracts", "data", "docs")
 
@@ -25,15 +25,19 @@ def ensure_structure(root):
     conflicts = []
     for name in DIRECTORIES:
         target = root / name
-        if os.path.lexists(target):
-            if target.is_symlink():
-                conflicts.append(f"{name}/ is a symlink")
-            elif not target.is_dir():
-                conflicts.append(f"{name}/ exists and is not a directory")
-            else:
-                existing.append(name)
-        else:
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
             missing.append(name)
+            continue
+        if stat.S_ISLNK(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            conflicts.append(f"{name}/ is a link or reparse point")
+        elif not stat.S_ISDIR(info.st_mode):
+            conflicts.append(f"{name}/ exists and is not a directory")
+        else:
+            existing.append(name)
 
     if conflicts:
         raise FileExistsError("; ".join(conflicts))
@@ -43,22 +47,23 @@ def ensure_structure(root):
         for name in missing:
             target = root / name
             target.mkdir()
-            created.append((target, False))
+            created.append((target, None))
             marker = target / ".gitkeep"
-            with marker.open("x", encoding="utf-8"):
-                created[-1] = (target, True)
+            with marker.open("xb") as stream:
+                created[-1] = (target, os.fstat(stream.fileno()))
     except OSError:
-        for target, marker_created in reversed(created):
+        for target, original in reversed(created):
             marker = target / ".gitkeep"
-            if marker_created:
-                try:
-                    marker.unlink()
-                except OSError:
-                    pass
             try:
+                if original is not None:
+                    current = marker.lstat()
+                    if current.st_size or not os.path.samestat(current, original):
+                        continue
+                    marker.unlink()
                 target.rmdir()
             except OSError:
-                pass
+                # Never remove a folder recursively if another writer added files.
+                print(f"Check incomplete rollback of {target.name}/", file=sys.stderr)
         raise
 
     return [("created", name) for name in missing] + [
@@ -73,7 +78,7 @@ def main():
             stream.reconfigure(encoding="utf-8")
     try:
         results = ensure_structure(root)
-    except (FileExistsError, NotADirectoryError, OSError) as exc:
+    except OSError as exc:
         print(f"LỖI · {exc}", file=sys.stderr)
         return 2
 

@@ -11,7 +11,6 @@ from sqlalchemy import MetaData, create_engine, pool, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
-
 config = context.config
 project_root = Path(config.config_file_name).resolve().parent
 workspace_root = project_root.parent
@@ -51,6 +50,10 @@ except (ArgumentError, ValueError):
     raise RuntimeError(f"Invalid PostgreSQL URL in {url_key}.") from None
 if database_url.drivername not in {"postgresql", "postgresql+psycopg"}:
     raise RuntimeError(f"{url_key} must be a PostgreSQL URL.")
+if (database_url.host in {"127.0.0.1", "localhost", "::1"}
+        and "POSTGRES_PORT" in settings
+        and str(database_url.port or 5432) != settings["POSTGRES_PORT"]):
+    raise RuntimeError(f"{url_key} port differs from POSTGRES_PORT. Check the local Compose binding.")
 if database_url.database != databases[target] or database_url.query.keys() & {
     "dbname", "database", "user", "service", "options", "host", "hostaddr", "port"
 }:

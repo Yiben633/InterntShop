@@ -27,5 +27,30 @@ services:
       retries: 12
       start_period: 10s
 
+  db-check:
+    profiles: [check]
+    image: ${POSTGRES_IMAGE:-postgres:17.12-alpine}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_APP_USER:?Set POSTGRES_APP_USER in infra/.env}
+      PGPASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in infra/.env}
+      PGREQUIREAUTH: scram-sha-256
+      PGCONNECT_TIMEOUT: "5"
+      DEV: ${POSTGRES_DB_DEV:?Set POSTGRES_DB_DEV in infra/.env}
+      TEST: ${POSTGRES_DB_TEST:?Set POSTGRES_DB_TEST in infra/.env}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test "$$DEV" != "$$TEST"
+        for db in "$$DEV" "$$TEST"; do
+          actual=$$(psql -XwAt -v ON_ERROR_STOP=1 -d "$$db" -c 'SELECT current_database()')
+          test "$$actual" = "$$db"
+        done
+        echo "PASS - app connected to dev and test via postgres:5432"
+
 volumes:
   postgres_data:

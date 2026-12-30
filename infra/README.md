@@ -1,8 +1,24 @@
-# PostgreSQL local · S02
+# Môi trường cục bộ · S02
 
-Chạy các lệnh PowerShell từ thư mục gốc của kho. Cần Docker Compose, Python 3.11 trở lên và trình khởi chạy `py`. Dev và test dùng hai database riêng trong cùng container. Cổng mặc định là `127.0.0.1:55432`.
+Chạy các lệnh PowerShell từ thư mục gốc của kho. Các lệnh dưới đây đã được thử trên Windows với Python 3.12 và 3.14, Node 24, npm 11 và Docker Compose. Dừng khi có lệnh báo lỗi.
+
+## Kiểm tra cấu trúc và phụ thuộc
+
+~~~powershell
+py -B infra/scripts/init_workspace.py
+py -B IntentShop-Gemini/check.py
+py -B -m unittest discover -s infra/tests -v
+npm --prefix apps/web ci --include=dev --ignore-scripts --no-audit --no-fund
+npm --prefix apps/web run typecheck
+~~~
+
+Mẫu API ở gốc kho và trong `IntentShop-Gemini/` dùng cùng bốn biến. Demo đọc `IntentShop-Gemini/.env` cạnh `provider.py`. Kiểm thử ngoại tuyến không cần khóa. Xem [hướng dẫn demo](../IntentShop-Gemini/README.md) khi cần cấu hình API.
+
+Để thử hai lần cài TypeScript, kiểm tra lockfile và thử sai phiên bản trong thư mục tạm, chạy `py -B infra/tests/check_web_lock.py`.
 
 ## Tạo và khởi động
+
+Dev và test dùng hai database riêng trong cùng container PostgreSQL. Cổng mặc định là `127.0.0.1:55432`.
 
 ~~~powershell
 if (-not (Test-Path infra/.env)) { Copy-Item infra/.env.example infra/.env }
@@ -24,6 +40,27 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 ~~~
 
 DB dev ghi tên test vào `intentshop.test_database` khi khởi tạo. Volume cũ dùng cặp mặc định `intentshop_dev` và `intentshop_test` vẫn chạy được. Với volume cũ dùng tên riêng, sau khi đối chiếu tên trên server, admin khai báo một lần bằng `ALTER DATABASE "ten_dev" SET intentshop.test_database = 'ten_test'` với đúng hai tên thực tế.
+
+Chạy dịch vụ `db-check` theo yêu cầu để thử kết nối từ một container riêng. Dịch vụ chờ PostgreSQL sẵn sàng rồi dùng tài khoản ứng dụng để đọc tên cả hai DB qua `postgres:5432`. Sau khi in `PASS`, container kiểm tra tự dọn.
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml run --rm -T db-check
+~~~
+
+## Cổng mặc định đang bận
+
+Khi Docker báo cổng đã được sử dụng, chọn cổng trống và sửa `POSTGRES_PORT=55433` trong `infra/.env`. Mẫu mới dùng `${POSTGRES_PORT}` ở cả bốn URL. Nếu đang dùng tệp cũ có số cổng cố định, sửa cổng trong `DATABASE_URL_DEV`, `DATABASE_URL_TEST`, `DATABASE_MIGRATION_URL_DEV` và `DATABASE_MIGRATION_URL_TEST`. Kiểm tra cả các biến đã đặt trong phiên PowerShell vì chúng có thể ghi đè tệp. Giữ cổng nội bộ `5432`.
+
+Áp dụng cấu hình mới bằng lệnh tạo lại container. Volume dữ liệu được giữ lại. Dòng `port` phải cho thấy cổng vừa chọn trên `127.0.0.1`.
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml config --quiet
+docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait --force-recreate postgres
+docker compose --env-file infra/.env -f infra/compose.yaml port postgres 5432
+docker compose --env-file infra/.env -f infra/compose.yaml run --rm -T db-check
+~~~
+
+Khởi động lại các tiến trình trên máy dùng URL cũ. Alembic báo lỗi trước khi kết nối nếu cổng trong URL cục bộ lệch `POSTGRES_PORT`. Để hoàn tác, chọn lại cổng cũ khi cổng đã trống rồi lặp lại các lệnh trên.
 
 ## Quyền và migration
 
@@ -76,9 +113,10 @@ Dừng dịch vụ và giữ volume bằng `docker compose --env-file infra/.env
 
 ## Kiểm thử độc lập
 
-Sau khi cài requirements, chạy hai lượt dưới đây. Mỗi lượt tạo project Compose với tên, cổng và volume riêng, sau đó dọn môi trường vừa tạo.
+Sau khi cài requirements, chạy kiểm tra API ngoại tuyến rồi thử hai cấu hình PostgreSQL. Mỗi lượt DB tạo project Compose với tên, cổng và volume riêng, thử đổi cổng khi bị chiếm rồi dọn môi trường vừa tạo.
 
 ~~~powershell
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/tests/run_offline_api.py
 IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/tests/check_postgres.py
 $env:REVIEW_PGVECTOR = "1"
 try {

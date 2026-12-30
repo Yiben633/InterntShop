@@ -1,2 +1,4 @@
 infra/scripts/*.sh text eol=lf
 infra/scripts/*.bash text eol=lf
+apps/web/package-lock.json text eol=lf
+IntentShop-Gemini/START-GEMINI.cmd text eol=crlf

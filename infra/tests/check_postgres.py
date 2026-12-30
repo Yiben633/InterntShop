@@ -1,10 +1,12 @@
 """Run S02 regressions on a fresh Compose project. No user .env or existing volumes."""
 import os
-from argparse import Namespace
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+import socket
 import subprocess
 import unittest
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -26,7 +28,8 @@ class DatabaseReview(unittest.TestCase):
         result = subprocess.run(
             ["docker", "compose", "-p", cls.project, "--env-file", str(EXAMPLE),
              "-f", "infra/compose.yaml", *args],
-            cwd=ROOT, env=cls.env, capture_output=True, text=True, encoding="utf-8", timeout=120,
+            cwd=ROOT, env=cls.env, capture_output=True, text=True, encoding="utf-8",
+            timeout=120, check=False,
         )
         if result.returncode != expected:
             raise AssertionError(f"{args[0]} exited {result.returncode}\n{result.stderr[-800:]}")
@@ -57,7 +60,7 @@ class DatabaseReview(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.project = "intentshop-review-" + uuid4().hex[:12]
-        cls.env = {**os.environ, **dotenv_values(EXAMPLE, interpolate=False)}
+        cls.env = {**os.environ, **dotenv_values(EXAMPLE)}
         cls.env.update(POSTGRES_PORT="0", POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test")
         cls.vector = os.environ.get("REVIEW_PGVECTOR") == "1"
         if cls.vector:
@@ -67,13 +70,26 @@ class DatabaseReview(unittest.TestCase):
         host, port = cls.compose("port", "postgres", "5432").strip().split(":")
         if host != "127.0.0.1" or not port.isdecimal():
             raise AssertionError("Unexpected Docker binding")
-        cls.port = int(port)
+        cls.use_host_port(port)
         for target in ("DEV", "TEST"):
-            db = cls.env["POSTGRES_DB_" + target]
-            key = "DATABASE_MIGRATION_URL_" + target
-            cls.env[key] = make_url(cls.env[key]).set(port=cls.port, database=db).render_as_string(
-                hide_password=False)
             cls.migrate(target, command.upgrade, "head")
+
+    @classmethod
+    def use_host_port(cls, port):
+        cls.port = int(port)
+        cls.env["POSTGRES_PORT"] = str(port)
+        # Exercise the template exactly as a developer changing only POSTGRES_PORT.
+        template = EXAMPLE.read_text(encoding="utf-8")
+        values = dotenv_values(stream=StringIO(template.replace(
+            "POSTGRES_PORT=55432", f"POSTGRES_PORT={port}")))
+        for target in ("DEV", "TEST"):
+            for prefix in ("DATABASE_URL_", "DATABASE_MIGRATION_URL_"):
+                key = prefix + target
+                url = make_url(values[key])
+                if url.host != "127.0.0.1" or url.port != cls.port:
+                    raise AssertionError(f"Incorrect host or port in {key}")
+                cls.env[key] = url.set(database=cls.env["POSTGRES_DB_" + target]).render_as_string(
+                    hide_password=False)
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
@@ -171,6 +187,40 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(self.sql("TEST", query), original)
         self.assertEqual(self.sql("DEV", "SELECT count(*) FROM pg_database WHERE datname LIKE 'db005_restore_%'"), 0)
         self.assertEqual(self.compose("exec", "-T", "postgres", "find", "/tmp", "-name", "intentshop-db005.*"), "")
+
+    def test_ops005_busy_port_and_recreate(self):
+        self.compose("--profile", "check", "config", "--quiet")
+        self.assertIn("PASS - app connected", self.compose("run", "--rm", "-T", "db-check"))
+        self.assertIn("password authentication failed", self.compose(
+            "run", "--rm", "--no-deps", "-T", "-e", "PGPASSWORD=wrong", "db-check", expected=2))
+        first = self.compose("ps", "-q", "postgres").strip()
+        old_url = self.env["DATABASE_MIGRATION_URL_TEST"]
+        self.sql("TEST", "CREATE TABLE ops005_probe AS SELECT 531 AS value")
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen()
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                port = free.getsockname()[1]
+            self.env["POSTGRES_PORT"] = str(busy.getsockname()[1])
+            result = self.compose("up", "-d", "--wait", "--wait-timeout", "45",
+                                  "--force-recreate", "postgres", expected=1)
+            self.assertRegex(result, r"(?i)address already in use|port is already allocated|bind:|ports are not available")
+            self.use_host_port(port)
+            self.compose("up", "-d", "--wait", "--wait-timeout", "60", "--force-recreate", "postgres")
+        self.assertNotEqual(first, self.compose("ps", "-q", "postgres").strip())
+        self.assertEqual(self.compose("port", "postgres", "5432").strip(), f"127.0.0.1:{port}")
+        self.assertEqual(self.sql("TEST", "SELECT value FROM ops005_probe"), 531)
+        self.sql("TEST", "DROP TABLE ops005_probe")
+        with self.assertRaisesRegex(RuntimeError, "POSTGRES_PORT"):
+            self.migrate("TEST", command.current, DATABASE_MIGRATION_URL_TEST=old_url)
+        for target in ("DEV", "TEST"):
+            self.migrate(target, command.current)
+            with psycopg.connect(self.env["DATABASE_URL_" + target], connect_timeout=5) as conn:
+                identity = conn.execute("SELECT current_database(), current_user").fetchone()
+                self.assertEqual(identity, (self.env["POSTGRES_DB_" + target], self.env["POSTGRES_APP_USER"]))
+        self.assertIn("PASS - app connected", self.compose("run", "--rm", "-T", "db-check"))
+        self.script("verify-migrations", HEAD)
 
 
 if __name__ == "__main__":

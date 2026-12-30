@@ -1,60 +1,59 @@
-"""Run the demo API tests with all non-loopback network access blocked."""
+"""Run test_api.py in a dedicated interpreter with external Python sockets blocked."""
 
-from ipaddress import ip_address
-from pathlib import Path
+import os
 import socket
 import sys
 import unittest
-
+from contextvars import ContextVar
+from ipaddress import ip_address
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "IntentShop-Gemini"
+_making_pair = ContextVar("making_pair", default=False)
+_socketpair = socket.socketpair
 
 
-def is_loopback(host):
-    if host is None or str(host).lower() == "localhost":
-        return True
+def local_pair(*args, **kwargs):
+    # asyncio on Windows needs a pair of connected TCP sockets to wake its loop.
+    token = _making_pair.set(True)
     try:
-        return ip_address(host).is_loopback
-    except ValueError:
-        return False
+        return _socketpair(*args, **kwargs)
+    finally:
+        _making_pair.reset(token)
 
 
-_connect = socket.socket.connect
-_connect_ex = socket.socket.connect_ex
-_create_connection = socket.create_connection
-_getaddrinfo = socket.getaddrinfo
+def block_external(event, args):
+    # CPython emits socket.connect for both connect and connect_ex.
+    if event == "socket.__new__":
+        # Block Internet sockets before any implicit name resolution or async I/O.
+        if args[1] not in (socket.AF_INET, socket.AF_INET6) or _making_pair.get():
+            return
+    elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        address = args[1]
+        if isinstance(address, tuple):
+            try:
+                if ip_address(address[0]).is_loopback:
+                    return
+            except ValueError:
+                pass
+    elif event not in ("socket.getaddrinfo", "socket.gethostbyname",
+                       "socket.gethostbyaddr", "socket.getnameinfo"):
+        return
+    raise AssertionError(f"Offline API tests blocked {event}")
 
 
-def guarded_connect(self, address):
-    if isinstance(address, tuple) and is_loopback(address[0]):
-        return _connect(self, address)
-    raise AssertionError("External socket connection blocked during offline API tests")
-
-
-def guarded_connect_ex(self, address):
-    if isinstance(address, tuple) and is_loopback(address[0]):
-        return _connect_ex(self, address)
-    raise AssertionError("External socket connection blocked during offline API tests")
-
-
-def guarded_create_connection(address, *args, **kwargs):
-    if isinstance(address, tuple) and is_loopback(address[0]):
-        return _create_connection(address, *args, **kwargs)
-    raise AssertionError("External socket connection blocked during offline API tests")
-
-
-def guarded_getaddrinfo(host, *args, **kwargs):
-    if is_loopback(host):
-        return _getaddrinfo(host, *args, **kwargs)
-    raise AssertionError("External DNS lookup blocked during offline API tests")
+def prepare_offline():
+    # Set before importing provider, which normally reads the developer's .env.
+    os.environ.update(PYTHON_DOTENV_DISABLED="1", INTENTSHOP_AI_MODE="local", GEMINI_API_KEY="")
+    for name in ("GEMINI_INTENT_MODEL", "GEMINI_EMBEDDING_MODEL"):
+        os.environ.pop(name, None)
+    socket.socketpair = local_pair
+    sys.addaudithook(block_external)
 
 
 def main():
-    socket.socket.connect = guarded_connect
-    socket.socket.connect_ex = guarded_connect_ex
-    socket.create_connection = guarded_create_connection
-    socket.getaddrinfo = guarded_getaddrinfo
+    prepare_offline()
     sys.path.insert(0, str(TESTS))
     suite = unittest.defaultTestLoader.discover(
         str(TESTS), pattern="test_api.py", top_level_dir=str(TESTS)

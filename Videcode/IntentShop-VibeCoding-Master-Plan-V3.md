@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**34/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**35/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -670,6 +670,8 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Cấu trúc kho** · OPS-001 đến OPS-005
 
+**Rà soát OPS-001 đến OPS-005** · DONE · Người dùng đã nghiệm thu ngày 2026-12-30 · [Bản sửa và kết quả kiểm tra 13 chiều](../docs/qa/S02/REVIEW-OPS-001-005.md).
+
 <a id="ops-001"></a>
 
 #### OPS-001 · Khởi tạo cấu trúc apps, contracts, data và docs
@@ -732,13 +734,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### OPS-005 · Ghép các dịch vụ cục bộ bằng Compose
 
-**TODO** · M02 · Cấu trúc kho · Điều kiện đầu vào · OPS-004 DONE
+**DONE** · M02 · Cấu trúc kho · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · OPS-004 DONE
 
-- [ ] Ghép các dịch vụ cục bộ bằng Compose. Lưu minh chứng vào `docs/qa/S02/OPS-005.md`.
-- [ ] **Đạt khi** · Khi cổng bận, có hướng đổi cổng và khởi động lại.
-- [ ] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được.
+- [x] Ghép PostgreSQL và dịch vụ kiểm tra kết nối `db-check` bằng [Compose](../infra/compose.yaml). Minh chứng tại [OPS-005](../docs/qa/S02/OPS-005.md).
+- [x] **Đạt khi** · Có [hướng dẫn đổi cổng và khởi động lại](../infra/README.md#cổng-mặc-định-đang-bận). Đã kiểm tra dữ liệu thử và bốn URL sau khi tạo lại container.
+- [x] **Hồi quy** · Chạy lại lệnh kiểm tra môi trường từ thư mục gốc. Ghi kết quả quan sát được trong [OPS-005](../docs/qa/S02/OPS-005.md).
+- [x] Người dùng đã nghiệm thu OPS-005 và bản rà soát OPS-001 đến OPS-005 ngày 2026-12-30. Ghi nhận trong [biên bản OPS-005](../docs/qa/S02/OPS-005.md) và [biên bản rà soát](../docs/qa/S02/REVIEW-OPS-001-005.md).
 
-**Bằng chứng** · Cấu hình đã lọc, lệnh và kết quả diễn tập. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Port conflict, đổi cổng, kiểm tra role ứng dụng, đường dẫn Alembic và dữ liệu sau khi tạo lại đều đạt. [OPS-005](../docs/qa/S02/OPS-005.md).
 **Nếu lỗi** · Hoàn nguyên đúng tệp cấu hình vừa tạo.
 
 **Khung API** · BE-001 đến BE-005
