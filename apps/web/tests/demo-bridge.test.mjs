@@ -4,18 +4,26 @@ import { createServer } from "node:http";
 import test from "node:test";
 import ts from "typescript";
 
-const source = await readFile(new URL("../app/api/v1/ai/[operation]/route.ts", import.meta.url), "utf8");
+const source = await readFile(
+  new URL("../app/api/v1/ai/[operation]/route.ts", import.meta.url),
+  "utf8",
+);
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
-const { POST } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { POST } = await import(
+  `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
+);
 
 function call(operation, headers = {}) {
   const request = new Request(`http://127.0.0.1:3000/api/v1/ai/${operation}`, {
     method: "POST",
     headers: {
-      host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000",
-      "content-type": "application/json", cookie: "test=value", authorization: "test",
+      host: "127.0.0.1:3000",
+      origin: "http://127.0.0.1:3000",
+      "content-type": "application/json",
+      cookie: "test=value",
+      authorization: "test",
       ...headers,
     },
     body: JSON.stringify(operation === "intent" ? { text: "Laptop" } : { confirmed: true }),
@@ -50,7 +58,10 @@ test("the local bridge preserves HTTP status, isolates headers and refuses redir
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   process.env.INTENTSHOP_DEMO_PORT = String(server.address().port);
-  for (const [operation, status] of [["intent", 200], ["recommendations", 422]]) {
+  for (const [operation, status] of [
+    ["intent", 200],
+    ["recommendations", 422],
+  ]) {
     const response = await call(operation);
     assert.equal(response.status, status);
     assert.deepEqual(await response.json(), { ok: true });
@@ -59,7 +70,10 @@ test("the local bridge preserves HTTP status, isolates headers and refuses redir
     assert.equal(received.at(-1).headers.cookie, undefined);
     assert.equal(received.at(-1).headers.authorization, undefined);
   }
-  assert.deepEqual(received.map((r) => r.body), [{ text: "Laptop" }, { confirmed: true }]);
+  assert.deepEqual(
+    received.map((r) => r.body),
+    [{ text: "Laptop" }, { confirmed: true }],
+  );
   assert.equal((await call("intent")).status, 503);
   assert.equal(received.length, 3);
 });

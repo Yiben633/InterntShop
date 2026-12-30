@@ -4,8 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "IntentShop · Chọn máy hợp nhu cầu",
-  description:
-    "Khung mua sắm IntentShop giúp bạn tìm thiết bị phù hợp với nhu cầu.",
+  description: "Khung mua sắm IntentShop giúp bạn tìm thiết bị phù hợp với nhu cầu.",
 };
 
 export const viewport: Viewport = {

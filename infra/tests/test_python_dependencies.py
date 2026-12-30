@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIREMENTS = ROOT / "IntentShop-Gemini" / "requirements.txt"
+DEV_REQUIREMENTS = ROOT / "IntentShop-Gemini" / "requirements-dev.txt"
 
 
 class PythonRequirementsTests(unittest.TestCase):
@@ -29,6 +30,12 @@ class PythonRequirementsTests(unittest.TestCase):
         self.assertTrue({"httpx", "python-dotenv", "pydantic", "fastapi", "uvicorn",
                          "sqlalchemy", "alembic", "psycopg", "psycopg-binary"} <= pins.keys())
         self.assertEqual(pins["psycopg"], pins["psycopg-binary"])
+
+    def test_development_tools_are_pinned_separately(self):
+        entries = DEV_REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+        self.assertIn("-r requirements.txt", entries)
+        self.assertIn("ruff==0.17.8", entries)
+        self.assertIn("mypy==2.5.0", entries)
 
     def test_offline_runner_rejects_dns_tcp_udp_before_import(self):
         # Exercise the audit hook in a child process without sending any packets.

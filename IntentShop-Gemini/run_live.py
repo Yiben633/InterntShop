@@ -1,16 +1,28 @@
 """Check both Gemini APIs against the demo, then serve the same app instance."""
 import argparse
-from getpass import getpass
 import sys
 import threading
 import webbrowser
+from getpass import getpass
 from time import monotonic
+from typing import Literal, TypedDict
 
-import uvicorn
-from app import app, parse, Question, Search, recommend
 import provider
+import uvicorn
+from app import Question, Search, app, parse, recommend
 
 DEMO = "Tôi cần laptop lập trình, RAM tối thiểu 16 GB, GPU rời VRAM ít nhất 6 GB. Tối đa 20 triệu đồng cho cả máy và chuột."
+
+
+class ExpectedSearch(TypedDict):
+    amount_vnd: int
+    budget_op: Literal["lt", "lte", "none"]
+    budget_scope: Literal["laptop", "basket"]
+    ram_gb: int
+    vram_gb: int
+    mouse: bool
+    discrete: bool
+    exclude_discrete: bool
 
 
 def verify_live():
@@ -22,8 +34,16 @@ def verify_live():
         raise RuntimeError("generateContent · " + (result["warning"] or "NO_LIVE_RESULT"))
     intent = result["intent"]
     print(f"generateContent · {provider.TEXT_MODEL} · {monotonic()-start:.2f}s · đã nhận JSON.")
-    expected = {"amount_vnd":20000000, "budget_op":"lte", "budget_scope":"basket",
-                "ram_gb":16, "vram_gb":6, "mouse":True, "discrete":True, "exclude_discrete":False}
+    expected: ExpectedSearch = {
+        "amount_vnd": 20000000,
+        "budget_op": "lte",
+        "budget_scope": "basket",
+        "ram_gb": 16,
+        "vram_gb": 6,
+        "mouse": True,
+        "discrete": True,
+        "exclude_discrete": False,
+    }
     wrong = [k for k,v in expected.items() if intent.get(k)!=v]
     if not intent["purposes"]:
         wrong.append("purposes")

@@ -1,10 +1,5 @@
-import {
-  formatGigabytes,
-  formatGrams,
-  formatStorageGigabytes,
-  formatVnd,
-} from "@/lib/formatters";
 import { IntentRequestPanel } from "@/components/intent-request-panel";
+import { formatGigabytes, formatGrams, formatStorageGigabytes, formatVnd } from "@/lib/formatters";
 
 export default function HomePage() {
   return (
@@ -13,8 +8,8 @@ export default function HomePage() {
         <p className="eyebrow">Chọn máy theo cách của bạn</p>
         <h1 id="page-title">Tìm thiết bị hợp với việc bạn làm.</h1>
         <p className="lede">
-          Mô tả công việc, cấu hình và ngân sách bạn mong muốn, hoặc xem
-          cách đọc giá và thông số trong danh mục mẫu.
+          Mô tả công việc, cấu hình và ngân sách bạn mong muốn, hoặc xem cách đọc giá và thông số
+          trong danh mục mẫu.
         </p>
         <a className="primary-link" href="#catalog">
           Đi đến danh mục
@@ -28,8 +23,7 @@ export default function HomePage() {
         <p className="eyebrow">Danh mục cửa hàng</p>
         <h2 id="catalog-title">Giá và thông số mẫu</h2>
         <p className="panel-copy">
-          Các ví dụ minh họa cách trình bày giá VND và thông số khi dữ liệu có
-          đủ hoặc chưa đủ.
+          Các ví dụ minh họa cách trình bày giá VND và thông số khi dữ liệu có đủ hoặc chưa đủ.
         </p>
         <div className="format-grid">
           <article className="format-card" aria-labelledby="price-format-title">
@@ -76,15 +70,16 @@ export default function HomePage() {
             </dl>
           </article>
         </div>
-        <p className="example-note">Đây là ví dụ định dạng, chưa phải danh sách sản phẩm trực tiếp.</p>
+        <p className="example-note">
+          Đây là ví dụ định dạng, chưa phải danh sách sản phẩm trực tiếp.
+        </p>
       </section>
 
       <section className="info-panel" id="how-it-works" aria-labelledby="how-title">
         <h2 id="how-title">Cách hoạt động</h2>
         <p className="panel-copy">
-          Nhập nhu cầu rồi chọn “Phân tích nhu cầu”. Nếu còn thiếu thông tin,
-          bạn có thể bổ sung vào ô nhập và gửi lại. Bạn vẫn xem được danh mục
-          mẫu khi dịch vụ tạm ngừng.
+          Nhập nhu cầu rồi chọn “Phân tích nhu cầu”. Nếu còn thiếu thông tin, bạn có thể bổ sung vào
+          ô nhập và gửi lại. Bạn vẫn xem được danh mục mẫu khi dịch vụ tạm ngừng.
         </p>
       </section>
     </main>

@@ -10,7 +10,6 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8")

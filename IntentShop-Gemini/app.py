@@ -7,13 +7,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
+import provider
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-
-import provider
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="IntentShop · Trợ lý Gemini", version="3.0.0", redoc_url=None)
@@ -23,7 +22,7 @@ with (ROOT / "catalog.csv").open(encoding="utf-8-sig", newline="") as f:
 for row in CATALOG:
     for column in ("price_vnd", "stock", "ram_gb", "ssd_gb", "vram_gb", "weight_g"):
         row[column] = int(row[column]) if row[column] else None
-AVAILABLE = [r for r in CATALOG if r["active"] == "1" and r["stock"] > 0]
+AVAILABLE = [r for r in CATALOG if r["active"] == "1" and int(r["stock"] or 0) > 0]
 MACHINES = [r for r in AVAILABLE if r["category"] == "laptop"]
 MICE = [r for r in AVAILABLE if r["category"] == "mouse"]
 
@@ -198,10 +197,11 @@ OPTIONAL_FEATURE = re.compile(
 )
 
 
-def local_parse(original):
+def local_parse(original: str) -> Intent:
     text = feature_text(original)
     amounts = list(money(text))
-    amount, op = None, "none"
+    amount: int | None = None
+    op: Literal["lt", "lte", "approx", "none"] = "none"
     if len(amounts) == 1:
         amount, pos = amounts[0]
         before = text[:pos].rstrip()
@@ -236,7 +236,7 @@ def local_parse(original):
     elif any(m[0].startswith("uu tien") for m in OPTIONAL_WEIGHT.finditer(text)) or re.search(
             r"\buu tien (?:ram|vram|gpu roi|chuot)\b", text):
         clarification = "Bản thử chưa xếp hạng theo ưu tiên này. Hãy kiểm tra các yêu cầu bắt buộc."
-    scope = "unknown"
+    scope: Literal["laptop", "basket", "unknown"] = "unknown"
     if re.search(r"\b(?:ca bo|ca (?:may|laptop) va (?:chuot|phu kien)|tong cong|tong ngan sach)\b", text):
         scope = "basket"
     elif re.search(r"\b(?:rieng|chi cho) (?:may|laptop)\b", text):

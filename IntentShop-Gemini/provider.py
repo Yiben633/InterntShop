@@ -1,7 +1,7 @@
 """Gemini REST adapter for the local IntentShop demo. No network access on import."""
 import math
-import re
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 

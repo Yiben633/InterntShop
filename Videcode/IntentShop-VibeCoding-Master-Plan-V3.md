@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**46/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**47/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -918,13 +918,13 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### QA-002 · Thiết lập lint, kiểm kiểu và kiểm thử đơn vị
 
-**TODO** · M02 · Kiểm tra nền · Điều kiện đầu vào · QA-001 DONE
+**DONE** · M02 · Kiểm tra nền · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · QA-001 DONE
 
-- [ ] Thiết lập lint, kiểm kiểu và kiểm thử đơn vị. Lưu minh chứng vào `docs/qa/S02/QA-002.md`.
-- [ ] **Đạt khi** · Một lỗi mẫu có chủ đích làm lệnh trả mã khác 0.
-- [ ] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Ghi kết quả quan sát được.
+- [x] Thiết lập lint, kiểm kiểu và kiểm thử đơn vị. Lưu minh chứng vào [QA-002](../docs/qa/S02/QA-002.md).
+- [x] **Đạt khi** · Lỗi mẫu ở lint, unit test và kiểm kiểu đều trả mã khác 0.
+- [x] **Hồi quy** · Hai lượt cài sạch từ lockfile, lint, kiểm kiểu và unit test đều đạt.
 
-**Bằng chứng** · Ca thử, kết quả thực và sai lệch. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [QA-002](../docs/qa/S02/QA-002.md) · Người dùng đã nghiệm thu ngày 2026-12-31. 104/104 unit test đạt, build thành công, hai lượt cài sạch đạt và npm audit báo 0 lỗ hổng.
 **Nếu lỗi** · Giữ bộ kiểm tra từng chạy ổn, tách lỗi mới vào nhánh thử.
 
 <a id="qa-003"></a>

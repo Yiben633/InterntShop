@@ -23,7 +23,7 @@ class WebLockReview(unittest.TestCase):
             contract_dir = workspace / "IntentShop-Gemini"
             contract_dir.mkdir()
             shutil.copyfile(WORKSPACE / "IntentShop-Gemini/openapi.json", contract_dir / "openapi.json")
-            for name in ("package.json", "package-lock.json", "tsconfig.json"):
+            for name in ("package.json", "package-lock.json", "tsconfig.json", "biome.json"):
                 shutil.copyfile(WEB / name, root / name)
             shutil.copyfile(WEB / "next-env.d.ts", root / "next-env.d.ts")
             shutil.copytree(WEB / "app", root / "app")
@@ -51,9 +51,23 @@ class WebLockReview(unittest.TestCase):
                 print(f"npm ci {attempt}/2", flush=True)
                 npm(*install)
                 npm("ls", "--all")
+                npm("run", "lint")
                 npm("run", "typecheck")
                 npm("test")
             print("SHA-256", hashlib.sha256(before).hexdigest(), flush=True)
+            lint_probe = root / "qa-negative-probe.ts"
+            lint_probe.write_text("const unused: number = 1;\n", encoding="utf-8")
+            npm("run", "lint", error="noUnusedVariables")
+            lint_probe.unlink()
+            test_probe = root / "tests" / "qa-negative.test.mjs"
+            test_probe.write_text(
+                'import assert from "node:assert/strict";\n'
+                'import { test } from "node:test";\n'
+                'test("intentional failure probe", () => assert.equal(1, 2));\n',
+                encoding="utf-8",
+            )
+            npm("test", error="intentional failure probe")
+            test_probe.unlink()
             types = root / "lib/api.generated.ts"
             original = types.read_text(encoding="utf-8")
             types.write_text(original, encoding="utf-8", newline="\r\n")

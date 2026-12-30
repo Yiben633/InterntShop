@@ -1,9 +1,9 @@
 """Kiểm cấu trúc kế hoạch và các giả định của bộ mẫu. Chạy ngoại tuyến, chỉ đọc."""
-from pathlib import Path
-from collections import Counter
 import csv
 import re
 import sys
+from collections import Counter
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BUNDLED_PLAN = ROOT / "IntentShop-VibeCoding-Master-Plan-V3.md"

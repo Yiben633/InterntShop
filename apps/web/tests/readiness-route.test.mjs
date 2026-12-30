@@ -3,10 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-const source = await readFile(
-  new URL("../lib/readiness-bridge.ts", import.meta.url),
-  "utf8",
-);
+const source = await readFile(new URL("../lib/readiness-bridge.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,

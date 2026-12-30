@@ -14,8 +14,11 @@ export async function POST(
   if (!port || !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) return unavailable();
 
   const host = request.headers.get("host");
-  if (!host || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
-      request.headers.get("origin") !== `http://${host}`) {
+  if (
+    !host ||
+    !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
+    request.headers.get("origin") !== `http://${host}`
+  ) {
     return new Response(null, { status: 403 });
   }
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {

@@ -1,13 +1,12 @@
 """Offline tests. All provider calls are blocked or replaced by fixtures."""
 import csv
 import json
+import unittest
 from itertools import product
 from pathlib import Path
-import unittest
 from unittest.mock import patch
 
 import httpx
-
 import provider
 from app import Search, app, local_parse, recommend, tokens
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiResponseError, createApiClient, InvalidApiResponse } from "@/lib/api-client";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/api.generated";
+import { ApiResponseError, createApiClient, InvalidApiResponse } from "@/lib/api-client";
 
 type IntentResponse = components["schemas"]["IntentResponse"];
 
@@ -23,7 +23,9 @@ function failure(error: unknown): Extract<PanelState, { status: "error" }> {
   if (error instanceof ApiResponseError) {
     if (error.status === 422 || error.status === 400) {
       return {
-        status: "error", retryable: false, invalid: true,
+        status: "error",
+        retryable: false,
+        invalid: true,
         message: "Hãy kiểm tra lại nội dung, số tiền và đơn vị rồi chỉnh sửa trước khi gửi.",
       };
     }
@@ -36,17 +38,21 @@ function failure(error: unknown): Extract<PanelState, { status: "error" }> {
     };
   }
   return {
-    status: "error", retryable: true,
-    message: error instanceof InvalidApiResponse
-      ? "Không đọc được kết quả phân tích. Vui lòng thử lại."
-      : "Chưa kết nối được với dịch vụ. Hãy kiểm tra kết nối rồi thử lại.",
+    status: "error",
+    retryable: true,
+    message:
+      error instanceof InvalidApiResponse
+        ? "Không đọc được kết quả phân tích. Vui lòng thử lại."
+        : "Chưa kết nối được với dịch vụ. Hãy kiểm tra kết nối rồi thử lại.",
   };
 }
 
 export function IntentRequestPanel() {
   const [text, setText] = useState("");
   const [state, setState] = useState<PanelState>({ status: "empty" });
-  const [databaseReady, setDatabaseReady] = useState<"checking" | "ready" | "unavailable">("checking");
+  const [databaseReady, setDatabaseReady] = useState<"checking" | "ready" | "unavailable">(
+    "checking",
+  );
   const input = useRef<HTMLTextAreaElement>(null);
   const activeController = useRef<AbortController | null>(null);
   const length = Array.from(text).length;
@@ -129,7 +135,11 @@ export function IntentRequestPanel() {
       if (activeController.current !== controller || controller.signal.aborted) return;
       controller.abort();
       activeController.current = null;
-      setState({ status: "error", retryable: true, message: "Phân tích mất quá lâu. Bạn có thể thử lại." });
+      setState({
+        status: "error",
+        retryable: true,
+        message: "Phân tích mất quá lâu. Bạn có thể thử lại.",
+      });
     }, timeoutMs);
     controller.signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 
@@ -174,7 +184,9 @@ export function IntentRequestPanel() {
       <form className="intent-form" onSubmit={handleSubmit}>
         <div className="intent-label">
           <label htmlFor="intent-text">Nhu cầu của bạn</label>
-          <span id="intent-count">{length}/{maxLength} ký tự</span>
+          <span id="intent-count">
+            {length}/{maxLength} ký tự
+          </span>
         </div>
         <textarea
           ref={input}
@@ -204,18 +216,25 @@ export function IntentRequestPanel() {
       </form>
 
       <output className="intent-status" htmlFor="intent-text" aria-live="polite" aria-atomic="true">
-        {state.status === "empty" && !text.trim() && !tooLong && "Chưa có yêu cầu nào. Nhập nhu cầu ở trên để bắt đầu."}
+        {state.status === "empty" &&
+          !text.trim() &&
+          !tooLong &&
+          "Chưa có yêu cầu nào. Nhập nhu cầu ở trên để bắt đầu."}
         {loading && "Đang phân tích nhu cầu của bạn…"}
         {state.status === "ready" && (
           <>
             <strong>Đã nhận nhu cầu.</strong>
             {state.result.question && <span>{state.result.question}</span>}
-            {state.result.warning && <span>Đang dùng phân tích cơ bản. Hãy kiểm tra lại các điều kiện.</span>}
+            {state.result.warning && (
+              <span>Đang dùng phân tích cơ bản. Hãy kiểm tra lại các điều kiện.</span>
+            )}
           </>
         )}
       </output>
       <div className="intent-status intent-status-error" id="intent-error" role="alert">
-        {tooLong ? "Nội dung vượt quá 600 ký tự. Hãy rút gọn trước khi gửi." : failed && state.message}
+        {tooLong
+          ? "Nội dung vượt quá 600 ký tự. Hãy rút gọn trước khi gửi."
+          : failed && state.message}
       </div>
     </section>
   );

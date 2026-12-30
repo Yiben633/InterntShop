@@ -6,10 +6,7 @@ type ReadinessOptions = {
 };
 
 function unavailable() {
-  return Response.json(
-    { ready: false },
-    { status: 503, headers: { "cache-control": "no-store" } },
-  );
+  return Response.json({ ready: false }, { status: 503, headers: { "cache-control": "no-store" } });
 }
 
 export async function forwardReadiness(
@@ -63,10 +60,7 @@ export async function forwardReadiness(
     ) {
       return unavailable();
     }
-    return Response.json(
-      { ready: true },
-      { headers: { "cache-control": "no-store" } },
-    );
+    return Response.json({ ready: true }, { headers: { "cache-control": "no-store" } });
   } catch {
     return unavailable();
   } finally {

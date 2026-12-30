@@ -7,14 +7,24 @@ Chạy các lệnh PowerShell từ thư mục gốc của kho. Các lệnh dư�
 ~~~powershell
 py -B infra/scripts/init_workspace.py
 py -B IntentShop-Gemini/check.py
-py -B -m unittest discover -s infra/tests -v
+if (-not (Test-Path IntentShop-Gemini/.venv/Scripts/python.exe)) { py -3 -m venv IntentShop-Gemini/.venv }
+IntentShop-Gemini/.venv/Scripts/python.exe -m pip install -r IntentShop-Gemini/requirements-dev.txt
 npm --prefix apps/web ci --include=dev --ignore-scripts --no-audit --no-fund
-npm --prefix apps/web run typecheck
+npm --prefix apps/web run check
+IntentShop-Gemini/.venv/Scripts/python.exe -m ruff check apps/api IntentShop-Gemini infra
+IntentShop-Gemini/.venv/Scripts/python.exe -m mypy apps/api
+Push-Location IntentShop-Gemini
+try { .\.venv\Scripts\python.exe -m mypy app.py provider.py run_live.py } finally { Pop-Location }
+IntentShop-Gemini/.venv/Scripts/python.exe -B -m unittest discover -s apps/api/tests -v
+IntentShop-Gemini/.venv/Scripts/python.exe -B infra/tests/run_offline_api.py
+IntentShop-Gemini/.venv/Scripts/python.exe -B -m unittest discover -s infra/tests -v
 ~~~
+
+`npm run check` chạy lint, kiểm kiểu, đối chiếu client API sinh tự động và unit test web. Python dùng Ruff cho lint, mypy cho API và demo, unittest cho API và hạ tầng, cùng runner ngoại tuyến cho API demo. Các phụ thuộc Python phát triển được ghim riêng trong `requirements-dev.txt`; cài `requirements.txt` vẫn chỉ cần thiết cho runtime.
 
 Mẫu API ở gốc kho và trong `IntentShop-Gemini/` dùng cùng bốn biến. Demo đọc `IntentShop-Gemini/.env` cạnh `provider.py`. Kiểm thử ngoại tuyến không cần khóa. Xem [hướng dẫn demo](../IntentShop-Gemini/README.md) khi cần cấu hình API.
 
-Để thử hai lần cài TypeScript, kiểm tra lockfile và thử sai phiên bản trong thư mục tạm, chạy `py -B infra/tests/check_web_lock.py`.
+Để thử hai lần cài web sạch, chạy lint, kiểm kiểu, unit test và thử mã sai trong thư mục tạm, chạy `py -B infra/tests/check_web_lock.py`.
 
 <a id="web-demo"></a>
 

@@ -7,9 +7,6 @@ Create Date: 2026-12-30
 
 from typing import Sequence, Union
 
-from alembic import op
-
-
 revision: str = "db003_baseline"
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None

@@ -14,12 +14,23 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toStrin
 const { ApiResponseError, InvalidApiResponse, createApiClient } = await import(moduleUrl);
 
 const validIntent = {
-  mode: "local", warning: null, requires_confirmation: true, question: null,
+  mode: "local",
+  warning: null,
+  requires_confirmation: true,
+  question: null,
   intent: {
-    amount_vnd: null, budget_op: "none", budget_scope: "unknown",
-    ram_gb: 16, vram_gb: null, weight_g: null,
-    discrete: false, exclude_discrete: false, mouse: false,
-    purposes: [], evidence: [], clarification: null,
+    amount_vnd: null,
+    budget_op: "none",
+    budget_scope: "unknown",
+    ram_gb: 16,
+    vram_gb: null,
+    weight_g: null,
+    discrete: false,
+    exclude_discrete: false,
+    mouse: false,
+    purposes: [],
+    evidence: [],
+    clarification: null,
   },
 };
 
@@ -57,7 +68,12 @@ test("posts recommendation filters to the generated API route", async () => {
   const client = createApiClient({
     fetcher: async (url, init) => {
       observed = { url, init };
-      return jsonResponse({ mode: "keyword", warning: null, items: [], message: "Không tìm thấy." });
+      return jsonResponse({
+        mode: "keyword",
+        warning: null,
+        items: [],
+        message: "Không tìm thấy.",
+      });
     },
   });
   const controller = new AbortController();
@@ -74,16 +90,15 @@ test("cancelled navigation cannot apply a late response to the old screen", asyn
   const controller = new AbortController();
   let releaseResponse;
   const client = createApiClient({
-    fetcher: () => new Promise((resolve) => {
-      releaseResponse = resolve;
-    }),
+    fetcher: () =>
+      new Promise((resolve) => {
+        releaseResponse = resolve;
+      }),
   });
   let screenState = "loading";
-  const request = client
-    .parseIntent({ text: "Laptop" }, controller.signal)
-    .then((result) => {
-      screenState = result.mode;
-    });
+  const request = client.parseIntent({ text: "Laptop" }, controller.signal).then((result) => {
+    screenState = result.mode;
+  });
 
   controller.abort();
   releaseResponse(jsonResponse({ mode: "local" }));
@@ -103,19 +118,30 @@ test("does not start a request with an already aborted signal", async () => {
     },
   });
 
-  await assert.rejects(client.parseIntent({ text: "Laptop" }, controller.signal), { name: "AbortError" });
+  await assert.rejects(client.parseIntent({ text: "Laptop" }, controller.signal), {
+    name: "AbortError",
+  });
   assert.equal(fetchCalled, false);
 });
 
 test("surfaces non-success status with its structured response body", async () => {
-  const errorBody = { error: { code: "CHECK_INPUT", message: "Thiếu điều kiện.", fields: [], request_id: "req-test", retryable: false } };
+  const errorBody = {
+    error: {
+      code: "CHECK_INPUT",
+      message: "Thiếu điều kiện.",
+      fields: [],
+      request_id: "req-test",
+      retryable: false,
+    },
+  };
   const client = createApiClient({
     fetcher: async () => jsonResponse(errorBody, { ok: false, status: 422 }),
   });
 
   await assert.rejects(
     client.parseIntent({ text: "Laptop" }, new AbortController().signal),
-    (error) => error instanceof ApiResponseError && error.status === 422 && error.payload === errorBody,
+    (error) =>
+      error instanceof ApiResponseError && error.status === 422 && error.payload === errorBody,
   );
 });
 
@@ -132,16 +158,24 @@ test("cancellation while reading a response body also rejects the request", asyn
     }),
   });
 
-  await assert.rejects(client.parseIntent({ text: "Laptop" }, controller.signal), { name: "AbortError" });
+  await assert.rejects(client.parseIntent({ text: "Laptop" }, controller.signal), {
+    name: "AbortError",
+  });
 });
 
 test("HTML or empty error responses preserve status without exposing the body", async () => {
-  for (const [status, body] of [[404, "<html>not found</html>"], [503, ""]]) {
+  for (const [status, body] of [
+    [404, "<html>not found</html>"],
+    [503, ""],
+  ]) {
     const client = createApiClient({ fetcher: async () => new Response(body, { status }) });
     await assert.rejects(
       client.parseIntent({ text: "Laptop" }, new AbortController().signal),
-      (error) => error instanceof ApiResponseError && error.status === status &&
-        error.payload === null && error.retryable === (status === 503),
+      (error) =>
+        error instanceof ApiResponseError &&
+        error.status === status &&
+        error.payload === null &&
+        error.retryable === (status === 503),
     );
   }
 });
@@ -156,9 +190,15 @@ test("only transient HTTP errors permit a retry and explicit refusal takes prior
 
 test("malformed successes cannot reach the intent panel", async () => {
   const signal = new AbortController().signal;
-  for (const body of [null, {}, { ...validIntent, intent: {} }, { ...validIntent, question: {} },
-    { ...validIntent, warning: [] }, { ...validIntent, requires_confirmation: false },
-    { ...validIntent, intent: { ...validIntent.intent, amount_vnd: "100" } }]) {
+  for (const body of [
+    null,
+    {},
+    { ...validIntent, intent: {} },
+    { ...validIntent, question: {} },
+    { ...validIntent, warning: [] },
+    { ...validIntent, requires_confirmation: false },
+    { ...validIntent, intent: { ...validIntent.intent, amount_vnd: "100" } },
+  ]) {
     const client = createApiClient({ fetcher: async () => Response.json(body) });
     await assert.rejects(client.parseIntent({ text: "Laptop" }, signal), InvalidApiResponse);
   }
@@ -168,15 +208,27 @@ test("malformed successes cannot reach the intent panel", async () => {
 
 test("a valid zero balance survives and malformed recommendations are rejected", async () => {
   const item = {
-    sku: "L03", name: "Đồi Gió 14", price_vnd: 20_000_000, mouse: null,
-    total_vnd: 20_000_000, budget_left_vnd: 0, facts: ["SSD 1 TB"],
+    sku: "L03",
+    name: "Đồi Gió 14",
+    price_vnd: 20_000_000,
+    mouse: null,
+    total_vnd: 20_000_000,
+    budget_left_vnd: 0,
+    facts: ["SSD 1 TB"],
   };
-  const request = (items) => createApiClient({
-    fetcher: async () => Response.json({ mode: "filters", message: "", warning: null, items }),
-  }).getRecommendations({ confirmed: true }, new AbortController().signal);
+  const request = (items) =>
+    createApiClient({
+      fetcher: async () => Response.json({ mode: "filters", message: "", warning: null, items }),
+    }).getRecommendations({ confirmed: true }, new AbortController().signal);
   assert.deepEqual((await request([item])).items, [item]);
-  for (const invalid of [null, [null], [item, item, item, item], [{ ...item, mouse: {} }],
-    [{ ...item, price_vnd: -1 }], [{ ...item, budget_left_vnd: -1 }]]) {
+  for (const invalid of [
+    null,
+    [null],
+    [item, item, item, item],
+    [{ ...item, mouse: {} }],
+    [{ ...item, price_vnd: -1 }],
+    [{ ...item, budget_left_vnd: -1 }],
+  ]) {
     await assert.rejects(request(invalid), InvalidApiResponse);
   }
 });
@@ -190,6 +242,8 @@ test("abort wins over a late network or JSON decoding failure", async () => {
     };
     const fetcher = phase === "fetch" ? fail : async () => ({ ok: false, status: 503, json: fail });
     const client = createApiClient({ fetcher });
-    await assert.rejects(client.getRecommendations({ confirmed: true }, controller.signal), { name: "AbortError" });
+    await assert.rejects(client.getRecommendations({ confirmed: true }, controller.signal), {
+      name: "AbortError",
+    });
   }
 });
