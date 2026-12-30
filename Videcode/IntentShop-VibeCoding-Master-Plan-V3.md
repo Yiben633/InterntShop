@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**37/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**38/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -780,13 +780,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### BE-003 · Tách kiểm tra sống và kiểm tra kết nối DB
 
-**TODO** · M02 · Khung API · Điều kiện đầu vào · BE-002 DONE
+**DONE** · M02 · Khung API · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · BE-002 DONE
 
-- [ ] Tách kiểm tra sống và kiểm tra kết nối DB. Lưu minh chứng vào `docs/qa/S02/BE-003.md`.
-- [ ] **Đạt khi** · Mất DB làm readiness lỗi, tiến trình vẫn báo sống.
-- [ ] **Hồi quy** · Gọi lại kiểm tra sống và sẵn sàng. Ghi kết quả quan sát được.
+- [x] Tách kiểm tra tiến trình `live` khỏi truy vấn DB trong `ready`. Lưu minh chứng tại [BE-003](../docs/qa/S02/BE-003.md).
+- [x] **Đạt khi** · `SELECT 1` thành công trả readiness 200; thiếu DB hoặc kết nối thất bại trả 503 gọn, live vẫn 200.
+- [x] **Hồi quy** · Kiểm live và ready khi DB hoạt động, cổng DB không có server và chưa cấu hình URL. Ghi kết quả trong [BE-003](../docs/qa/S02/BE-003.md).
+- [x] Đã thử lỗi truy vấn và kiểm tra response không lộ chi tiết kết nối hay traceback.
+- [x] Người dùng đã nghiệm thu BE-003 ngày 2026-12-30.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Health tách biệt và kiểm tra DB đạt trên PostgreSQL sẵn sàng, mất kết nối và thiếu cấu hình. [BE-003](../docs/qa/S02/BE-003.md).
 **Nếu lỗi** · Trở về bộ định tuyến nền và cấu hình trước đó.
 
 <a id="be-004"></a>

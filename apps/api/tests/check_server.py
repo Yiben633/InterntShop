@@ -43,6 +43,9 @@ def main() -> int:
         "INTENTSHOP_AI_MODE",
     ):
         env.pop(name, None)
+    env["DATABASE_URL_DEV"] = ""
+    env["DATABASE_URL_TEST"] = ""
+    env["INTENTSHOP_DB_TARGET"] = "dev"
     env["PYTHON_DOTENV_DISABLED"] = "1"
 
     command = [
@@ -93,13 +96,19 @@ def main() -> int:
         }
         if (live_status, live_body) != (200, {"status": "ok"}):
             raise RuntimeError("Live endpoint returned an unexpected response")
-        if (ready_status, ready_body) != (200, {"status": "ok"}):
-            raise RuntimeError("Ready endpoint returned an unexpected response without DB config")
+        expected_unready = {
+            "detail": {
+                "code": "DATABASE_UNAVAILABLE",
+                "message": "Database is not ready.",
+            }
+        }
+        if (ready_status, ready_body) != (503, expected_unready):
+            raise RuntimeError("Ready endpoint did not return a safe 503 without DB config")
         if (version_status, version_body) != (404, expected_version_error):
             raise RuntimeError("Unsupported API version did not return its controlled 404")
         if process.poll() is not None:
             raise RuntimeError("Uvicorn exited after serving health requests")
-        print("PASS · Uvicorn HTTP · live 200 · ready 200 without DB URLs · v9 controlled 404")
+        print("PASS · Uvicorn HTTP · live 200 · ready 503 without DB URLs · v9 controlled 404")
         return 0
     finally:
         if process.poll() is None:

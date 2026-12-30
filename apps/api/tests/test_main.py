@@ -1,10 +1,15 @@
-"""Offline contract tests for the BE-001 API scaffold."""
+"""Offline contract tests for BE-001 and BE-003 health behavior."""
 
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
+from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
@@ -22,13 +27,63 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
 
-    async def test_live_and_ready_return_small_success_payloads(self) -> None:
-        for path in ("/api/v1/health/live", "/api/v1/health/ready"):
-            with self.subTest(path=path):
-                response = await self.client.get(path)
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json(), {"status": "ok"})
-                self.assertTrue(response.headers["content-type"].startswith("application/json"))
+    async def test_liveness_returns_ok_without_database_configuration(self) -> None:
+        with patch("app.database.load_database_settings", return_value={}):
+            response = await self.client.get("/api/v1/health/live")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        self.assertTrue(response.headers["content-type"].startswith("application/json"))
+
+    async def test_readiness_returns_ok_when_database_query_succeeds(self) -> None:
+        engine = create_engine(
+            "sqlite+pysqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        factory = sessionmaker(bind=engine, class_=Session)
+        try:
+            with patch("app.database.get_session_factory", return_value=factory):
+                response = await self.client.get("/api/v1/health/ready")
+        finally:
+            engine.dispose()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    async def test_readiness_returns_safe_503_without_database_configuration(self) -> None:
+        with patch("app.database.load_database_settings", return_value={}):
+            response = await self.client.get("/api/v1/health/ready")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {
+                "detail": {
+                    "code": "DATABASE_UNAVAILABLE",
+                    "message": "Database is not ready.",
+                }
+            },
+        )
+        self.assertNotIn("Traceback", response.text)
+
+    async def test_liveness_stays_ok_when_database_query_fails(self) -> None:
+        class FailingSession(Session):
+            def execute(self, statement, *args, **kwargs):
+                raise OperationalError(
+                    "SELECT 1", {}, RuntimeError("private-database-detail")
+                )
+
+        factory = sessionmaker(class_=FailingSession)
+        with patch("app.database.get_session_factory", return_value=factory):
+            live = await self.client.get("/api/v1/health/live")
+            ready = await self.client.get("/api/v1/health/ready")
+
+        self.assertEqual(live.status_code, 200)
+        self.assertEqual(live.json(), {"status": "ok"})
+        self.assertEqual(ready.status_code, 503)
+        self.assertNotIn("private-database-detail", ready.text)
+        self.assertNotIn("Traceback", ready.text)
 
     async def test_unsupported_versions_return_controlled_404(self) -> None:
         for path in (
@@ -76,6 +131,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             set(document["paths"]),
             {"/api/v1/health/live", "/api/v1/health/ready"},
         )
+        self.assertIn("503", document["paths"]["/api/v1/health/ready"]["get"]["responses"])
 
     async def test_api_docs_are_available(self) -> None:
         response = await self.client.get("/docs")

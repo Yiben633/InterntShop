@@ -1,4 +1,5 @@
 """Run S02 regressions on a fresh Compose project. No user .env or existing volumes."""
+import asyncio
 import os
 import socket
 import subprocess
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import psycopg
 from alembic import command
 from alembic.config import Config
@@ -21,6 +23,7 @@ from sqlalchemy.engine import make_url
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
 from app.database import get_db
+from app.main import app
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
@@ -220,6 +223,48 @@ class DatabaseReview(unittest.TestCase):
                 self.env["DATABASE_MIGRATION_URL_TEST"], connect_timeout=5, autocommit=True
             ) as migration_connection:
                 migration_connection.execute(f"DROP TABLE public.{probe}")
+
+    def test_be003_readiness_tracks_database_availability(self):
+        async def health_responses():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                live = await client.get("/api/v1/health/live")
+                ready = await client.get("/api/v1/health/ready")
+                return live.status_code, live.json(), ready.status_code, ready.json()
+
+        available_settings = {**self.env, "INTENTSHOP_DB_TARGET": "test"}
+        with patch.dict(os.environ, available_settings):
+            available = asyncio.run(health_responses())
+        self.assertEqual(available, (200, {"status": "ok"}, 200, {"status": "ok"}))
+
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            closed_port = listener.getsockname()[1]
+        unavailable_settings = {
+            **self.env,
+            "INTENTSHOP_DB_TARGET": "test",
+            "POSTGRES_PORT": str(closed_port),
+        }
+        unavailable_settings["DATABASE_URL_TEST"] = make_url(
+            self.env["DATABASE_URL_TEST"]
+        ).set(port=closed_port).render_as_string(hide_password=False)
+        with patch.dict(os.environ, unavailable_settings):
+            unavailable = asyncio.run(health_responses())
+        self.assertEqual(unavailable[0:2], (200, {"status": "ok"}))
+        self.assertEqual(
+            unavailable[2:],
+            (
+                503,
+                {
+                    "detail": {
+                        "code": "DATABASE_UNAVAILABLE",
+                        "message": "Database is not ready.",
+                    }
+                },
+            ),
+        )
 
     def test_db004_vector_preflight(self):
         error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")

@@ -97,7 +97,11 @@ def resolve_database_url(settings: Mapping[str, str]) -> URL:
 
 @lru_cache(maxsize=2)
 def _session_factory_for_url(url: URL) -> sessionmaker[Session]:
-    engine = create_engine(url, pool_pre_ping=True)
+    engine = create_engine(
+        url,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 5},
+    )
     return sessionmaker(
         bind=engine,
         class_=Session,
