@@ -52,6 +52,16 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 Exit code 2 nghĩa là extension không có trong image, chưa bật trong database hoặc kiểu/toán tử khoảng cách `vector` chưa dùng được. Lệnh chỉ đọc catalog và thử phép tính vector; nó không cài extension, không chạy `CREATE EXTENSION` và không tạo chỉ mục. Chỉ tiếp tục lập chỉ mục khi preflight báo `PASS` cho DB đích.
 
+## Diễn tập backup/restore
+
+Lệnh sau tạo custom archive của DB test, khôi phục vào database tạm có tên riêng, so version cùng một probe row, rồi xóa archive, database tạm và probe khỏi nguồn:
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/backup-restore-test.sh
+~~~
+
+Nguồn luôn là `POSTGRES_DB_TEST`; script thêm một probe tạm, xác nhận bản phục hồi rồi xóa probe. Nó không reset hoặc phục hồi đè lên DB test, dev hay database tạm đã tồn tại. Đây là rehearsal cho một database; backup cluster, roles hoặc lưu archive dài hạn không thuộc DB-005.
+
 ## Làm mới database test
 
 Lệnh này chỉ drop và tạo lại database mà `POSTGRES_DB_TEST` chỉ tới. Script từ chối chạy nếu tên test bằng tên dev. Volume PostgreSQL vẫn giữ nguyên.
@@ -67,4 +77,4 @@ Dùng `docker compose down` để dừng mà giữ volume. Không thêm `-v` và
 
 ## Bằng chứng và phạm vi
 
-[DB-001](../docs/qa/S02/DB-001.md) và [DB-002](../docs/qa/S02/DB-002.md) ghi kết quả chạy trên PostgreSQL. Kết quả readiness ở T01 thuộc lượt kiểm thử riêng sau khi có ứng dụng và DB-005.
+[DB-001](../docs/qa/S02/DB-001.md), [DB-002](../docs/qa/S02/DB-002.md), [DB-003](../docs/qa/S02/DB-003.md), [DB-004](../docs/qa/S02/DB-004.md) và [DB-005](../docs/qa/S02/DB-005.md) ghi kết quả trên PostgreSQL. Kết quả readiness ở T01 thuộc lượt kiểm thử riêng sau khi có ứng dụng.

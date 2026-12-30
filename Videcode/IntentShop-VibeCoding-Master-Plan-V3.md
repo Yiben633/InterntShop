@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**29/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**30/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -656,13 +656,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### DB-005 · Diễn tập sao lưu và phục hồi DB thử
 
-**TODO** · M02 · Cơ sở dữ liệu thử · Điều kiện đầu vào · DB-004 DONE
+**DONE** · M02 · Cơ sở dữ liệu thử · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · DB-004 DONE
 
-- [ ] Diễn tập sao lưu và phục hồi DB thử. Lưu minh chứng vào `docs/qa/S02/DB-005.md`.
-- [ ] **Đạt khi** · Bản sao mới có cùng dữ liệu kiểm chứng, nguồn giữ nguyên.
-- [ ] **Hồi quy** · Tạo lại DB thử từ rỗng và đối chiếu phiên bản schema. Ghi kết quả quan sát được.
+- [x] Diễn tập sao lưu và phục hồi DB thử. Lưu minh chứng vào [DB-005](../docs/qa/S02/DB-005.md) và lệnh rehearsal tại [infra/README.md](../infra/README.md).
+- [x] **Đạt khi** · Bản sao mới có cùng dữ liệu kiểm chứng, nguồn giữ nguyên.
+- [x] **Hồi quy** · Tạo lại DB thử từ rỗng, áp lại quyền DB-002, chạy DB-003 và đối chiếu version schema.
+- [x] Người dùng đã nghiệm thu DB-005 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/DB-005.md).
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Bản phục hồi khớp dữ liệu kiểm chứng, DB nguồn nguyên vẹn; archive tạm đã được dọn. [DB-005](../docs/qa/S02/DB-005.md).
 **Nếu lỗi** · Gỡ thay đổi trên DB dùng một lần, giữ nguyên volume có sẵn.
 
 **Cấu trúc kho** · OPS-001 đến OPS-005

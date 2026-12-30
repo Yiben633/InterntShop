@@ -226,6 +226,18 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("exit 2", probe)
         self.assertNotRegex(probe, r"(?i)CREATE\s+(?:UNIQUE\s+)?INDEX")
 
+    def test_db005_backup_restore_uses_a_separate_database_and_cleans_up(self):
+        rehearsal = (trace.ROOT / "infra" / "scripts" / "backup-restore-test.sh").read_text(encoding="utf-8")
+        guide = (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("pg_dump --format=custom", rehearsal)
+        self.assertIn("pg_restore --exit-on-error", rehearsal)
+        self.assertIn("restore_database=\"db005_restore_$$\"", rehearsal)
+        self.assertIn("source_oid_after", rehearsal)
+        self.assertIn("source_probe_after", rehearsal)
+        self.assertIn("dropdb --if-exists --force", rehearsal)
+        self.assertIn("backup-restore-test.sh", guide)
+        self.assertNotIn("docker compose down -v", guide)
+
     def test_arc_intent_and_sources(self):
         spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
         example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])
