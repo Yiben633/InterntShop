@@ -2,27 +2,40 @@
 
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
 from time import perf_counter
-from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
+from fastapi.routing import iter_route_contexts
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import get_route_path
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.health import router as health_router
-from app.errors import ErrorDetail, ErrorEnvelope, ErrorField
-from app.structured_logging import create_access_logger
+from app.database import dispose_database_engines
+from app.errors import (
+    REQUEST_ID_DOC,
+    REQUEST_ID_HEADER,
+    ErrorDetail,
+    ErrorEnvelope,
+    ErrorField,
+    validation_fields,
+)
+from app.structured_logging import (
+    create_access_logger,
+    install_access_filter,
+    send_response_start,
+)
 
 API_VERSION = "v1"
 _VERSION_PATH = re.compile(r"^/api/(v[^/]+)(?:/|$)")
-_REQUEST_ID_HEADER = "X-Request-ID"
-_ERROR_RESPONSES = {
-    status: {"model": ErrorEnvelope}
-    for status in (400, 401, 403, 404, 405, 409, 422, 429, 500, 503)
-}
+_INTERNAL_ERROR = ("INTERNAL_ERROR", "An unexpected error occurred.")
+_PUBLIC_HEADERS = {401: "www-authenticate", 405: "allow", 429: "retry-after", 503: "retry-after"}
 _HTTP_ERRORS = {
     400: ("BAD_REQUEST", "The request could not be processed."),
     401: ("UNAUTHENTICATED", "Authentication is required."),
@@ -34,15 +47,6 @@ _HTTP_ERRORS = {
     429: ("RATE_LIMITED", "Too many requests. Try again later."),
     503: ("DEPENDENCY_UNAVAILABLE", "A required service is not ready."),
 }
-_VALIDATION_SOURCES = {"body", "query", "path", "header", "cookie"}
-
-
-def _request_id(request: Request) -> str:
-    request_id = getattr(request.state, "request_id", None)
-    if request_id is None:
-        request_id = uuid4().hex
-        request.state.request_id = request_id
-    return request_id
 
 
 def _error_response(
@@ -53,9 +57,9 @@ def _error_response(
     message: str,
     retryable: bool = False,
     fields: list[ErrorField] | None = None,
-    headers: dict[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
-    request_id = _request_id(request)
+    request_id = request.state.request_id
     payload = ErrorEnvelope(
         error=ErrorDetail(
             code=code,
@@ -65,8 +69,13 @@ def _error_response(
             fields=fields,
         )
     )
-    response_headers = dict(headers or {})
-    response_headers[_REQUEST_ID_HEADER] = request_id
+    response_headers = {
+        name: value
+        for name, value in (headers or {}).items()
+        if name.lower() == _PUBLIC_HEADERS.get(status_code)
+        and value.isascii()
+        and value.isprintable()
+    }
     return JSONResponse(
         status_code=status_code,
         content=payload.model_dump(mode="json", exclude_none=True),
@@ -74,19 +83,79 @@ def _error_response(
     )
 
 
-def _validation_fields(errors: list[dict[str, Any]]) -> list[ErrorField]:
-    fields: list[ErrorField] = []
-    for error in errors[:20]:
-        location = list(error.get("loc", ()))
-        if location and location[0] in _VALIDATION_SOURCES:
-            location.pop(0)
-        path = "".join(
-            "/" + str(part).replace("~", "~0").replace("/", "~1")
-            for part in location
-        ) or "/"
-        code = "REQUIRED" if error.get("type") == "missing" else "INVALID_FIELD"
-        fields.append(ErrorField(path=path, code=code))
-    return fields
+class _RequestMiddleware:
+    """Correlate each response with exactly one log, including failed requests."""
+
+    def __init__(self, app: ASGIApp, api: FastAPI, logger: logging.Logger) -> None:
+        self.app = app
+        self.logger = logger
+        # Included routes expose the unprefixed path in scope["route"].
+        self.templates = {
+            id(ctx.original_route): ctx.path_format for ctx in iter_route_contexts(api.routes)
+        }
+        install_access_filter()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = perf_counter()
+        request = Request(scope)
+        request_id = request.state.request_id = uuid4().hex
+        status = None
+        failed = False
+
+        async def send_with_id(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                MutableHeaders(scope=message)[REQUEST_ID_HEADER] = request_id
+                await send_response_start(send, message)
+            else:
+                await send(message)
+
+        try:
+            match = _VERSION_PATH.match(get_route_path(scope))
+            if match and match.group(1) != API_VERSION:
+                response = _error_response(
+                    request,
+                    status_code=404,
+                    code="UNSUPPORTED_API_VERSION",
+                    message="The requested API version is not supported.",
+                )
+                await response(scope, receive, send_with_id)
+            else:
+                await self.app(scope, receive, send_with_id)
+        except Exception:  # noqa: BLE001 - final HTTP boundary, never expose exception text
+            # Starlette's outer error handler re-raises the original exception to Uvicorn.
+            failed = True
+            if status is not None:
+                # An interrupted stream cannot be replaced with a second response.
+                raise RuntimeError("API response interrupted") from None
+            code, message = _INTERNAL_ERROR
+            response = _error_response(request, status_code=500, code=code, message=message)
+            await response(scope, receive, send_with_id)
+        finally:
+            self.logger.log(
+                logging.ERROR if failed or status is None or status >= 500 else logging.INFO,
+                "http_request",
+                extra={
+                    "request_id": request_id,
+                    "method": request.method,
+                    "route": self.templates.get(id(scope.get("route")), "unmatched"),
+                    "status_code": status or 500,
+                    "duration_ms": (perf_counter() - started) * 1000,
+                },
+            )
+
+
+@asynccontextmanager
+async def _lifespan(_api: FastAPI) -> AsyncGenerator[None, None]:
+    try:
+        yield
+    finally:
+        dispose_database_engines()
 
 
 def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
@@ -96,50 +165,13 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
         version="0.1.0",
         description="Versioned API for the IntentShop application.",
         redoc_url=None,
-        responses=_ERROR_RESPONSES,
+        lifespan=_lifespan,
+        responses={500: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
     )
     application.include_router(health_router, prefix=f"/api/{API_VERSION}")
-    access_logger = logger if logger is not None else create_access_logger()
-    application.state.access_logger = access_logger
-    logging.getLogger("uvicorn.access").disabled = True
-
-    @application.middleware("http")
-    async def request_id_and_api_version(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        """Assign a request ID, reject unsupported versions, and log safe metadata."""
-        started = perf_counter()
-        request.state.request_id = uuid4().hex
-        status_code = 500
-        try:
-            match = _VERSION_PATH.match(request.url.path)
-            if match and match.group(1) != API_VERSION:
-                response = _error_response(
-                    request,
-                    status_code=404,
-                    code="UNSUPPORTED_API_VERSION",
-                    message="The requested API version is not supported.",
-                )
-            else:
-                response = await call_next(request)
-            status_code = response.status_code
-            response.headers[_REQUEST_ID_HEADER] = request.state.request_id
-            return response
-        finally:
-            route = request.scope.get("route")
-            route_path = getattr(route, "path", "unmatched")
-            access_logger.info(
-                "http_request",
-                extra={
-                    "event": "http_request",
-                    "request_id": request.state.request_id,
-                    "method": request.method,
-                    "route": route_path,
-                    "status_code": status_code,
-                    "duration_ms": (perf_counter() - started) * 1000,
-                },
-            )
+    application.add_middleware(
+        _RequestMiddleware, api=application, logger=logger or create_access_logger()
+    )
 
     @application.exception_handler(RequestValidationError)
     async def request_validation_error(
@@ -151,17 +183,15 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             status_code=422,
             code="VALIDATION_ERROR",
             message="The request contains invalid fields.",
-            fields=_validation_fields(exception.errors()),
+            fields=validation_fields(request, exception.errors()),
         )
 
     @application.exception_handler(StarletteHTTPException)
-    async def http_error(
-        request: Request, exception: StarletteHTTPException
-    ) -> JSONResponse:
+    async def http_error(request: Request, exception: StarletteHTTPException) -> JSONResponse:
         """Map HTTP errors to safe, stable public messages."""
         code, message = _HTTP_ERRORS.get(
             exception.status_code,
-            ("BAD_REQUEST", "The request could not be processed."),
+            _INTERNAL_ERROR if exception.status_code >= 500 else _HTTP_ERRORS[400],
         )
         retryable = exception.status_code in {429, 503}
         if (
@@ -178,16 +208,6 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             message=message,
             retryable=retryable,
             headers=exception.headers,
-        )
-
-    @application.exception_handler(Exception)
-    async def internal_error(request: Request, _exception: Exception) -> JSONResponse:
-        """Hide exception text and tracebacks from clients."""
-        return _error_response(
-            request,
-            status_code=500,
-            code="INTERNAL_ERROR",
-            message="An unexpected error occurred.",
         )
 
     return application

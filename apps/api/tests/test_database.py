@@ -3,13 +3,14 @@
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -18,10 +19,13 @@ sys.path.insert(0, str(API_ROOT))
 
 from app.database import (
     DatabaseConfigurationError,
+    dispose_database_engines,
     get_db,
+    get_session_factory,
     load_database_settings,
     resolve_database_url,
 )
+from app.main import create_app
 
 
 def valid_settings() -> dict[str, str]:
@@ -32,9 +36,7 @@ def valid_settings() -> dict[str, str]:
         "POSTGRES_MIGRATION_USER": "intentshop_migrator",
         "POSTGRES_DB_DEV": "intentshop_dev",
         "POSTGRES_DB_TEST": "intentshop_test",
-        "DATABASE_URL_DEV": (
-            "postgresql://intentshop_app:dev-pass@127.0.0.1:55432/intentshop_dev"
-        ),
+        "DATABASE_URL_DEV": ("postgresql://intentshop_app:dev-pass@127.0.0.1:55432/intentshop_dev"),
         "DATABASE_URL_TEST": (
             "postgresql://intentshop_app:test-pass@127.0.0.1:55432/intentshop_test"
         ),
@@ -63,9 +65,9 @@ def create_probe_app() -> FastAPI:
 
     @app.get("/probe/values")
     def probe_values(session: Session = Depends(get_db)) -> dict[str, list[str]]:  # noqa: B008
-        values = session.execute(
-            text("SELECT value FROM be002_probe ORDER BY value")
-        ).scalars().all()
+        values = (
+            session.execute(text("SELECT value FROM be002_probe ORDER BY value")).scalars().all()
+        )
         return {"values": list(values)}
 
     return app
@@ -99,6 +101,23 @@ class DatabaseConfigurationTests(unittest.TestCase):
 
         self.assertEqual(settings["POSTGRES_PORT"], "55433")
         self.assertEqual(settings["MODE"], "local")
+
+    def test_interpolated_urls_use_the_process_port_for_both_targets(self) -> None:
+        example = API_ROOT.parents[1] / "infra/.env.example"
+        settings = load_database_settings(example, {"POSTGRES_PORT": "56012"})
+        for target in ("dev", "test"):
+            url = resolve_database_url({**settings, "INTENTSHOP_DB_TARGET": target})
+            self.assertEqual(url.port, 56012)
+            self.assertEqual(url.database, f"intentshop_{target}")
+
+    def test_disabled_or_unreadable_env_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_bytes(b"\xffnot-utf8")
+            with self.assertRaises(DatabaseConfigurationError):
+                load_database_settings(env_file, {})
+            process = {"PYTHON_DOTENV_DISABLED": "1"}
+            self.assertEqual(load_database_settings(env_file, process), process)
 
     def test_missing_or_invalid_target_is_rejected(self) -> None:
         settings = valid_settings()
@@ -138,11 +157,75 @@ class DatabaseConfigurationTests(unittest.TestCase):
             resolve_database_url(settings)
 
     def test_connection_query_cannot_override_target(self) -> None:
-        settings = valid_settings()
-        settings["DATABASE_URL_DEV"] += "?host=elsewhere"
+        for key in ("host", "user", "password", "dbname", "options", "port", "connect_timeout"):
+            settings = valid_settings()
+            settings["DATABASE_URL_DEV"] += f"?{key}=elsewhere"
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(DatabaseConfigurationError, "connection override"),
+            ):
+                resolve_database_url(settings)
 
-        with self.assertRaisesRegex(DatabaseConfigurationError, "connection override"):
-            resolve_database_url(settings)
+    def test_target_cannot_alias_the_other_database_or_a_system_database(self) -> None:
+        for target, other in (("dev", "test"), ("test", "dev")):
+            for database in (f"intentshop_{other}", "postgres", "template0", "template1"):
+                settings = valid_settings()
+                settings["INTENTSHOP_DB_TARGET"] = target
+                settings["POSTGRES_DB_" + target.upper()] = database
+                key = "DATABASE_URL_" + target.upper()
+                settings[key] = settings[key].rsplit("/", 1)[0] + "/" + database
+                with (
+                    self.subTest(target=target, database=database),
+                    self.assertRaises(DatabaseConfigurationError),
+                ):
+                    resolve_database_url(settings)
+
+    def test_invalid_host_port_or_privileged_app_role(self) -> None:
+        for server in ("", "localhost:0", "LOCALHOST:5432", "127.0.0.1:65536"):
+            settings = valid_settings()
+            settings["DATABASE_URL_DEV"] = settings["DATABASE_URL_DEV"].replace(
+                "127.0.0.1:55432", server
+            )
+            with self.subTest(server=server), self.assertRaises(DatabaseConfigurationError):
+                resolve_database_url(settings)
+        for role in ("intentshop", "intentshop_migrator", "postgres", "Bad Role"):
+            settings = valid_settings()
+            settings["POSTGRES_APP_USER"] = role
+            settings["DATABASE_URL_DEV"] = settings["DATABASE_URL_DEV"].replace(
+                "intentshop_app", role
+            )
+            with self.subTest(role=role), self.assertRaises(DatabaseConfigurationError):
+                resolve_database_url(settings)
+
+
+class EngineLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_creation_rotation_and_shutdown_dispose_pools(self) -> None:
+        settings = valid_settings()
+        engines = [Mock(spec=Engine) for _ in range(3)]
+        app = create_app()
+        dispose_database_engines()
+        self.addCleanup(dispose_database_engines)
+        with (
+            patch("app.database.load_database_settings", return_value=settings),
+            patch("app.database.create_engine", side_effect=engines) as build,
+        ):
+            async with app.router.lifespan_context(app):
+                build.assert_not_called()
+                with ThreadPoolExecutor(4) as pool:
+                    factories = [pool.submit(get_session_factory) for _ in range(8)]
+                self.assertEqual(len({f.result() for f in factories}), 1)
+                build.assert_called_once()
+                settings["INTENTSHOP_DB_TARGET"] = "test"
+                get_session_factory()
+                settings["DATABASE_URL_TEST"] = settings["DATABASE_URL_TEST"].replace(
+                    "test-pass", "rotated"
+                )
+                get_session_factory()
+                engines[0].dispose.assert_called_once()
+                engines[1].dispose.assert_not_called()
+                engines[2].dispose.assert_not_called()
+            for engine in engines:
+                engine.dispose.assert_called_once()
 
 
 class RequestSessionTests(unittest.IsolatedAsyncioTestCase):
@@ -153,18 +236,21 @@ class RequestSessionTests(unittest.IsolatedAsyncioTestCase):
             poolclass=StaticPool,
         )
         with self.engine.begin() as connection:
-            connection.execute(
-                text("CREATE TABLE be002_probe (value TEXT PRIMARY KEY)")
-            )
-
-        self.sessions: list[Session] = []
-        observed_sessions = self.sessions
+            connection.execute(text("CREATE TABLE be002_probe (value TEXT PRIMARY KEY)"))
 
         class TrackingSession(Session):
+            closed = False
+
             def __init__(self, *args, **kwargs) -> None:
                 super().__init__(*args, **kwargs)
                 observed_sessions.append(self)
 
+            def close(self) -> None:
+                super().close()
+                self.closed = True
+
+        observed_sessions: list[TrackingSession] = []
+        self.sessions = observed_sessions
         self.session_factory = sessionmaker(
             bind=self.engine,
             class_=TrackingSession,
@@ -190,6 +276,7 @@ class RequestSessionTests(unittest.IsolatedAsyncioTestCase):
     def assert_distinct_closed_sessions(self, expected_count: int) -> None:
         self.assertEqual(len(self.sessions), expected_count)
         self.assertEqual(len({id(session) for session in self.sessions}), expected_count)
+        self.assertTrue(all(session.closed for session in self.sessions))
         self.assertTrue(all(not session.in_transaction() for session in self.sessions))
 
     async def test_failed_request_rolls_back_before_the_next_request(self) -> None:

@@ -1,4 +1,4 @@
-"""Start Uvicorn locally and verify HTTP and private-data-safe JSON logs."""
+"""Check the production Uvicorn entry point and a separate app with a failing handler."""
 
 import json
 import os
@@ -8,178 +8,164 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from tempfile import TemporaryDirectory
+
+import httpx
 
 API_ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE_ROOT = API_ROOT.parents[1]
+LIVE = "/api/v1/health/live"
+READY = "/api/v1/health/ready"
 
 
-def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
+def run_probe(port: int) -> None:
+    """Build before Uvicorn configures logging. This route only exists in the test child."""
+    import uvicorn
+
+    sys.path.insert(0, str(API_ROOT))
+    from app.main import create_app
+
+    api = create_app()
+
+    @api.post("/api/v1/_probe/{key}")
+    async def probe(key: str, payload: dict[str, str]) -> None:
+        raise RuntimeError(payload["chat"])
+
+    uvicorn.run(api, host="127.0.0.1", port=port)
 
 
-def fetch_json(url: str) -> tuple[int, dict, str | None]:
-    try:
-        with urlopen(url, timeout=1) as response:
-            return response.status, json.loads(response.read()), response.headers.get("X-Request-ID")
-    except HTTPError as error:
-        return error.code, json.loads(error.read()), error.headers.get("X-Request-ID")
+def check_http(client: httpx.Client, process: subprocess.Popen, *, probe: bool) -> dict:
+    expected = {}
 
-
-def main() -> int:
-    port = free_port()
-    base_url = f"http://127.0.0.1:{port}"
-    env = os.environ.copy()
-    for name in (
-        "DATABASE_URL_DEV",
-        "DATABASE_URL_TEST",
-        "DATABASE_MIGRATION_URL_DEV",
-        "DATABASE_MIGRATION_URL_TEST",
-        "GEMINI_API_KEY",
-        "GEMINI_INTENT_MODEL",
-        "GEMINI_EMBEDDING_MODEL",
-        "INTENTSHOP_AI_MODE",
-    ):
-        env.pop(name, None)
-    env["DATABASE_URL_DEV"] = ""
-    env["DATABASE_URL_TEST"] = ""
-    env["INTENTSHOP_DB_TARGET"] = "dev"
-    env["PYTHON_DOTENV_DISABLED"] = "1"
-
-    command = [
-        sys.executable,
-        "-m",
-        "uvicorn",
-        "app.main:app",
-        "--app-dir",
-        str(API_ROOT),
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(port),
-    ]
-    process = subprocess.Popen(
-        command,
-        cwd=WORKSPACE_ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    try:
-        deadline = time.monotonic() + 30
-        while True:
-            if process.poll() is not None:
-                output = process.stdout.read() if process.stdout else ""
-                raise RuntimeError(f"Uvicorn exited during startup. Output: {output}")
-            try:
-                live_status, live_body, live_request_id = fetch_json(
-                    f"{base_url}/api/v1/health/live"
-                )
-                if live_status == 200:
-                    break
-            except (OSError, URLError):
-                pass
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Uvicorn did not become ready within 30 seconds")
-            time.sleep(0.05)
-
-        ready_status, ready_body, ready_request_id = fetch_json(
-            f"{base_url}/api/v1/health/ready"
-        )
-        version_status, version_body, version_request_id = fetch_json(
-            f"{base_url}/api/v9/health/live"
-        )
-        private_status, private_body, private_request_id = fetch_json(
-            f"{base_url}/api/v1/no-such-route?password=UVICORN-ACCESS-PRIVATE-SENTINEL"
-        )
-        if (live_status, live_body) != (200, {"status": "ok"}):
-            raise RuntimeError("Live endpoint returned an unexpected response")
-        if not re.fullmatch(r"[0-9a-f]{32}", live_request_id or ""):
-            raise RuntimeError("Live response did not include a server request ID")
-        ready_error = ready_body.get("error", {})
+    def check(response: httpx.Response, status: int, template: str, code: str = "") -> None:
+        request_id = response.headers.get("x-request-id", "")
+        if not re.fullmatch(r"[0-9a-f]{32}", request_id) or request_id in expected:
+            raise RuntimeError("Missing or reused request ID")
         if (
-            ready_status != 503
-            or ready_error.get("code") != "DATABASE_UNAVAILABLE"
-            or ready_error.get("retryable") is not True
-            or ready_error.get("request_id") != ready_request_id
-            or not re.fullmatch(r"[0-9a-f]{32}", ready_request_id or "")
-            or "Traceback" in str(ready_body)
+            response.status_code != status
+            or "PRIVATE-" in response.text
+            or "Traceback" in response.text
         ):
-            raise RuntimeError("Ready endpoint did not return a safe 503 without DB config")
-        version_error = version_body.get("error", {})
-        if (
-            version_status != 404
-            or version_error.get("code") != "UNSUPPORTED_API_VERSION"
-            or version_error.get("request_id") != version_request_id
-            or not re.fullmatch(r"[0-9a-f]{32}", version_request_id or "")
-            or version_error.get("retryable") is not False
-            or version_error.get("message") != "The requested API version is not supported."
-        ):
-            raise RuntimeError("Unsupported API version did not return its controlled 404")
-        private_error = private_body.get("error", {})
-        if (
-            private_status != 404
-            or private_error.get("code") != "NOT_FOUND"
-            or private_error.get("request_id") != private_request_id
-            or not re.fullmatch(r"[0-9a-f]{32}", private_request_id or "")
-        ):
-            raise RuntimeError("Unknown route did not return its controlled 404")
-        if process.poll() is not None:
-            raise RuntimeError("Uvicorn exited after serving health requests")
-        process.terminate()
-        try:
-            process_output = process.communicate(timeout=5)[0]
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process_output = process.communicate(timeout=5)[0]
-        log_records = []
-        for line in process_output.splitlines():
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(record, dict) and record.get("event") == "http_request":
-                log_records.append(record)
-
-        expected_logs = {
-            live_request_id: ("GET", 200),
-            ready_request_id: ("GET", 503),
-            version_request_id: ("GET", 404),
-            private_request_id: ("GET", 404),
-        }
-        logs_by_id = {record.get("request_id"): record for record in log_records}
-        for request_id, (method, status) in expected_logs.items():
-            record = logs_by_id.get(request_id)
+            raise RuntimeError("Unexpected or unsafe HTTP response")
+        if code:
+            error = response.json().get("error", {})
             if (
-                record is None
-                or record.get("method") != method
-                or record.get("status_code") != status
-                or not isinstance(record.get("duration_ms"), (int, float))
+                error.get("request_id") != request_id
+                or error.get("code") != code
+                or error.get("retryable") is not (status in {429, 503})
             ):
-                raise RuntimeError("Uvicorn did not emit the expected JSON request log")
-        if "UVICORN-ACCESS-PRIVATE-SENTINEL" in process_output:
-            raise RuntimeError("Uvicorn access log exposed a private query value")
-        print("PASS · Uvicorn HTTP + JSON logs · live 200 · ready 503 · private query redacted")
-        return 0
-    finally:
-        if process.poll() is None:
-            process.terminate()
+                raise RuntimeError("Incorrect error contract")
+        elif response.json() != {"status": "ok"}:
+            raise RuntimeError("Unexpected live response")
+        expected[request_id] = (response.request.method, template, status)
+
+    deadline = time.monotonic() + 30
+    while process.poll() is None:
+        try:
+            live = client.get(LIVE)
+            break
+        except httpx.ConnectError:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Uvicorn failed to start within 30 seconds") from None
+            time.sleep(0.05)
+    else:
+        raise RuntimeError("Uvicorn exited during startup")
+    check(live, 200, LIVE)
+    check(client.get(READY), 503, READY, "DATABASE_UNAVAILABLE")
+    check(client.get("/api/v9/health/live"), 404, "unmatched", "UNSUPPORTED_API_VERSION")
+    check(client.get("/api/v1/PRIVATE-path?password=PRIVATE-query"), 404, "unmatched", "NOT_FOUND")
+    if probe:
+        failed = client.post(
+            "/api/v1/_probe/PRIVATE-key?password=PRIVATE-query",
+            headers={"Cookie": "session=PRIVATE-cookie", "Authorization": "Bearer PRIVATE-auth"},
+            json={"chat": "PRIVATE-chat", "password": "PRIVATE-password"},
+        )
+        check(failed, 500, "/api/v1/_probe/{key}", "INTERNAL_ERROR")
+        check(client.get(LIVE), 200, LIVE)
+    return expected
+
+
+def check_server(*, probe: bool) -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("DATABASE_", "GEMINI_", "INTENTSHOP_", "POSTGRES_"))
+    }
+    env.update(PYTHON_DOTENV_DISABLED="1", INTENTSHOP_DB_TARGET="dev", DATABASE_URL_DEV="")
+    command = [sys.executable, "-B", "-X", "utf8"]
+    if probe:
+        command.extend([__file__, "--probe", str(port)])
+    else:
+        command.extend(
+            [
+                "-m",
+                "uvicorn",
+                "app.main:app",
+                "--app-dir",
+                str(API_ROOT),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ]
+        )
+
+    # A traceback can fill a pipe before the child has a chance to serve the next request.
+    with TemporaryDirectory() as folder:
+        capture = Path(folder) / "server.log"
+        with (
+            capture.open("wb") as output,
+            subprocess.Popen(
+                command,
+                cwd=WORKSPACE_ROOT,
+                env=env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            ) as process,
+        ):
             try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-        if process.stdout:
-            process.stdout.close()
+                with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+                    expected = check_http(client, process, probe=probe)
+                deadline = time.monotonic() + 3
+                while capture.read_bytes().count(b"http_request") < len(expected):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Timed out waiting for request logs")
+                    time.sleep(0.02)
+                if process.poll() is not None:
+                    raise RuntimeError("Uvicorn exited while serving requests")
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+        logs = capture.read_text(encoding="utf-8")
+
+    if "PRIVATE-" in logs or "Traceback" in logs:
+        raise RuntimeError("Server output exposed test data or traceback")
+    records = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
+    for record in records:
+        actual = (record["method"], record["route"], record["status_code"])
+        if (
+            record["event"] != "http_request"
+            or expected.pop(record["request_id"], None) != actual
+            or not isinstance(record["duration_ms"], (int, float))
+            or record["duration_ms"] < 0
+        ):
+            raise RuntimeError("Duplicate or incorrect request log")
+    if expected:
+        raise RuntimeError("Missing JSON request log")
+    mode = "prebuilt app" if probe else "CLI"
+    print(f"PASS · Uvicorn {mode} · {len(records)} HTTP responses matched safe JSON logs")
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except (RuntimeError, OSError, ValueError) as error:
-        print(f"FAIL · {error}", file=sys.stderr)
-        raise SystemExit(1) from error
+    if len(sys.argv) == 3 and sys.argv[1] == "--probe":
+        run_probe(int(sys.argv[2]))
+    else:
+        check_server(probe=False)
+        check_server(probe=True)

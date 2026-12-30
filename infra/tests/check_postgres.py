@@ -1,5 +1,6 @@
 """Run S02 regressions on a fresh Compose project. No user .env or existing volumes."""
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -9,6 +10,8 @@ from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
+from threading import Barrier
+from typing import Annotated
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -17,17 +20,31 @@ import psycopg
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
+from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
-from app.database import get_db
-from app.main import app
+from app.database import dispose_database_engines, get_db
+from app.main import app, create_app
+from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
 HEAD = "db003_baseline"
+
+
+def example_settings(port: str = "55432") -> dict[str, str]:
+    template = EXAMPLE.read_text(encoding="utf-8")
+    source = StringIO(template.replace("POSTGRES_PORT=55432", f"POSTGRES_PORT={port}"))
+    settings = {}
+    for name, value in dotenv_values(stream=source).items():
+        if value is None:
+            raise AssertionError(f"Missing value in example for {name}")
+        settings[name] = value
+    return settings
 
 
 class DatabaseReview(unittest.TestCase):
@@ -56,7 +73,10 @@ class DatabaseReview(unittest.TestCase):
                              connect_timeout=5, autocommit=True) as conn:
             cursor = conn.execute(query)
             if cursor.description:
-                return cursor.fetchone()[0]
+                row = cursor.fetchone()
+                if row is None:
+                    raise AssertionError("Expected a result row from PostgreSQL")
+                return row[0]
 
     @classmethod
     def migrate(cls, target, action, *args, **overrides):
@@ -68,12 +88,14 @@ class DatabaseReview(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.project = "intentshop-review-" + uuid4().hex[:12]
-        cls.env = {**os.environ, **dotenv_values(EXAMPLE)}
-        cls.env.update(POSTGRES_PORT="0", POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test")
+        cls.env = {**os.environ, **example_settings()}
+        cls.env.update(POSTGRES_PORT="0", POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test",
+                       PYTHON_DOTENV_DISABLED="1")
         cls.vector = os.environ.get("REVIEW_PGVECTOR") == "1"
         if cls.vector:
             cls.env["POSTGRES_IMAGE"] = "pgvector/pgvector:1.0.0-pg17-bookworm"
         cls.addClassCleanup(cls.compose, "down", "--volumes")
+        cls.addClassCleanup(dispose_database_engines)
         cls.compose("up", "--wait", "--wait-timeout", "60")
         host, port = cls.compose("port", "postgres", "5432").strip().split(":")
         if host != "127.0.0.1" or not port.isdecimal():
@@ -87,9 +109,7 @@ class DatabaseReview(unittest.TestCase):
         cls.port = int(port)
         cls.env["POSTGRES_PORT"] = str(port)
         # Exercise the template exactly as a developer changing only POSTGRES_PORT.
-        template = EXAMPLE.read_text(encoding="utf-8")
-        values = dotenv_values(stream=StringIO(template.replace(
-            "POSTGRES_PORT=55432", f"POSTGRES_PORT={port}")))
+        values = example_settings(port)
         for target in ("DEV", "TEST"):
             for prefix in ("DATABASE_URL_", "DATABASE_MIGRATION_URL_"):
                 key = prefix + target
@@ -224,6 +244,51 @@ class DatabaseReview(unittest.TestCase):
             ) as migration_connection:
                 migration_connection.execute(f"DROP TABLE public.{probe}")
 
+    def test_be002_parallel_http_transactions_are_isolated(self):
+        output = StringIO()
+        api = create_app(logger=create_access_logger(output))
+        barrier = Barrier(2, timeout=10)
+        pids = {}
+
+        @api.post("/api/v1/_probe/{action}")
+        def write(action: str, session: Annotated[Session, Depends(get_db)]):
+            pids[action] = session.scalar(text("SELECT pg_backend_pid()"))
+            session.execute(text("INSERT INTO be002_parallel VALUES (:action)"), {"action": action})
+            barrier.wait()
+            if action == "failed":
+                raise RuntimeError("PRIVATE-TRANSACTION")
+            session.commit()
+            return {"committed": True}
+
+        async def concurrent_requests():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+            ) as client:
+                return await asyncio.gather(
+                    client.post("/api/v1/_probe/failed"), client.post("/api/v1/_probe/saved")
+                )
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True,
+                             connect_timeout=5) as migration:
+            migration.execute("CREATE TABLE be002_parallel (value text PRIMARY KEY)")
+            try:
+                with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                    failed, saved = asyncio.run(concurrent_requests())
+                self.assertEqual((failed.status_code, saved.status_code), (500, 200))
+                self.assertNotEqual(pids["failed"], pids["saved"])
+                self.assertEqual(self.sql("TEST", "SELECT array_agg(value) FROM be002_parallel"), ["saved"])
+                self.assertIsNone(self.sql("DEV", "SELECT to_regclass('public.be002_parallel')"))
+                self.assertEqual(failed.json()["error"]["code"], "INTERNAL_ERROR")
+                self.assertNotIn("PRIVATE-TRANSACTION", failed.text + output.getvalue())
+                logs = [json.loads(line) for line in output.getvalue().splitlines()]
+                self.assertEqual(len(logs), 2)
+                self.assertEqual({r["route"] for r in logs}, {"/api/v1/_probe/{action}"})
+                self.assertEqual({r["request_id"]: r["status_code"] for r in logs}, {
+                    failed.headers["x-request-id"]: 500, saved.headers["x-request-id"]: 200,
+                })
+            finally:
+                migration.execute("DROP TABLE be002_parallel")
+
     def test_be003_readiness_tracks_database_availability(self):
         async def health_responses():
             async with httpx.AsyncClient(
@@ -246,6 +311,16 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(
             available[:4], (200, {"status": "ok"}, 200, {"status": "ok"})
         )
+
+        bad_url = make_url(self.env["DATABASE_URL_TEST"]).set(password="PRIVATE-wrong")
+        with patch.dict(os.environ, {
+            **available_settings, "DATABASE_URL_TEST": bad_url.render_as_string(hide_password=False)
+        }):
+            rejected = asyncio.run(health_responses())
+        self.assertEqual(rejected[:3], (200, {"status": "ok"}, 503))
+        self.assertEqual(rejected[3]["error"]["code"], "DATABASE_UNAVAILABLE")
+        self.assertEqual(rejected[3]["error"]["request_id"], rejected[4])
+        self.assertNotIn("PRIVATE-wrong", str(rejected))
 
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -270,6 +345,15 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(error["request_id"], unavailable[4])
         self.assertRegex(error["request_id"], r"^[0-9a-f]{32}$")
         self.assertNotIn("Traceback", str(unavailable[3]))
+        with patch.dict(os.environ, available_settings):
+            recovered = asyncio.run(health_responses())
+        self.assertEqual(recovered[:4], available[:4])
+        self.assertEqual(len({available[4], rejected[4], unavailable[4], recovered[4]}), 4)
+        dispose_database_engines()
+        self.assertEqual(self.sql("TEST", """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND usename = 'intentshop_app'
+        """), 0)
 
     def test_db004_vector_preflight(self):
         error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")

@@ -20,20 +20,37 @@ Kiểm tra thêm qua tiến trình Uvicorn và HTTP loopback:
 IntentShop-Gemini/.venv/Scripts/python.exe -B apps/api/tests/check_server.py
 ```
 
-`GET /api/v1/health/live` kiểm tra tiến trình và không gọi DB. `GET /api/v1/health/ready` chạy `SELECT 1` bằng role ứng dụng; trả 503 nếu thiếu cấu hình hoặc DB không kết nối được. Lỗi không kèm chi tiết kết nối.
+## Kiểm tra dịch vụ
+
+| Yêu cầu | Khi DB dùng được | Khi thiếu cấu hình, sai mật khẩu hoặc mất kết nối |
+|---|---|---|
+| `GET /api/v1/health/live` | 200 · `{"status":"ok"}` | 200 · Không đọc cấu hình DB |
+| `GET /api/v1/health/ready` | 200 sau `SELECT 1` bằng tài khoản ứng dụng | 503 · `DATABASE_UNAVAILABLE` |
+
+Readiness kiểm tra kết nối và truy vấn, chưa kiểm phiên bản schema. Thời hạn mở kết nối DB là 5 giây. OpenAPI ghi các mã trả về và header `X-Request-ID` cho từng tuyến.
 
 ## Hợp đồng lỗi và request ID
 
-BE-004 trả lỗi theo dạng `{"error":{"code":"…","message":"…","retryable":false,"request_id":"…"}}`; lỗi kiểm tra dữ liệu có thể thêm `fields` gồm `path` và `code`. Mọi phản hồi đều có header `X-Request-ID` do máy chủ tạo, trùng với `error.request_id` trên phản hồi lỗi. Mã và thông báo được chọn từ danh sách an toàn; giá trị gửi lên, nội dung exception và stack trace không được đưa vào body. Lỗi 429 và 503 có `retryable: true`; các lỗi yêu cầu khác và lỗi nội bộ có `retryable: false`.
+Máy chủ sinh một mã gồm 32 ký tự hex cho mỗi yêu cầu. Đối chiếu `X-Request-ID`, `error.request_id` và `request_id` trong log để tra cứu cùng một lượt. Ví dụ khi DB chưa sẵn sàng
 
-## Nhật ký request
+```json
+{"error":{"code":"DATABASE_UNAVAILABLE","message":"Database is not ready.","retryable":true,"request_id":"f67fd376fc22441c886bfb36244121fa"}}
+```
 
-BE-005 ghi mỗi request thành một dòng JSON vào stderr, với thời điểm, mức log, event, `request_id`, method, route mẫu, mã HTTP và thời lượng. Formatter chỉ xuất các trường trong allowlist; không ghi body, query string, cookie, authorization header, nội dung exception hay stack trace. Route được ghi theo mẫu đã đăng ký; đường dẫn không khớp chỉ ghi `unmatched`. Access log mặc định của Uvicorn bị tắt để không ghi lại query string bên cạnh log JSON an toàn.
+Phiên bản API sai trả 404 `UNSUPPORTED_API_VERSION`. Đường dẫn lạ trong v1 trả 404 `NOT_FOUND`. Lỗi 500 trả `INTERNAL_ERROR` và thông báo chung. Chỉ 429 và 503 có `retryable: true`. API giữ các header HTTP liên quan như `Allow`, `WWW-Authenticate` hoặc `Retry-After` khi có.
 
-## Kết nối DB theo request
+Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. Mỗi mục gồm `code` và `path`. Đường dẫn giữ tên trường đã khai báo và chỉ số danh sách, ví dụ `/items/0/quantity`. Khóa tùy ý chỉ hiện đường dẫn cấp cha hoặc `/`.
 
-BE-002 đọc `infra/.env` từ gốc kho rồi áp biến môi trường tiến trình ghi đè. `INTENTSHOP_DB_TARGET` chọn `dev` hoặc `test` và mặc định là `dev`. URL phải khớp target, cổng host và role ứng dụng. URL migration hoặc admin bị từ chối. Engine chỉ được tạo khi một route thật sự yêu cầu phiên DB nên liveness vẫn chạy khi DB chưa cấu hình.
+## Nhật ký
 
-Inject `get_db` bằng `Depends(get_db)`. Dependency tạo một SQLAlchemy `Session` cho từng request, rollback khi exception truyền ra ngoài và luôn đóng phiên. Route ghi dữ liệu bọc phần thay đổi bằng `with session.begin():`; thành công thì commit, lỗi thì rollback. Chỉ DB được chọn nhận kết nối.
+Mỗi yêu cầu tạo một dòng JSON trên stderr gồm thời điểm UTC, mức log, sự kiện, mã yêu cầu, phương thức, mẫu đường dẫn, trạng thái và thời lượng tính bằng mili giây. Lỗi 5xx có mức `error`. Mẫu đường dẫn gồm tiền tố phiên bản, ví dụ `/api/v1/health/ready`. Đường dẫn chưa khớp dùng `unmatched`, phương thức lạ dùng `OTHER`.
 
-Kiểm thử ngoại tuyến dùng SQLite tạm trong bộ nhớ để thử commit, rollback và request kế tiếp. Bộ `infra/tests/check_postgres.py` còn diễn tập cùng luồng session trên PostgreSQL của project Compose tạm, với role ứng dụng và database test riêng. Nó kiểm tra readiness 200 khi DB sẵn sàng và 503 khi cổng DB không có server, trong khi liveness luôn 200.
+Log không lấy nội dung yêu cầu, query, cookie, thông tin đăng nhập hay giá trị tham số đường dẫn. API lọc dòng access log ghi URL thô của Uvicorn trong lúc gửi header. Bộ thử `check_server.py` kiểm toàn bộ stdout và stderr khi khởi động bằng lệnh trên và khi tạo ứng dụng trước khi chạy Uvicorn.
+
+## Kết nối DB theo từng yêu cầu
+
+`INTENTSHOP_DB_TARGET` chọn `dev` hoặc `test`, mặc định là `dev`. Đặt hai tên DB riêng biệt trong [cấu hình cục bộ](../../infra/README.md). URL phải có host, cổng hợp lệ, DB đúng đích và tài khoản ứng dụng riêng. Không ghi đè thông tin kết nối qua query. Biến môi trường tiến trình được ưu tiên cả khi thay `${POSTGRES_PORT}` trong `infra/.env`. Đặt `PYTHON_DOTENV_DISABLED=1` để chỉ đọc môi trường tiến trình.
+
+Dùng `Depends(get_db)` để lấy một SQLAlchemy `Session` cho mỗi yêu cầu. Bọc thao tác ghi bằng `with session.begin():` để commit khi thành công và rollback khi lỗi. Dependency luôn đóng phiên. API dùng lại tối đa hai nhóm kết nối theo URL và dọn kết nối nhàn rỗi khi loại URL cũ hoặc dừng ứng dụng.
+
+Xem [biên bản kiểm tra BE-001 đến BE-005](../../docs/qa/S02/REVIEW-BE-001-005.md) để chạy lại các ca giao dịch song song, lỗi và phục hồi trên PostgreSQL tạm.

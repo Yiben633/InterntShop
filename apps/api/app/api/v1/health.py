@@ -10,9 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import DatabaseConfigurationError, get_db
-from app.errors import ErrorEnvelope
+from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 
-router = APIRouter(tags=["health"])
+router = APIRouter(tags=["health"], responses={200: {"headers": REQUEST_ID_DOC}})
 
 
 class HealthResponse(BaseModel):
@@ -42,7 +42,7 @@ def live() -> HealthResponse:
 @router.get(
     "/health/ready",
     response_model=HealthResponse,
-    responses={503: {"model": ErrorEnvelope}},
+    responses={503: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
     summary="Check API and database readiness",
 )
 def ready(session: Annotated[Session, Depends(readiness_session)]) -> HealthResponse:

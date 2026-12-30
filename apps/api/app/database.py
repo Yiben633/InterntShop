@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import os
 import re
+from collections import OrderedDict
 from collections.abc import Generator, Mapping
-from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from dotenv import dotenv_values
+from dotenv.variables import parse_variables
 from sqlalchemy import create_engine
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -20,12 +22,17 @@ _CONNECTION_QUERY_OVERRIDES = {
     "dbname",
     "database",
     "user",
+    "password",
+    "passfile",
+    "connect_timeout",
     "service",
     "options",
     "host",
     "hostaddr",
     "port",
 }
+_IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,62}")
+_SYSTEM_DATABASES = {"postgres", "template0", "template1"}
 
 
 class DatabaseConfigurationError(RuntimeError):
@@ -37,12 +44,19 @@ def load_database_settings(
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Read local settings first and let process environment variables override them."""
-    values = {
-        name: value
-        for name, value in dotenv_values(env_file).items()
-        if value is not None
-    }
-    values.update(dict(os.environ if environ is None else environ))
+    process = os.environ if environ is None else environ
+    if process.get("PYTHON_DOTENV_DISABLED", "").lower() in {"1", "true", "yes", "on", "t", "y"}:
+        return dict(process)
+    try:
+        raw = dotenv_values(env_file, interpolate=False, encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        raise DatabaseConfigurationError("Cannot read the database settings file.") from None
+
+    # Resolve e.g. ${POSTGRES_PORT} with the same precedence as the final settings.
+    values = dict(process)
+    for name, value in raw.items():
+        if value is not None and name not in process:
+            values[name] = "".join(part.resolve(values) for part in parse_variables(value))
     return values
 
 
@@ -65,49 +79,73 @@ def resolve_database_url(settings: Mapping[str, str]) -> URL:
     if url.drivername not in {"postgresql", "postgresql+psycopg"}:
         raise DatabaseConfigurationError(f"{url_name} must be a PostgreSQL URL.")
 
-    expected_database = settings.get(
-        f"POSTGRES_DB_{target.upper()}", f"intentshop_{target}"
-    )
+    databases = {
+        key: settings.get(f"POSTGRES_DB_{key.upper()}", f"intentshop_{key}")
+        for key in ("dev", "test")
+    }
+    if databases["dev"] == databases["test"] or any(
+        not _IDENTIFIER.fullmatch(name) or name in _SYSTEM_DATABASES for name in databases.values()
+    ):
+        raise DatabaseConfigurationError("Expected distinct, non-system dev and test databases.")
     app_role = settings.get("POSTGRES_APP_USER", "intentshop_app")
     privileged_roles = {
         settings.get("POSTGRES_USER", "intentshop"),
         settings.get("POSTGRES_MIGRATION_USER", "intentshop_migrator"),
     }
-    if url.database != expected_database:
+    if url.database != databases[target]:
         raise DatabaseConfigurationError(f"{url_name} does not match the selected database.")
-    if url.username != app_role or url.username in privileged_roles:
+    if (
+        not _IDENTIFIER.fullmatch(app_role)
+        or app_role == "postgres"
+        or url.username != app_role
+        or app_role in privileged_roles
+    ):
         raise DatabaseConfigurationError(f"{url_name} must use the application role.")
     if not url.password:
         raise DatabaseConfigurationError(f"{url_name} must include the application password.")
-    if url.query.keys() & _CONNECTION_QUERY_OVERRIDES:
+    if any(key.lower() in _CONNECTION_QUERY_OVERRIDES for key in url.query):
         raise DatabaseConfigurationError(f"{url_name} contains a connection override.")
+    if not url.host or (url.port is not None and not 1 <= url.port <= 65535):
+        raise DatabaseConfigurationError(f"{url_name} requires a host and valid port.")
     if (
-        url.host in {"127.0.0.1", "localhost", "::1"}
+        url.host.lower() in {"127.0.0.1", "localhost", "::1"}
         and "POSTGRES_PORT" in settings
         and str(url.port or 5432) != settings["POSTGRES_PORT"]
     ):
         raise DatabaseConfigurationError(f"{url_name} port differs from POSTGRES_PORT.")
-    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", expected_database):
-        raise DatabaseConfigurationError("The selected database name is invalid.")
 
     if url.drivername == "postgresql":
         url = url.set(drivername="postgresql+psycopg")
     return url
 
 
-@lru_cache(maxsize=2)
+_factories: OrderedDict[URL, tuple[Engine, sessionmaker[Session]]] = OrderedDict()
+_factory_lock = Lock()
+
+
 def _session_factory_for_url(url: URL) -> sessionmaker[Session]:
-    engine = create_engine(
-        url,
-        pool_pre_ping=True,
-        connect_args={"connect_timeout": 5},
-    )
-    return sessionmaker(
-        bind=engine,
-        class_=Session,
-        autoflush=False,
-        expire_on_commit=False,
-    )
+    """Reuse the dev/test pools and close idle connections when a URL changes."""
+    with _factory_lock:
+        if url in _factories:
+            _factories.move_to_end(url)
+            return _factories[url][1]
+        engine = create_engine(
+            url, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": 5}
+        )
+        factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+        _factories[url] = (engine, factory)
+        if len(_factories) > 2:
+            _, (old_engine, _) = _factories.popitem(last=False)
+            old_engine.dispose()
+        return factory
+
+
+def dispose_database_engines() -> None:
+    """Release pooled connections at shutdown, after requests have finished."""
+    with _factory_lock:
+        for engine, _ in _factories.values():
+            engine.dispose()
+        _factories.clear()
 
 
 def get_session_factory() -> sessionmaker[Session]:

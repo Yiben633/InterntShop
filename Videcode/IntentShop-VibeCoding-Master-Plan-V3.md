@@ -746,6 +746,8 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Khung API** · BE-001 đến BE-005
 
+**Rà soát BE-001 đến BE-005** · DONE · Người dùng đã nghiệm thu bản sửa ngày 2026-12-30 · [Bản sửa và kiểm tra 13 chiều](../docs/qa/S02/REVIEW-BE-001-005.md). Năm thẻ gốc vẫn DONE. Bộ đếm là 40/450.
+
 <a id="be-001"></a>
 
 #### BE-001 · Tạo ứng dụng FastAPI và tiền tố phiên bản
@@ -754,7 +756,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 - [x] Tạo ứng dụng FastAPI và tiền tố `/api/v1`. Lưu minh chứng vào [BE-001](../docs/qa/S02/BE-001.md).
 - [x] **Đạt khi** · `/api/v0`, `/api/v2` và `/api/v1.1` trả 404 có cấu trúc, không lộ stack trace.
-- [x] **Hồi quy** · Gọi lại `/api/v1/health/live` và `/api/v1/health/ready` qua ASGI và Uvicorn. Cả hai trả 200. Xem kết quả đa chiều trong [BE-001](../docs/qa/S02/BE-001.md).
+- [x] **Hồi quy** · Tại mốc [BE-001](../docs/qa/S02/BE-001.md), live và ready cùng trả 200. Từ [BE-003](../docs/qa/S02/BE-003.md), ready trả 503 khi thiếu DB, live vẫn trả 200.
 - [x] Đã kiểm hợp đồng OpenAPI, sai route, sai HTTP method và ứng dụng không cần biến DB ở giai đoạn này.
 - [x] Người dùng đã nghiệm thu BE-001 ngày 2026-12-30.
 
