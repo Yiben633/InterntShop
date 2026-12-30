@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**28/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**29/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -642,13 +642,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### DB-004 · Kiểm tra khả năng dùng vector trong DB thử
 
-**TODO** · M02 · Cơ sở dữ liệu thử · Điều kiện đầu vào · DB-003 DONE
+**DONE** · M02 · Cơ sở dữ liệu thử · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · DB-003 DONE
 
-- [ ] Kiểm tra khả năng dùng vector trong DB thử. Lưu minh chứng vào `docs/qa/S02/DB-004.md`.
-- [ ] **Đạt khi** · Thiếu phần mở rộng được báo rõ trước bước lập chỉ mục.
-- [ ] **Hồi quy** · Tạo lại DB thử từ rỗng và đối chiếu phiên bản schema. Ghi kết quả quan sát được.
+- [x] Kiểm tra khả năng dùng vector trong DB thử. Lưu minh chứng vào [DB-004](../docs/qa/S02/DB-004.md) và hướng dẫn preflight tại [infra/README.md](../infra/README.md).
+- [x] **Đạt khi** · Thiếu phần mở rộng được báo rõ trước bước lập chỉ mục; preflight không tạo extension hoặc index.
+- [x] **Hồi quy** · Tạo lại DB thử từ rỗng, áp lại quyền DB-002, chạy migration DB-003 và so version schema trước/sau.
+- [x] Người dùng đã nghiệm thu DB-004 ngày 2026-12-30. Ghi nhận trong [biên bản](../docs/qa/S02/DB-004.md).
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · pgvector thiếu được báo trước index; script không đổi schema hoặc index. [DB-004](../docs/qa/S02/DB-004.md).
 **Nếu lỗi** · Gỡ thay đổi trên DB dùng một lần, giữ nguyên volume có sẵn.
 
 <a id="db-005"></a>

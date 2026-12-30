@@ -42,6 +42,16 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 Cần Python 3.11 trở lên. Chọn rõ `target=dev` hoặc `target=test`; thiếu URL sẽ dừng với thông báo cấu hình. Revision DB-003 là mốc ban đầu, chưa tạo bảng nghiệp vụ. Các thẻ DB-006 trở đi sở hữu bảng theo từng phần. Alembic ghi `alembic_version` do role migration sở hữu; app không được đọc/sửa mốc migration.
 
+## Kiểm tra pgvector
+
+Chạy preflight trước mọi migration tạo chỉ mục vector:
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-vector-support.sh
+~~~
+
+Exit code 2 nghĩa là extension không có trong image, chưa bật trong database hoặc kiểu/toán tử khoảng cách `vector` chưa dùng được. Lệnh chỉ đọc catalog và thử phép tính vector; nó không cài extension, không chạy `CREATE EXTENSION` và không tạo chỉ mục. Chỉ tiếp tục lập chỉ mục khi preflight báo `PASS` cho DB đích.
+
 ## Làm mới database test
 
 Lệnh này chỉ drop và tạo lại database mà `POSTGRES_DB_TEST` chỉ tới. Script từ chối chạy nếu tên test bằng tên dev. Volume PostgreSQL vẫn giữ nguyên.

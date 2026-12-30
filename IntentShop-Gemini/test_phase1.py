@@ -216,6 +216,16 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("has_table_privilege", verifier)
         self.assertIn("current_user", verifier)
 
+    def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
+        probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
+        self.assertIn("pg_available_extensions", probe)
+        self.assertIn("pg_extension", probe)
+        self.assertIn("pgvector files are unavailable", probe)
+        self.assertIn("<->", probe)
+        self.assertIn("no vector index was attempted", probe)
+        self.assertIn("exit 2", probe)
+        self.assertNotRegex(probe, r"(?i)CREATE\s+(?:UNIQUE\s+)?INDEX")
+
     def test_arc_intent_and_sources(self):
         spec = (self.design / "ARC-003.md").read_text(encoding="utf-8")
         example = json.loads(spec.split("```json", 1)[1].split("```", 1)[0])
