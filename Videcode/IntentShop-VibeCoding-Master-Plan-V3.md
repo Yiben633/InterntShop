@@ -565,15 +565,17 @@ Khảo sát kho và chốt giới hạn của đồ án. Phác thảo toàn bộ
 - [x] Đã đối chiếu đủ 25 thẻ từ INI-001 đến INI-015, kể cả các ca từng hoãn. Chi tiết trong [biên bản NT-01](../docs/qa/S01/NT-01.md).
 - [x] Từ câu nói mơ hồ, chỉ ra lúc cần hỏi, khi nào được tìm và khi nào người mua quyết định mua hoặc dừng; liên kết tới catalog và T IDs.
 - [x] Ghi phát hiện T20, sửa biên bản INI-009, chạy lại checker và đánh giá đủ 13 chiều. Không còn lỗi L0/L1 mở trong phạm vi M01.
-- [x] Tài liệu: [NT-01](../docs/qa/S01/NT-01.md) · Minh chứng: checkers và 30/30 API offline · Người rà: Codex · Đề nghị GO · Chờ người dùng xác nhận.
+- [x] Tài liệu: [NT-01](../docs/qa/S01/NT-01.md) · Minh chứng: checkers và 30/30 API offline · Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
 
 **Trạng thái cổng** · GO · Người dùng đã xác nhận ngày 2026-12-30 · [Biên bản NT-01](../docs/qa/S01/NT-01.md). G01 còn chờ rà soát riêng.
 
 ### G01 · Kết thúc giai đoạn 01
 
-- [ ] NT-01 đã được xác nhận GO, gồm kiểm tra lại phần phụ thuộc bị ảnh hưởng.
-- [ ] Duyệt yêu cầu, bản vẽ, ranh giới AI và cách đánh giá.
-- [ ] Tồn đọng và cách xử lý ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+**GO** · Người dùng đã xác nhận ngày 2026-12-30 · [Biên bản G01](../docs/qa/S01/G01.md)
+
+- [x] NT-01 đã được xác nhận GO ngày 2026-12-30; checker xác nhận dependency INI-015 DONE + NT-01 GO.
+- [x] Duyệt yêu cầu, bản vẽ, ranh giới AI và cách đánh giá. Kết quả và giới hạn ghi trong [G01](../docs/qa/S01/G01.md).
+- [x] Tồn đọng runtime/DB/auth/order/AI/benchmark được chuyển đúng module tiếp theo; không còn L0/L1 mở trong S01. Người rà: Codex · Người dùng đã xác nhận GO ngày 2026-12-30.
 
 ## Giai đoạn 02 · Nền kỹ thuật
 
