@@ -8,7 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/formatters.test.mjs",
+    "generate:api-types": "node scripts/generate-api-types.mjs",
+    "check:api-types": "node scripts/generate-api-types.mjs --check",
+    "test": "node --test tests/formatters.test.mjs tests/api-contract.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"
@@ -17,6 +19,7 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "openapi-typescript": "7.13.0",
     "typescript": "5.9.3"
   },
   "dependencies": {

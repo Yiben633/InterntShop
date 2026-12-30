@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**42/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**43/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -856,13 +856,15 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### UI-003 · Sinh kiểu TypeScript từ hợp đồng thử
 
-**TODO** · M02 · Khung giao diện · Điều kiện đầu vào · UI-002 DONE
+**DONE** · M02 · Khung giao diện · Người dùng đã nghiệm thu ngày 2026-12-30 · Điều kiện đầu vào · UI-002 DONE
 
-- [ ] Sinh kiểu TypeScript từ hợp đồng thử. Lưu minh chứng vào `docs/qa/S02/UI-003.md`.
-- [ ] **Đạt khi** · Sửa trường bắt buộc làm kiểm tra không tương thích phát hiện ra.
-- [ ] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Sinh kiểu TypeScript từ hợp đồng thử. Lưu minh chứng vào [UI-003](../docs/qa/S02/UI-003.md).
+- [x] **Đạt khi** · Sửa trường bắt buộc làm kiểm tra không tương thích phát hiện ra.
+- [x] **Hồi quy** · Kiểm điều hướng chính trên màn hẹp. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu UI-003 ngày 2026-12-30. Ghi nhận trong biên bản.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-30 · DONE · Kiểu sinh khớp hợp đồng; thay đổi trường bắt buộc làm probe TypeScript thất bại; điều hướng mobile đạt. [UI-003](../docs/qa/S02/UI-003.md).
 **Nếu lỗi** · Bỏ cấu hình client vừa đổi và dùng lại bản trước.
 
 <a id="ui-004"></a>

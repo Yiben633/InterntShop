@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[2] / "apps/web"
+WORKSPACE = WEB.parents[1]
 NPM = shutil.which("npm")
 
 
@@ -16,12 +17,18 @@ class WebLockReview(unittest.TestCase):
     def test_clean_install_typecheck_and_drift(self):
         self.assertIsNotNone(NPM, "Install npm to run this check")
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
+            workspace = Path(folder)
+            root = workspace / "apps" / "web"
+            root.mkdir(parents=True)
+            contract_dir = workspace / "IntentShop-Gemini"
+            contract_dir.mkdir()
+            shutil.copyfile(WORKSPACE / "IntentShop-Gemini/openapi.json", contract_dir / "openapi.json")
             for name in ("package.json", "package-lock.json", "tsconfig.json"):
                 shutil.copyfile(WEB / name, root / name)
             shutil.copyfile(WEB / "next-env.d.ts", root / "next-env.d.ts")
             shutil.copytree(WEB / "app", root / "app")
             shutil.copytree(WEB / "lib", root / "lib")
+            shutil.copytree(WEB / "scripts", root / "scripts")
             shutil.copytree(WEB / "tests", root / "tests")
             lock = root / "package-lock.json"
             before = lock.read_bytes()
