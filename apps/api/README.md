@@ -41,6 +41,8 @@ Phiên bản API sai trả 404 `UNSUPPORTED_API_VERSION`. Đường dẫn lạ t
 
 Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. Mỗi mục gồm `code` và `path`. Đường dẫn giữ tên trường đã khai báo và chỉ số danh sách, ví dụ `/items/0/quantity`. Khóa tùy ý chỉ hiện đường dẫn cấp cha hoặc `/`.
 
+BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. Route đăng ký thực tế sẽ dùng schema này ở BE-007 sau khi có lưu tài khoản và băm mật khẩu. Test BE-006 gắn schema vào một route ASGI tạm để kiểm phản hồi 422 và phần lỗi an toàn.
+
 ## Nhật ký
 
 Mỗi yêu cầu tạo một dòng JSON trên stderr gồm thời điểm UTC, mức log, sự kiện, mã yêu cầu, phương thức, mẫu đường dẫn, trạng thái và thời lượng tính bằng mili giây. Lỗi 5xx có mức `error`. Mẫu đường dẫn gồm tiền tố phiên bản, ví dụ `/api/v1/health/ready`. Đường dẫn chưa khớp dùng `unmatched`, phương thức lạ dùng `OTHER`.

@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**55/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**56/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1080,11 +1080,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-006 · Kiểm tra dữ liệu đăng ký ở server
 
-**TODO** · M03 · Xác thực · Điều kiện đầu vào · DB-010 DONE
+**DONE** · M03 · Xác thực · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · DB-010 DONE
 
-- [ ] Kiểm tra dữ liệu đăng ký ở server. Lưu minh chứng vào `docs/qa/S03/BE-006.md`.
-- [ ] **Đạt khi** · Email hỏng hoặc mật khẩu trống nhận 422.
-- [ ] **Hồi quy** · Đăng nhập đúng rồi đăng xuất và gọi lại hồ sơ. Ghi kết quả quan sát được.
+- [x] Kiểm tra dữ liệu đăng ký ở server bằng `RegistrationRequest`. Lưu minh chứng vào [BE-006](../docs/qa/S03/BE-006.md).
+- [x] **Đạt khi** · Email sai cú pháp hoặc mật khẩu rỗng hay chỉ có khoảng trắng nhận 422. Đã kiểm field path, request ID và không rò dữ liệu.
+- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-006; luồng login/logout/profile sẽ kiểm tra khi các route BE-007 đến BE-010 hoàn tất.
+- [x] Người dùng nghiệm thu BE-006.
+
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận schema kiểm tra đầu vào và phản hồi 422. Hồi quy đăng nhập/đăng xuất/hồ sơ vẫn NOT RUN; route tương ứng thuộc BE-007 đến BE-010. [BE-006](../docs/qa/S03/BE-006.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Quay lại cấu hình xác thực đã kiểm tra, thu hồi phiên thử mới.

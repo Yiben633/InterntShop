@@ -20,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
+from app.api.v1.auth import RegistrationRequest
 from app.main import create_app
 from app.structured_logging import create_access_logger
 
@@ -228,6 +229,61 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missing.status_code, 422)
         missing_error = assert_error_envelope(self, missing, "VALIDATION_ERROR")
         self.assertEqual(missing_error["fields"], [{"path": "/quantity", "code": "REQUIRED"}])
+
+    async def test_registration_input_validation_rejects_bad_email_and_blank_password(self) -> None:
+        @self.app.post("/api/v1/_test/register", include_in_schema=False)
+        async def registration_probe(payload: RegistrationRequest) -> dict[str, bool]:
+            return {"accepted": True}
+
+        path = "/api/v1/_test/register"
+        secret = "REGISTRATION-PASSWORD-PRIVATE-SENTINEL"
+        valid = await self.client.post(
+            path, json={"email": " Buyer+one@example.com ", "password": "  safe spaces  "}
+        )
+        self.assertEqual(valid.status_code, 200)
+        self.assertEqual(valid.json(), {"accepted": True})
+
+        for email in ("not-an-email", "buyer@", "@example.invalid", "buyer..two@example.invalid"):
+            with self.subTest(email=email):
+                response = await self.client.post(path, json={"email": email, "password": secret})
+                self.assertEqual(response.status_code, 422)
+                error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                self.assertEqual(error["retryable"], False)
+                self.assertEqual(error["fields"], [{"path": "/email", "code": "INVALID_FIELD"}])
+                self.assertNotIn(secret, response.text + self.log_stream.getvalue())
+                self.assertNotIn(email, response.text + self.log_stream.getvalue())
+
+        for password in ("", " \t\r\n "):
+            with self.subTest(password=repr(password)):
+                response = await self.client.post(
+                    path, json={"email": "buyer@example.com", "password": password}
+                )
+                self.assertEqual(response.status_code, 422)
+                error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                self.assertEqual(error["fields"], [{"path": "/password", "code": "INVALID_FIELD"}])
+                self.assertNotIn("input", response.text)
+
+        missing = await self.client.post(path, json={"email": "buyer@example.com"})
+        self.assertEqual(missing.status_code, 422)
+        self.assertEqual(
+            assert_error_envelope(self, missing, "VALIDATION_ERROR")["fields"],
+            [{"path": "/password", "code": "REQUIRED"}],
+        )
+
+        role_injection = await self.client.post(
+            path,
+            json={
+                "email": "buyer@example.com",
+                "password": secret,
+                "role": "admin",
+            },
+        )
+        self.assertEqual(role_injection.status_code, 422)
+        self.assertEqual(
+            assert_error_envelope(self, role_injection, "VALIDATION_ERROR")["fields"],
+            [{"path": "/", "code": "INVALID_FIELD"}],
+        )
+        self.assertNotIn(secret, role_injection.text + self.log_stream.getvalue())
 
     async def test_validation_paths_stop_at_dynamic_keys_and_preserve_known_fields(self) -> None:
         class Item(BaseModel):
