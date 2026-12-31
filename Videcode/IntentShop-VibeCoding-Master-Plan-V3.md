@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**49/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**50/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -957,13 +957,14 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### QA-005 · Tính lại lịch theo hai sprint đầu
 
-**TODO** · M02 · Kiểm tra nền · Điều kiện đầu vào · QA-004 DONE
+**DONE** · M02 · Kiểm tra nền · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · QA-004 DONE
 
-- [ ] Tính lại lịch theo hai sprint đầu. Lưu minh chứng vào `docs/qa/S02/QA-005.md`.
-- [ ] **Đạt khi** · Ghi các tuần có nguy cơ trễ và phần có thể cắt.
-- [ ] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Ghi kết quả quan sát được.
+- [x] Tính lại lịch theo hai sprint đầu. Lưu minh chứng vào [QA-005](../docs/qa/S02/QA-005.md).
+- [x] **Đạt khi** · Ghi các tuần có nguy cơ trễ và phần có thể cắt.
+- [x] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Hai lượt cài, các probe lệch hợp đồng/lockfile và checker kế hoạch đạt.
+- [x] Người dùng đã nghiệm thu QA-005 ngày 2026-12-31.
 
-**Bằng chứng** · Ca thử, kết quả thực và sai lệch. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [QA-005](../docs/qa/S02/QA-005.md) · Người dùng nghiệm thu ngày 2026-12-31. Tính lại quỹ 14 sprint còn lại, nêu các tuần rủi ro và phạm vi có thể hoãn; chưa có nhật ký giờ để kết luận dự án thực tế sớm/trễ. Hồi quy lockfile đạt trong 185,368 giây.
 **Nếu lỗi** · Giữ bộ kiểm tra từng chạy ổn, tách lỗi mới vào nhánh thử.
 
 ### NT-02 · Nghiệm thu M02
