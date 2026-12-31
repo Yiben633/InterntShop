@@ -21,6 +21,7 @@ import psycopg
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from argon2 import PasswordHasher
 from dotenv import dotenv_values
 from fastapi import Depends
 from sqlalchemy import text
@@ -128,6 +129,74 @@ class DatabaseReview(unittest.TestCase):
                     raise AssertionError(f"Incorrect host or port in {key}")
                 cls.env[key] = url.set(database=cls.env["POSTGRES_DB_" + target]).render_as_string(
                     hide_password=False)
+
+    def test_be007_password_hash_migration_preserves_existing_users(self):
+        for target in ("DEV", "TEST"):
+            email = f"be007-existing-{uuid4().hex}@example.com"
+            self.migrate(target, command.downgrade, "db009_session_revocation")
+            with psycopg.connect(self.env["DATABASE_URL_" + target], autocommit=True) as connection:
+                user_id = connection.execute(
+                    "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id", (email,)
+                ).fetchone()[0]
+
+            self.migrate(target, command.upgrade, "head")
+            with psycopg.connect(self.env["DATABASE_URL_" + target], autocommit=True) as connection:
+                row = connection.execute(
+                    "SELECT id, email, password_hash FROM users WHERE email_normalized = %s",
+                    (email,),
+                ).fetchone()
+            self.assertEqual(row, (user_id, email, None))
+
+    def test_be007_registration_hashes_password_on_postgres(self):
+        email = f"be007-{uuid4().hex}@example.com"
+        password = "BE007-RAW-PASSWORD-SENTINEL-123"
+        log = StringIO()
+
+        async def exercise_registration():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                ) as client:
+                    created = await client.post(
+                        "/api/v1/auth/register", json={"email": email, "password": password}
+                    )
+                    duplicate = await client.post(
+                        "/api/v1/auth/register",
+                        json={"email": email.upper(), "password": "another-password"},
+                    )
+            return created, duplicate
+
+        created, duplicate = asyncio.run(exercise_registration())
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(set(created.json()), {"id", "email", "role", "created_at"})
+        self.assertEqual(created.json()["role"], "buyer")
+        self.assertNotIn(password, created.text + log.getvalue())
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["error"]["code"], "CONFLICT")
+        self.assertEqual(
+            duplicate.json()["error"]["request_id"], duplicate.headers["x-request-id"]
+        )
+        self.assertNotIn("another-password", duplicate.text + log.getvalue())
+
+        with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as connection:
+            account = connection.execute(
+                "SELECT email, role, password_hash FROM users WHERE email_normalized = %s",
+                (email,),
+            ).fetchone()
+            account_count = connection.execute(
+                "SELECT count(*) FROM users WHERE email_normalized = %s", (email,)
+            ).fetchone()[0]
+        self.assertIsNotNone(account)
+        assert account is not None
+        self.assertEqual(account[0], email)
+        self.assertEqual(account[1], "buyer")
+        self.assertIsNotNone(account[2])
+        assert account[2] is not None
+        self.assertNotEqual(account[2], password)
+        self.assertTrue(account[2].startswith("$argon2id$"))
+        self.assertTrue(PasswordHasher().verify(account[2], password))
+        self.assertEqual(account_count, 1)
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
@@ -469,13 +538,14 @@ class DatabaseReview(unittest.TestCase):
                     sessions_before = app.execute("SELECT count(*) FROM sessions").fetchone()[0]
                     created = app.execute(
                         "INSERT INTO users (email) VALUES (%s) "
-                        "RETURNING id, email, email_normalized, created_at, role",
+                        "RETURNING id, email, email_normalized, created_at, role, password_hash",
                         (email,),
                     ).fetchone()
                     self.assertIsNotNone(created[0])
                     self.assertEqual(created[1:3], (email, email.lower()))
                     self.assertIsNotNone(created[3])
                     self.assertEqual(created[4], "buyer")
+                    self.assertIsNone(created[5])
                     with self.assertRaises(psycopg.errors.UniqueViolation):
                         app.execute("INSERT INTO users (email) VALUES (%s)", (duplicate,))
                     changed = f"Renamed.{token}@example.invalid"
@@ -507,7 +577,7 @@ class DatabaseReview(unittest.TestCase):
                     ).fetchall()
                     self.assertEqual(
                         [row[0] for row in columns],
-                        ["id", "email", "email_normalized", "created_at", "role"],
+                        ["id", "email", "email_normalized", "created_at", "role", "password_hash"],
                     )
 
     def test_db006_concurrent_email_variants_have_one_owner(self):

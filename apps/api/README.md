@@ -41,7 +41,7 @@ Phiên bản API sai trả 404 `UNSUPPORTED_API_VERSION`. Đường dẫn lạ t
 
 Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. Mỗi mục gồm `code` và `path`. Đường dẫn giữ tên trường đã khai báo và chỉ số danh sách, ví dụ `/items/0/quantity`. Khóa tùy ý chỉ hiện đường dẫn cấp cha hoặc `/`.
 
-BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. Route đăng ký thực tế sẽ dùng schema này ở BE-007 sau khi có lưu tài khoản và băm mật khẩu. Test BE-006 gắn schema vào một route ASGI tạm để kiểm phản hồi 422 và phần lỗi an toàn.
+BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. BE-007 nối schema vào `POST /api/v1/auth/register`; route chỉ tạo vai trò `buyer`, lưu hash Argon2id trong `users.password_hash` và trả về `id`, `email`, `role`, `created_at`. Mật khẩu gốc và hash không nằm trong phản hồi hoặc access log. Email trùng theo khóa chuẩn hóa nhận 409. Migration `db010_user_password_hash` để cột nullable nhằm giữ nguyên danh tính seed từ các thẻ DB; BE-008 phải xử lý tài khoản cũ không có hash bằng thông báo đăng nhập chung.
 
 ## Nhật ký
 

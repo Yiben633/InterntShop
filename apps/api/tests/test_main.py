@@ -8,11 +8,13 @@ import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
+from argon2 import PasswordHasher
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,7 +23,9 @@ API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
 from app.api.v1.auth import RegistrationRequest
+from app.database import get_db
 from app.main import create_app
+from app.models import Base, User
 from app.structured_logging import create_access_logger
 
 
@@ -453,7 +457,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(log_records[0]["request_id"], response.headers["x-request-id"])
         self.assertNotIn("exception", log_records[0])
 
-    async def test_openapi_documents_only_the_versioned_health_routes(self) -> None:
+    async def test_openapi_documents_versioned_routes_and_registration_errors(self) -> None:
         response = await self.client.get("/openapi.json")
 
         self.assertEqual(response.status_code, 200)
@@ -462,16 +466,25 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(document["info"]["version"], "0.1.0")
         self.assertEqual(
             set(document["paths"]),
-            {"/api/v1/health/live", "/api/v1/health/ready"},
+            {
+                "/api/v1/auth/register",
+                "/api/v1/health/live",
+                "/api/v1/health/ready",
+            },
         )
         for path, operation in document["paths"].items():
-            responses = operation["get"]["responses"]
-            self.assertEqual(
-                set(responses), {"200", "500", "503"} if path.endswith("ready") else {"200", "500"}
-            )
+            method = "post" if path.endswith("register") else "get"
+            responses = operation[method]["responses"]
+            if path.endswith("register"):
+                self.assertEqual(set(responses), {"201", "409", "422", "500"})
+            else:
+                self.assertEqual(
+                    set(responses),
+                    {"200", "500", "503"} if path.endswith("ready") else {"200", "500"},
+                )
             for status, description in responses.items():
                 self.assertIn("X-Request-ID", description["headers"])
-                if status != "200":
+                if status != "200" and status != "201":
                     schema = description["content"]["application/json"]["schema"]
                     self.assertEqual(schema["$ref"], "#/components/schemas/ErrorEnvelope")
 
@@ -480,6 +493,101 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("IntentShop API", response.text)
+
+
+class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.log_stream = io.StringIO()
+        self.app = create_app(logger=create_access_logger(self.log_stream))
+        self.engine = create_engine(
+            "sqlite+pysqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        event.listen(
+            self.engine,
+            "connect",
+            lambda connection, _record: connection.create_function(
+                "gen_random_uuid", 0, lambda: str(uuid4())
+            ),
+        )
+        Base.metadata.create_all(self.engine)
+        self.factory = sessionmaker(bind=self.engine, class_=Session, expire_on_commit=False)
+
+        def session_dependency():
+            with self.factory() as session:
+                yield session
+
+        self.app.dependency_overrides[get_db] = session_dependency
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app),
+            base_url="http://testserver",
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.client.aclose()
+        self.app.dependency_overrides.clear()
+        self.engine.dispose()
+
+    async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
+        password = "REGISTRATION-RAW-PASSWORD-SENTINEL"
+        response = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": " Buyer@example.com ", "password": password},
+        )
+
+        self.assertEqual(response.status_code, 201, self.log_stream.getvalue())
+        body = response.json()
+        self.assertEqual(set(body), {"id", "email", "role", "created_at"})
+        self.assertEqual(body["email"], "Buyer@example.com")
+        self.assertEqual(body["role"], "buyer")
+        self.assertNotIn(password, response.text + self.log_stream.getvalue())
+
+        with self.factory() as session:
+            user = session.scalar(select(User).where(User.email_normalized == "buyer@example.com"))
+            self.assertIsNotNone(user)
+            assert user is not None
+            self.assertNotEqual(user.password_hash, password)
+            self.assertIsNotNone(user.password_hash)
+            assert user.password_hash is not None
+            self.assertTrue(user.password_hash.startswith("$argon2id$"))
+            self.assertTrue(PasswordHasher().verify(user.password_hash, password))
+            self.assertEqual(user.role, "buyer")
+
+        duplicate = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": "BUYER@example.com", "password": "different-secret"},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(assert_error_envelope(self, duplicate, "CONFLICT")["retryable"], False)
+        self.assertNotIn("different-secret", duplicate.text + self.log_stream.getvalue())
+        with self.factory() as session:
+            stored_user = session.scalar(
+                select(User).where(User.email_normalized == "buyer@example.com")
+            )
+            self.assertIsNotNone(stored_user)
+            assert stored_user is not None
+            self.assertEqual(stored_user.email, "Buyer@example.com")
+            self.assertEqual(session.scalar(select(func.count()).select_from(User)), 1)
+
+    async def test_invalid_registration_is_rejected_before_writing(self) -> None:
+        cases = (
+            ({"email": "not-an-email", "password": "valid-password"}, "/email"),
+            ({"email": "buyer@example.com", "password": " \t\r\n "}, "/password"),
+            (
+                {"email": "buyer@example.com", "password": "valid-password", "role": "admin"},
+                "/",
+            ),
+        )
+        for payload, field_path in cases:
+            with self.subTest(field_path=field_path):
+                response = await self.client.post("/api/v1/auth/register", json=payload)
+                self.assertEqual(response.status_code, 422)
+                error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                self.assertIn(field_path, {field["path"] for field in error["fields"]})
+
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
 
 
 if __name__ == "__main__":

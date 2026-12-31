@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**56/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**57/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1096,11 +1096,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-007 · Tạo tài khoản bằng thư viện băm mật khẩu
 
-**TODO** · M03 · Xác thực · Điều kiện đầu vào · BE-006 DONE
+**DONE** · M03 · Xác thực · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-006 DONE
 
-- [ ] Tạo tài khoản bằng thư viện băm mật khẩu. Lưu minh chứng vào `docs/qa/S03/BE-007.md`.
-- [ ] **Đạt khi** · Dữ liệu lưu và phản hồi không chứa mật khẩu gốc.
-- [ ] **Hồi quy** · Đăng nhập đúng rồi đăng xuất và gọi lại hồ sơ. Ghi kết quả quan sát được.
+- [x] Tạo `POST /api/v1/auth/register` bằng Argon2id; lưu hash qua migration `db010_user_password_hash`. Lưu minh chứng vào [BE-007](../docs/qa/S03/BE-007.md).
+- [x] **Đạt khi** · DB lưu hash xác minh được, response không xuất password gốc hoặc hash; email trùng nhận 409 và role do client gửi nhận 422.
+- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-007; luồng login/logout/profile sẽ kiểm tra khi các route BE-008 đến BE-010 hoàn tất.
+- [x] Người dùng nghiệm thu BE-007 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận đăng ký, lưu hash Argon2id và response không chứa mật khẩu gốc. Hồi quy login/logout/profile vẫn NOT RUN; route tương ứng thuộc BE-008 đến BE-010. [BE-007](../docs/qa/S03/BE-007.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Quay lại cấu hình xác thực đã kiểm tra, thu hồi phiên thử mới.

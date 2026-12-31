@@ -41,6 +41,8 @@ class User(Base):
     email_normalized: Mapped[str] = mapped_column(
         String(320), Computed("lower(email)", persisted=True), nullable=False
     )
+    # Existing seeded identities predate password-based registration and remain usable by ID.
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

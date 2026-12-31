@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.api.v1.auth import router as auth_router
 from app.api.v1.health import router as health_router
 from app.database import dispose_database_engines
 from app.errors import (
@@ -168,6 +169,7 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
         lifespan=_lifespan,
         responses={500: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
     )
+    application.include_router(auth_router, prefix=f"/api/{API_VERSION}")
     application.include_router(health_router, prefix=f"/api/{API_VERSION}")
     application.add_middleware(
         _RequestMiddleware, api=application, logger=logger or create_access_logger()
