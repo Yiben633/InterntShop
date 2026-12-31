@@ -8,6 +8,7 @@ import sys
 import unittest
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
@@ -33,7 +34,7 @@ from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
-HEAD = "db007_user_roles"
+HEAD = "db008_sessions"
 
 
 def free_host_port() -> int:
@@ -451,9 +452,7 @@ class DatabaseReview(unittest.TestCase):
                         app.execute("SELECT current_user").fetchone()[0], self.env["POSTGRES_APP_USER"]
                     )
                     self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 0)
-                    self.assertIsNone(
-                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
-                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
                     created = app.execute(
                         "INSERT INTO users (email) VALUES (%s) "
                         "RETURNING id, email, email_normalized, created_at, role",
@@ -472,9 +471,7 @@ class DatabaseReview(unittest.TestCase):
                 self.migrate(target, command.upgrade, "head")
                 with psycopg.connect(url, autocommit=True) as app:
                     self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
-                    self.assertIsNone(
-                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
-                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
                 with psycopg.connect(migration, autocommit=True) as owner:
                     self.assertEqual(
                         owner.execute(
@@ -536,15 +533,80 @@ class DatabaseReview(unittest.TestCase):
                     )
                     roles = app.execute("SELECT DISTINCT role FROM users ORDER BY role").fetchall()
                     self.assertEqual([row[0] for row in roles], ["admin", "buyer"])
-                    self.assertIsNone(
-                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
-                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
 
                 self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
                 with psycopg.connect(url, autocommit=True) as app:
                     self.assertEqual(
                         app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 2
+                    )
+
+    def test_db008_sessions_require_a_user_and_expire_without_changing_users(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration = self.env["DATABASE_MIGRATION_URL_" + target]
+                self.migrate(target, command.downgrade, "db007_user_roles")
+                token = uuid4().hex[:12]
+                email = f"session.{token}@example.invalid"
+
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertIsNone(
+                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
+                    )
+                    user_id = app.execute(
+                        "INSERT INTO users (email) VALUES (%s) RETURNING id", (email,)
+                    ).fetchone()[0]
+                    users_before = app.execute("SELECT count(*) FROM users").fetchone()[0]
+
+                self.migrate(target, command.upgrade, "head")
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    valid = app.execute(
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s) "
+                        "RETURNING id, created_at",
+                        (user_id, datetime.now(timezone.utc) + timedelta(days=1)),
+                    ).fetchone()
+                    self.assertIsNotNone(valid[0])
+                    self.assertIsNotNone(valid[1])
+                    app.execute(
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
+                        (user_id, datetime.now(timezone.utc) - timedelta(seconds=1)),
+                    )
+                    with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                        app.execute(
+                            "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
+                            (uuid4(), datetime.now(timezone.utc) + timedelta(days=1)),
+                        )
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 2)
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions WHERE expires_at > now()"
+                        ).fetchone()[0],
+                        1,
+                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 2)
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions WHERE expires_at > now()"
+                        ).fetchone()[0],
+                        1,
+                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+                with psycopg.connect(migration, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'sessions'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
                     )
 
     def test_ops005_busy_port_and_recreate(self):

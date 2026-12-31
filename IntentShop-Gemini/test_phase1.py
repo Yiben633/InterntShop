@@ -279,6 +279,20 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('CheckConstraint("role IN (\'buyer\', \'admin\')", name="ck_users_role_allowed")', model)
         self.assertIn("test_db007_roles_are_constrained_and_existing_users_default_to_buyer", runtime)
 
+    def test_db008_sessions_reference_users_and_track_expiry(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0004_sessions.py").read_text(encoding="utf-8")
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('revision: str = "db008_sessions"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db007_user_roles"', migration)
+        self.assertIn("sa.ForeignKeyConstraint(", migration)
+        self.assertIn('["user_id"], ["users.id"]', migration)
+        self.assertIn('"expires_at", sa.DateTime(timezone=True), nullable=False', migration)
+        self.assertIn("class UserSession(Base):", model)
+        self.assertIn('ForeignKey("users.id", name="fk_sessions_user_id_users")', model)
+        self.assertIn("test_db008_sessions_require_a_user_and_expire_without_changing_users", runtime)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)
