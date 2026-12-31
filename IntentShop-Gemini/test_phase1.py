@@ -293,6 +293,19 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('ForeignKey("users.id", name="fk_sessions_user_id_users")', model)
         self.assertIn("test_db008_sessions_require_a_user_and_expire_without_changing_users", runtime)
 
+    def test_db009_sessions_have_revocation_and_active_lookup_index(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0005_session_revocation.py").read_text(encoding="utf-8")
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('revision: str = "db009_session_revocation"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db008_sessions"', migration)
+        self.assertIn('"revoked_at", sa.DateTime(timezone=True), nullable=True', migration)
+        self.assertIn('"ix_sessions_active_user_expiry"', migration)
+        self.assertIn('postgresql_where=sa.text("revoked_at IS NULL")', migration)
+        self.assertIn('postgresql_where=text("revoked_at IS NULL")', model)
+        self.assertIn("test_db009_revocation_removes_active_sessions_and_index_is_valid", runtime)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

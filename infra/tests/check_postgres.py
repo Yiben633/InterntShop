@@ -34,7 +34,7 @@ from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
-HEAD = "db008_sessions"
+HEAD = "db009_session_revocation"
 
 
 def free_host_port() -> int:
@@ -583,7 +583,8 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 2)
                     self.assertEqual(
                         app.execute(
-                            "SELECT count(*) FROM sessions WHERE expires_at > now()"
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         1,
                     )
@@ -595,7 +596,8 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 2)
                     self.assertEqual(
                         app.execute(
-                            "SELECT count(*) FROM sessions WHERE expires_at > now()"
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         1,
                     )
@@ -607,6 +609,102 @@ class DatabaseReview(unittest.TestCase):
                             "WHERE schemaname = 'public' AND tablename = 'sessions'"
                         ).fetchone()[0],
                         self.env["POSTGRES_MIGRATION_USER"],
+                    )
+
+    def test_db009_revocation_removes_active_sessions_and_index_is_valid(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration = self.env["DATABASE_MIGRATION_URL_" + target]
+                self.migrate(target, command.downgrade, "db008_sessions")
+                token = uuid4().hex[:12]
+                email = f"revocation.{token}@example.invalid"
+
+                with psycopg.connect(url, autocommit=True) as app:
+                    user_id = app.execute(
+                        "INSERT INTO users (email) VALUES (%s) RETURNING id", (email,)
+                    ).fetchone()[0]
+                    app.execute(
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
+                        (user_id, datetime.now(timezone.utc) + timedelta(days=1)),
+                    )
+                    session_id = app.execute(
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s) RETURNING id",
+                        (user_id, datetime.now(timezone.utc) + timedelta(days=2)),
+                    ).fetchone()[0]
+                    users_before = app.execute("SELECT count(*) FROM users").fetchone()[0]
+                    sessions_before = app.execute("SELECT count(*) FROM sessions").fetchone()[0]
+                    active_before = app.execute(
+                        "SELECT count(*) FROM sessions "
+                        "WHERE expires_at > now()"
+                    ).fetchone()[0]
+
+                self.migrate(target, command.upgrade, "head")
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+                    self.assertEqual(
+                        app.execute("SELECT count(*) FROM sessions").fetchone()[0], sessions_before
+                    )
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                        ).fetchone()[0],
+                        active_before,
+                    )
+                    self.assertEqual(
+                        app.execute("SELECT count(*) FROM sessions WHERE revoked_at IS NULL").fetchone()[0],
+                        sessions_before,
+                    )
+                    revoked_at = app.execute(
+                        "UPDATE sessions SET revoked_at = now() "
+                        "WHERE id = %s AND revoked_at IS NULL RETURNING revoked_at",
+                        (session_id,),
+                    ).fetchone()[0]
+                    self.assertIsNotNone(revoked_at)
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                        ).fetchone()[0],
+                        active_before - 1,
+                    )
+                    self.assertIsNone(
+                        app.execute(
+                            "UPDATE sessions SET revoked_at = now() "
+                            "WHERE id = %s AND revoked_at IS NULL RETURNING revoked_at",
+                            (session_id,),
+                        ).fetchone()
+                    )
+
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+                    self.assertEqual(
+                        app.execute("SELECT count(*) FROM sessions").fetchone()[0], sessions_before
+                    )
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                        ).fetchone()[0],
+                        active_before - 1,
+                    )
+                with psycopg.connect(migration, autocommit=True) as owner:
+                    indexdef = owner.execute(
+                        "SELECT indexdef FROM pg_indexes "
+                        "WHERE schemaname = 'public' AND tablename = 'sessions' "
+                        "AND indexname = 'ix_sessions_active_user_expiry'"
+                    ).fetchone()[0]
+                    self.assertIn("(user_id, expires_at)", indexdef)
+                    self.assertIn("WHERE (revoked_at IS NULL)", indexdef)
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT indisvalid FROM pg_index "
+                            "WHERE indexrelid = 'public.ix_sessions_active_user_expiry'::regclass"
+                        ).fetchone()[0],
+                        True,
                     )
 
     def test_ops005_busy_port_and_recreate(self):
