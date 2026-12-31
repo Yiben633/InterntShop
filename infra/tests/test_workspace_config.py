@@ -34,6 +34,28 @@ def validate_sample(content):
 
 
 class WorkspaceConfigTests(unittest.TestCase):
+    def test_git_checkout_preserves_source_eol_on_windows(self):
+        for path in ("apps/web/tsconfig.json", "apps/web/lib/api-client.ts",
+                     "IntentShop-Gemini/check.py", "docs/qa/S02/REVIEW-PHASE-02.md"):
+            with self.subTest(path=path):
+                result = subprocess.run(["git", "check-attr", "eol", "--", path],
+                                        cwd=ROOT, capture_output=True, text=True, check=True)
+                self.assertTrue(result.stdout.rstrip().endswith(": lf"), result.stdout)
+        result = subprocess.run(["git", "check-attr", "eol", "--", "IntentShop-Gemini/START-GEMINI.cmd"],
+                                cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertTrue(result.stdout.rstrip().endswith(": crlf"), result.stdout)
+
+    def test_git_checkout_keeps_source_files_lf_on_windows(self):
+        for path in ("apps/web/tsconfig.json", "apps/web/lib/api-client.ts",
+                     "IntentShop-Gemini/check.py", "docs/qa/S02/REVIEW-PHASE-02.md"):
+            with self.subTest(path=path):
+                result = subprocess.run(["git", "check-attr", "eol", "--", path],
+                                        cwd=ROOT, capture_output=True, text=True, check=True)
+                self.assertTrue(result.stdout.rstrip().endswith(": lf"), result.stdout)
+        result = subprocess.run(["git", "check-attr", "eol", "--", "IntentShop-Gemini/START-GEMINI.cmd"],
+                                cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertTrue(result.stdout.rstrip().endswith(": crlf"), result.stdout)
+
     def test_alembic_cli_uses_process_port_and_honors_disabled_dotenv(self):
         project = ROOT / "IntentShop-Gemini"
         config = (project / "alembic.ini").read_text(encoding="utf-8")

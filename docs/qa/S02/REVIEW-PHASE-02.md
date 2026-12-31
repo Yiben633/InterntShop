@@ -1,12 +1,12 @@
 # Rà soát Phase 2 · Nền tảng ứng dụng
 
-**DONE · Người dùng đã nghiệm thu** · 2026-12-31 · Người rà soát · Codex · [M02, S02](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#m02) · Bản trước `fb20289`
+**REVIEW · Mở lại sau lượt kiểm thử độc lập** · 2026-12-31 · Người rà soát · Codex · [M02, S02](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#m02) · Commit nghiệm thu trước `604afe1`
 
 Đã đối chiếu 25/25 thẻ, 98 mục đã tích của các thẻ và 13 chiều. Lượt dựng sạch đạt 135/135 kiểm thử. Cả hai cấu hình PostgreSQL đạt 10/10 ca mỗi cấu hình. Đã kiểm tra lại trang thật khi ngắt và phục hồi DB. Chưa thấy lỗi L0/L1 còn mở trong phạm vi đã thử.
 
-- [x] Người dùng nghiệm thu lại bản sửa Phase 2.
-- [x] Người dùng xác nhận [NT-02](NT-02.md) GO ngày 2026-12-31, chấp nhận ngoại lệ chưa có người thử độc lập. NT-02 giữ nguyên việc công khai ngoại lệ.
-- [x] Sau NT-02 GO, người dùng nghiệm thu lại [G02](G02.md) GO ngày 2026-12-31.
+- [x] Bản trước đã được người dùng nghiệm thu, NT-02 và G02 đã GO tại `604afe1`.
+- [ ] Lượt clone độc lập lộ P2-08 trên Windows. Chờ xác minh lại sau sửa.
+- [ ] Nghiệm thu lại bản sửa P2-08, NT-02 và G02.
 
 Các quyết định GO tại `6c81219` và `fb20289` thuộc lần trước. Theo [Phụ lục D](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#eval), mở lại hai cổng chịu ảnh hưởng, giữ 50/450 thẻ DONE. DB-006 chưa bắt đầu. Các số liệu trong từng biên bản cũ phản ánh đúng mốc chạy ghi trên biên bản đó.
 
@@ -21,6 +21,7 @@ Các quyết định GO tại `6c81219` và `fb20289` thuộc lần trước. Th
 | P2-05 | L1 tiềm ẩn với điều kiện lọc và giá hiển thị | [Client](../../../apps/web/lib/api-client.ts) có thể nhận phản hồi mẫu sai tổng tiền, thiếu chuột, sai số dư, mâu thuẫn GPU hoặc vượt giới hạn thông số. Chưa có giao dịch thật trong M02. | Đối chiếu với [quy tắc demo](../../../IntentShop-Gemini/app.py). Thử trần riêng máy và cả bộ, dưới trần và bằng trần, không giới hạn, số dư 0, mục đích Unicode, phủ định GPU và các giá trị biên. |
 | P2-06 | L2 | [Sổ ca](../../../IntentShop-Gemini/acceptance.csv) ghi T01 chưa chạy dù M02 chịu trách nhiệm. Biên bản cũ gộp T01 vào phần mua hàng về sau. CI và dựng sạch chưa kiểm tra bàn giao giữa hai giai đoạn. | Chạy T01 thật và ghi bằng chứng. Cập nhật checker đọc số liệu từ sổ. [Kiểm tra kế hoạch](../../../IntentShop-Gemini/test_phase1.py) đối chiếu thẻ, tài liệu, cổng và yêu cầu T01 PASS khi NT-02 GO. Thử sổ cũ đã phát hiện lệch. |
 | P2-07 | L2 | Chạy độc lập với cổng Docker tự cấp, khi khởi động lại cổng đổi từ 32775 sang 32776, API vẫn gọi cổng cũ nên trả 503. Trong cả bộ, OPS-005 đã đặt cổng cố định trước T01 nên che lỗi này. | [Bộ kiểm tra DB](../../../infra/tests/check_postgres.py) chọn cổng trống riêng từ đầu và xác nhận cổng giữ nguyên sau khởi động lại. Đã chạy riêng T01, cả hai bộ DB và một vòng trên trình duyệt. |
+| P2-08 | L2 | Clone độc lập trên Windows có Git `core.autocrlf=true`. Checker dừng ở Biome vì Git chuyển các tệp web sang CRLF. Log cũng cho thấy `tsconfig.json` bị định dạng lại. | Đặt EOL LF mặc định cho mã nguồn và tài liệu, giữ file lệnh Windows ở CRLF. Thêm hồi quy kiểm tra thuộc tính Git. Chờ lượt clone sạch sau commit sửa. |
 
 Trong quá trình sửa, lần kiểm kiểu đầu phát hiện khai báo sản phẩm làm mất kiểu của các trường gợi ý. Đã dùng kiểu sinh từ OpenAPI và chạy lại cả hai lượt cài web. Kiểm tra TypeScript và dựng Next.js dùng chung thư mục sinh tự động nên chạy tuần tự trong cùng bản sao. Đã cập nhật kiểm tra nơi đọc URL migration và cô lập dữ liệu giả để kiểm tra biến môi trường không làm thay đổi cấu hình Git của tiến trình.
 
