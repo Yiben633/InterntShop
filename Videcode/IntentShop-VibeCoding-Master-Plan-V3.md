@@ -594,7 +594,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Vùng làm việc** · `infra/, apps/, contracts/` · T01 · 25 thẻ · [Về lịch](#lich)
 
-**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ M02 DONE; DB-006 đến DB-010 M03 đã nghiệm thu. DB-010 được nghiệm thu với ngoại lệ kiểm thử PostgreSQL runtime chưa chạy do Docker Engine không khả dụng.
+**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ M02 DONE.
 
 **Cơ sở dữ liệu thử** · DB-001 đến DB-005
 
@@ -1002,6 +1002,8 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **Người dùng và phiên** · DB-006 đến DB-010
 
+- [x] **Nghiệm thu bản sửa DB-006 đến DB-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-DB-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. PostgreSQL hai cấu hình 18/18. Tiến độ giữ 55/450 vì đây là nghiệm thu bản sửa của năm thẻ đã DONE.
+
 <a id="db-006"></a>
 
 #### DB-006 · Tạo users và email chuẩn hóa duy nhất
@@ -1064,10 +1066,10 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu DB-010 ngày 2026-12-31 · Điều kiện đầu vào · DB-009 DONE
 
-- [x] Tạo hai người mua và một admin thử. Lưu minh chứng vào `docs/qa/S03/DB-010.md`.
-- [x] **Đạt khi** · Nạp lại giữ đúng ba danh tính và vai trò. Người dùng nghiệm thu với ngoại lệ; kiểm chứng PostgreSQL runtime chưa chạy do Docker Engine không khả dụng.
-- [x] **Hồi quy** · Đã thêm bài test đối chiếu danh tính và phiên; bài test PostgreSQL chưa chạy do Docker Engine không khả dụng. Người dùng chấp nhận ngoại lệ này.
-- [x] Người dùng nghiệm thu DB-010 ngày 2026-12-31, chấp nhận ngoại lệ kiểm thử PostgreSQL runtime chưa chạy.
+- [x] Tạo hai người mua và một admin thử. Lưu minh chứng vào [DB-010](../docs/qa/S03/DB-010.md).
+- [x] **Đạt khi** · Nạp lại giữ đúng ba danh tính và vai trò. Đã kiểm tra ID, email và vai trò trên cả dev và test tạm.
+- [x] **Hồi quy** · Trên mỗi DB sạch, trước và sau khi nạp lại đều có 3 tài khoản và 3 phiên, trong đó 1 phiên còn hiệu lực.
+- [x] Người dùng nghiệm thu DB-010 ngày 2026-12-31. Lần đầu Docker chưa chạy. Đã bổ sung kiểm thử PostgreSQL trong đợt rà soát cùng ngày.
 
 **Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Phục hồi bản sao bảng danh tính thử trước migration.
@@ -6737,7 +6739,7 @@ Dùng UUID làm PK `id` nếu không nêu khác. Mũi tên dưới đây đi t�
 
 | Cụm | Khóa ngoại hoặc quan hệ | Ràng buộc đáng kiểm tra |
 |---|---|---|
-| Danh tính | sessions.user_id → users.id | email_norm duy nhất, phiên có hạn và thu hồi |
+| Danh tính | sessions.user_id → users.id | email_normalized duy nhất, phiên có hạn và thu hồi |
 | Cửa hàng | products.category_id → categories.id | sku duy nhất, price_vnd nguyên dương khi mở bán |
 | Chi tiết | laptop_specs.product_id, inventory.product_id → products.id | Mỗi FK cũng là PK. stock ≥ 0. Khối lượng lưu g |
 | Kho | stock_movements.product_id → products.id, order_item_id → order_items.id khi phát sinh đơn | Tổng delta bằng số dư. Khóa duy nhất theo dòng đơn và loại xuất/hoàn. Bổ sung FK dòng đơn ở M11 |

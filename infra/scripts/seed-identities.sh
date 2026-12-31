@@ -15,7 +15,6 @@ case "$target" in
     database="$database_dev"
     ;;
   test)
-    require_test_target
     database="$database_test"
     ;;
   *)
@@ -24,34 +23,34 @@ case "$target" in
     ;;
 esac
 
+# Validate both directions before writing. A swapped pair can also redirect dev.
+require_test_target
+
 sql="$(cat <<'SQL'
 BEGIN;
 
-INSERT INTO public.users (email, role)
-VALUES
-  ('buyer-a@intentshop.invalid', 'buyer'),
-  ('buyer-b@intentshop.invalid', 'buyer'),
-  ('admin@intentshop.invalid', 'admin')
-ON CONFLICT (email_normalized) DO NOTHING;
-
 DO $seed_check$
 DECLARE
-  valid_count integer;
+  fixture record;
 BEGIN
-  SELECT count(*) INTO valid_count
-  FROM (VALUES
+  FOR fixture IN SELECT * FROM (VALUES
     ('buyer-a@intentshop.invalid', 'buyer'),
     ('buyer-b@intentshop.invalid', 'buyer'),
     ('admin@intentshop.invalid', 'admin')
-  ) AS expected(email_normalized, role)
-  JOIN public.users AS actual
-    ON actual.email_normalized = expected.email_normalized
-   AND actual.role = expected.role;
+  ) AS expected(email, role)
+  LOOP
+    INSERT INTO public.users (email, role) VALUES (fixture.email, fixture.role)
+    ON CONFLICT (email_normalized) DO NOTHING;
 
-  IF valid_count <> 3 THEN
-    RAISE EXCEPTION 'Identity seed found a role conflict or incomplete fixture.';
-  END IF;
-END
+    -- Keep each checked identity stable through commit, including existing rows.
+    PERFORM 1 FROM public.users
+      WHERE email_normalized = fixture.email AND role = fixture.role
+      FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Identity seed found a role conflict or incomplete fixture.';
+    END IF;
+  END LOOP;
+END;
 $seed_check$;
 
 COMMIT;

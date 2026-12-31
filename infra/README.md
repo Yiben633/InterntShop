@@ -1,4 +1,4 @@
-# Môi trường cục bộ · S02
+# Môi trường cục bộ · S02–S03
 
 Chạy các lệnh PowerShell từ thư mục gốc của kho. Các lệnh dưới đây đã được thử trên Windows với Python 3.12 và 3.14, Node 24, npm 11 và Docker Compose. Dừng khi có lệnh báo lỗi.
 
@@ -123,7 +123,7 @@ Khởi động lại các tiến trình trên máy dùng URL cũ. Alembic báo l
 
 App dùng `DATABASE_URL_DEV` hoặc `DATABASE_URL_TEST`. App có CRUD trên bảng mới của migration và `USAGE` trên sequence mới. App không được tạo schema, bảng thường hay tạm, sửa cấu trúc, `TRUNCATE`, `setval` hoặc đọc và ghi `alembic_version`. Migration sở hữu bảng do mình tạo trong `public`. Cả hai role đều không có quyền quản trị. Script kiểm tra đăng nhập bằng SCRAM qua tên dịch vụ `postgres`.
 
-Alembic đọc `DATABASE_MIGRATION_URL_DEV` và `DATABASE_MIGRATION_URL_TEST` từ `infra/.env`. API và Alembic dùng chung quy tắc ưu tiên biến môi trường khi thay `${POSTGRES_PORT}`. Nếu đặt `PYTHON_DOTENV_DISABLED=1`, cả hai chỉ dùng biến môi trường của tiến trình. Chọn đúng một đích khớp tên DB và role migration. Mốc DB-003 chỉ tạo bảng phiên bản. Các thẻ từ DB-006 sẽ thêm bảng nghiệp vụ.
+Alembic đọc `DATABASE_MIGRATION_URL_DEV` và `DATABASE_MIGRATION_URL_TEST` từ `infra/.env`. API và Alembic dùng chung quy tắc ưu tiên biến môi trường khi thay `${POSTGRES_PORT}`. Nếu đặt `PYTHON_DOTENV_DISABLED=1`, cả hai chỉ dùng biến môi trường của tiến trình. Chọn đúng một đích khớp tên DB và role migration. DB-006 đến DB-009 thêm bảng `users`, `sessions`, các ràng buộc và chỉ mục. DB-010 nạp dữ liệu thử bằng lệnh riêng.
 
 ~~~powershell
 if (-not (Test-Path IntentShop-Gemini/.venv/Scripts/python.exe)) { py -3 -m venv IntentShop-Gemini/.venv }
@@ -131,10 +131,11 @@ IntentShop-Gemini/.venv/Scripts/python.exe -m pip install -r IntentShop-Gemini/r
 IntentShop-Gemini/.venv/Scripts/python.exe -m alembic -c IntentShop-Gemini/alembic.ini -x target=dev upgrade head
 IntentShop-Gemini/.venv/Scripts/python.exe -m alembic -c IntentShop-Gemini/alembic.ini -x target=test upgrade head
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-databases.sh
-docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-migrations.sh db003_baseline
+IntentShop-Gemini/.venv/Scripts/python.exe -m alembic -c IntentShop-Gemini/alembic.ini -x target=test current --check-heads
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-migrations.sh
 ~~~
 
-`verify-databases.sh` đối chiếu tên và phiên bản ở hai DB, kể cả trước migration. `verify-migrations.sh` kiểm thêm quyền, chủ sở hữu và mốc truyền vào. Khi thêm revision mới, thay `db003_baseline` bằng revision dự kiến.
+`current --check-heads` xác nhận DB test đã lên phiên bản mới nhất trong kho. `verify-migrations.sh` kiểm tra dev và test có cùng phiên bản, đúng chủ sở hữu và quyền. Nếu cả hai DB cùng ở phiên bản cũ thì chỉ so sánh hai DB sẽ không phát hiện được.
 
 ## Danh tính thử DB-010
 
@@ -144,7 +145,9 @@ Sau khi nâng migration đến `head`, tạo hai buyer và một admin tổng h�
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/seed-identities.sh test
 ~~~
 
-Chọn `dev` thay `test` nếu cần nạp vào DB dev. Có thể chạy lệnh nhiều lần: các hàng hiện hữu giữ nguyên ID và vai trò. Nếu một email fixture đã tồn tại với vai trò khác, lệnh dừng và không sửa tài khoản hay thêm một phần bộ fixture. Chỉ dùng các danh tính tổng hợp này trên môi trường local dev/test; không chạy seed trên production.
+Chọn `dev` thay `test` nếu cần nạp vào DB dev. Cả hai lựa chọn đều đối chiếu cặp DB với cấu hình lúc khởi tạo trước khi ghi. Nếu báo sai cặp, kiểm tra tên DB thực tế và mục `intentshop.test_database` ở phần tạo môi trường.
+
+Lệnh tạo hai buyer `buyer-a@intentshop.invalid`, `buyer-b@intentshop.invalid` và admin `admin@intentshop.invalid` trên môi trường thử. Chạy lại giữ nguyên ID, vai trò và phiên. Nếu email trùng sau khi đổi sang chữ thường và vai trò khác, giao dịch hoàn tác toàn bộ. Ba danh tính chưa có mật khẩu để đăng nhập.
 
 ## Kiểm tra pgvector
 
@@ -172,7 +175,8 @@ if ($LASTEXITCODE -ne 0) { throw "Reset test thất bại" }
 IntentShop-Gemini/.venv/Scripts/python.exe -m alembic -c IntentShop-Gemini/alembic.ini -x target=test upgrade head
 if ($LASTEXITCODE -ne 0) { throw "Migration test thất bại" }
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-databases.sh
-docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-migrations.sh db003_baseline
+IntentShop-Gemini/.venv/Scripts/python.exe -m alembic -c IntentShop-Gemini/alembic.ini -x target=test current --check-heads
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-migrations.sh
 docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/verify-roles.sh
 ~~~
 

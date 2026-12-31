@@ -159,6 +159,8 @@ class PhaseOne(unittest.TestCase):
         tables = re.findall(r"^    (\w+) \{\n(.*?)^    \}", erd, re.M | re.S)
         actual = {name: body for name, body in tables if not name.endswith("_ref")}
         self.assertEqual(len(actual), 21)
+        self.assertIn("string email_normalized UK", actual["users"])
+        self.assertRegex(self.doc, r"(?m)^\| Danh tính \|.*\bemail_normalized\b")
         keys = {(name, column) for name, body in actual.items()
                 for column in re.findall(r"^ +uuid (\w+) .*?\bFK\b", body, re.M)}
         matrix = re.findall(r"^\| `(\w+)\.(\w+) → (\w+)\.id`", erd, re.M)
@@ -236,7 +238,12 @@ class PhaseOne(unittest.TestCase):
         requirements = (project / "requirements.txt").read_text(encoding="utf-8")
         verifier = (trace.ROOT / "infra" / "scripts" / "verify-migrations.sh").read_text(encoding="utf-8")
         self.assertIn("script_location = %(here)s/migrations", config)
-        self.assertIn("-x target=dev", (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8"))
+        guide = (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("-x target=dev", guide)
+        for heading in ("Quyền và migration", "Tạo lại DB test"):
+            section = guide.split("## " + heading, 1)[1].split("\n## ", 1)[0]
+            self.assertIn("-x target=test current --check-heads", section)
+            self.assertRegex(section, r"(?m)/verify-migrations\.sh$")
         self.assertIn("resolve_migration_url(settings, target)", environment)
         database = (trace.ROOT / "apps/api/app/database.py").read_text(encoding="utf-8")
         self.assertIn("DATABASE_MIGRATION_URL", database)

@@ -1,4 +1,4 @@
-"""Shared SQLAlchemy metadata and the first identity model."""
+"""Shared SQLAlchemy metadata for accounts and sessions."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Select,
     String,
     Uuid,
     func,
+    select,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -73,3 +75,12 @@ class UserSession(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @classmethod
+    def active_for(cls, user_id: UUID) -> Select[UserSession]:
+        """Evaluate expiry at each lookup, even inside an older transaction."""
+        return select(cls).where(
+            cls.user_id == user_id,
+            cls.revoked_at.is_(None),
+            cls.expires_at > func.statement_timestamp(),
+        )

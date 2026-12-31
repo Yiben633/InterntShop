@@ -1,4 +1,4 @@
-"""Run S02 regressions on a fresh Compose project. No user .env or existing volumes."""
+"""Run database regressions on a fresh Compose project without user .env or volumes."""
 import asyncio
 import json
 import os
@@ -8,7 +8,7 @@ import sys
 import unittest
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
@@ -20,6 +20,7 @@ import httpx
 import psycopg
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from dotenv import dotenv_values
 from fastapi import Depends
 from sqlalchemy import text
@@ -28,13 +29,15 @@ from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
-from app.database import dispose_database_engines, get_db
+from app.database import dispose_database_engines, get_db, get_session_factory
 from app.main import app, create_app
+from app.models import User, UserSession
 from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
-HEAD = "db009_session_revocation"
+ALEMBIC_INI = str(ROOT / "IntentShop-Gemini/alembic.ini")
+(HEAD,) = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_heads()
 
 
 def free_host_port() -> int:
@@ -88,8 +91,7 @@ class DatabaseReview(unittest.TestCase):
 
     @classmethod
     def migrate(cls, target, action, *args, **overrides):
-        config = Config(str(ROOT / "IntentShop-Gemini/alembic.ini"),
-                        cmd_opts=Namespace(x=["target=" + target.lower()]))
+        config = Config(ALEMBIC_INI, cmd_opts=Namespace(x=["target=" + target.lower()]))
         with patch.dict(os.environ, {**cls.env, **overrides}):
             action(config, *args)
 
@@ -164,6 +166,13 @@ class DatabaseReview(unittest.TestCase):
             self.sql("TEST", "DROP TABLE db002_privilege_probe")
 
     def test_db003_repeat_upgrade_and_target_guards(self):
+        def check_heads():
+            return subprocess.run(
+                [sys.executable, "-B", "-m", "alembic", "-c", ALEMBIC_INI,
+                 "-x", "target=test", "current", "--check-heads"],
+                cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30,
+            )
+
         with self.assertRaises(RuntimeError):
             self.migrate("invalid", command.upgrade, "head")
         wrong = self.env["DATABASE_MIGRATION_URL_DEV"]
@@ -173,7 +182,12 @@ class DatabaseReview(unittest.TestCase):
                 self.migrate("TEST", command.upgrade, "head", DATABASE_MIGRATION_URL_TEST=url)
         self.migrate("TEST", command.downgrade, "base")
         self.assertEqual(self.sql("TEST", "SELECT count(*) FROM alembic_version"), 0)
+        self.assertNotEqual(check_heads().returncode, 0)
         self.migrate("TEST", command.upgrade, "head")
+        current = check_heads()
+        self.assertEqual(current.returncode, 0)
+        self.assertIn(HEAD, current.stdout)
+        self.assertEqual(self.script("verify-migrations").count("PASS"), 2)
         for target in ("DEV", "TEST"):
             tables = "SELECT array_agg(oid ORDER BY oid) FROM pg_class WHERE relkind='r' AND relnamespace='public'::regnamespace"
             original = self.sql(target, tables)
@@ -451,8 +465,8 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(
                         app.execute("SELECT current_user").fetchone()[0], self.env["POSTGRES_APP_USER"]
                     )
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 0)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    users_before = app.execute("SELECT count(*) FROM users").fetchone()[0]
+                    sessions_before = app.execute("SELECT count(*) FROM sessions").fetchone()[0]
                     created = app.execute(
                         "INSERT INTO users (email) VALUES (%s) "
                         "RETURNING id, email, email_normalized, created_at, role",
@@ -464,14 +478,20 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(created[4], "buyer")
                     with self.assertRaises(psycopg.errors.UniqueViolation):
                         app.execute("INSERT INTO users (email) VALUES (%s)", (duplicate,))
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
+                    changed = f"Renamed.{token}@example.invalid"
+                    normalized = app.execute(
+                        "UPDATE users SET email = %s WHERE id = %s RETURNING email_normalized",
+                        (changed, created[0]),
+                    ).fetchone()[0]
+                    self.assertEqual(normalized, changed.lower())
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 1)
                     with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                         app.execute("CREATE TABLE public.db006_forbidden (id integer)")
 
                 self.migrate(target, command.upgrade, "head")
                 with psycopg.connect(url, autocommit=True) as app:
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 1)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], sessions_before)
                 with psycopg.connect(migration, autocommit=True) as owner:
                     self.assertEqual(
                         owner.execute(
@@ -489,6 +509,30 @@ class DatabaseReview(unittest.TestCase):
                         [row[0] for row in columns],
                         ["id", "email", "email_normalized", "created_at", "role"],
                     )
+
+    def test_db006_concurrent_email_variants_have_one_owner(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                email = f"race.{uuid4().hex}@example.invalid"
+                start = Barrier(2, timeout=10)
+
+                def create(address):
+                    with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn:
+                        start.wait()
+                        try:
+                            conn.execute("INSERT INTO users (email) VALUES (%s)", (address,))
+                        except psycopg.errors.UniqueViolation as error:
+                            return error.diag.constraint_name
+                        return "created"
+
+                with ThreadPoolExecutor(2) as pool:
+                    results = list(pool.map(create, (email, email.upper())))
+                self.assertCountEqual(results, ["created", "uq_users_email_normalized"])
+                with psycopg.connect(url) as conn:
+                    self.assertEqual(conn.execute(
+                        "SELECT count(*) FROM users WHERE email_normalized = %s", (email,)
+                    ).fetchone()[0], 1)
 
     def test_db007_roles_are_constrained_and_existing_users_default_to_buyer(self):
         for target in ("DEV", "TEST"):
@@ -528,6 +572,13 @@ class DatabaseReview(unittest.TestCase):
                             "INSERT INTO users (email, role) VALUES (%s, %s)",
                             (invalid_email, "seller"),
                         )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app.execute("UPDATE users SET role = 'Admin' WHERE email = %s", (default_email,))
+                    with self.assertRaises(psycopg.errors.NotNullViolation):
+                        app.execute("UPDATE users SET role = NULL WHERE email = %s", (default_email,))
+                    self.assertEqual(app.execute(
+                        "SELECT role FROM users WHERE email = %s", (default_email,)
+                    ).fetchone()[0], "buyer")
                     self.assertEqual(
                         app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 2
                     )
@@ -565,26 +616,32 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
                     self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
                     valid = app.execute(
-                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s) "
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, now() + interval '1 day') "
                         "RETURNING id, created_at",
-                        (user_id, datetime.now(timezone.utc) + timedelta(days=1)),
+                        (user_id,),
                     ).fetchone()
                     self.assertIsNotNone(valid[0])
                     self.assertIsNotNone(valid[1])
                     app.execute(
-                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
-                        (user_id, datetime.now(timezone.utc) - timedelta(seconds=1)),
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, now() - interval '1 second')",
+                        (user_id,),
                     )
                     with self.assertRaises(psycopg.errors.ForeignKeyViolation):
                         app.execute(
-                            "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
-                            (uuid4(), datetime.now(timezone.utc) + timedelta(days=1)),
+                            "INSERT INTO sessions (user_id, expires_at) VALUES (%s, now() + interval '1 day')",
+                            (uuid4(),),
                         )
+                    with self.assertRaises(psycopg.errors.NotNullViolation):
+                        app.execute("INSERT INTO sessions (user_id) VALUES (%s)", (user_id,))
+                    with self.assertRaises(psycopg.errors.NotNullViolation):
+                        app.execute("INSERT INTO sessions (expires_at) VALUES (statement_timestamp())")
+                    with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                        app.execute("DELETE FROM users WHERE id = %s", (user_id,))
                     self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 2)
                     self.assertEqual(
                         app.execute(
                             "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                            "WHERE expires_at > statement_timestamp() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         1,
                     )
@@ -597,7 +654,7 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(
                         app.execute(
                             "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                            "WHERE expires_at > statement_timestamp() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         1,
                     )
@@ -610,6 +667,35 @@ class DatabaseReview(unittest.TestCase):
                         ).fetchone()[0],
                         self.env["POSTGRES_MIGRATION_USER"],
                     )
+
+    def test_db009_active_lookup_checks_owner_revocation_and_statement_time(self):
+        for target in ("dev", "test"):
+            with self.subTest(target=target), patch.dict(
+                os.environ, {**self.env, "INTENTSHOP_DB_TARGET": target}
+            ), get_session_factory()() as db:
+                db.execute(text("SET LOCAL TIME ZONE 'Asia/Ho_Chi_Minh'"))
+                a, b = (User(email=f"{uuid4().hex}@example.invalid") for _ in range(2))
+                db.add_all([a, b])
+                db.flush()
+                boundary = db.scalar(text("SELECT statement_timestamp()"))
+                future = boundary + timedelta(days=1)
+                # The transaction began before this boundary. now() would still count it.
+                self.assertLess(db.scalar(text("SELECT now()")), boundary)
+                first = UserSession(user_id=a.id, expires_at=future)
+                second = UserSession(user_id=a.id, expires_at=future)
+                other = UserSession(user_id=b.id, expires_at=future)
+                expired = UserSession(user_id=a.id, expires_at=boundary)
+                db.add_all([first, second, other, expired])
+                db.flush()
+
+                def active_ids(user):
+                    return {row.id for row in db.scalars(UserSession.active_for(user.id))}
+
+                self.assertEqual(active_ids(a), {first.id, second.id})
+                first.revoked_at = db.scalar(text("SELECT statement_timestamp()"))
+                db.flush()
+                self.assertEqual(active_ids(a), {second.id})
+                self.assertEqual(active_ids(b), {other.id})
 
     def test_db009_revocation_removes_active_sessions_and_index_is_valid(self):
         for target in ("DEV", "TEST"):
@@ -625,18 +711,18 @@ class DatabaseReview(unittest.TestCase):
                         "INSERT INTO users (email) VALUES (%s) RETURNING id", (email,)
                     ).fetchone()[0]
                     app.execute(
-                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
-                        (user_id, datetime.now(timezone.utc) + timedelta(days=1)),
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, now() + interval '1 day')",
+                        (user_id,),
                     )
                     session_id = app.execute(
-                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s) RETURNING id",
-                        (user_id, datetime.now(timezone.utc) + timedelta(days=2)),
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, now() + interval '2 days') RETURNING id",
+                        (user_id,),
                     ).fetchone()[0]
                     users_before = app.execute("SELECT count(*) FROM users").fetchone()[0]
                     sessions_before = app.execute("SELECT count(*) FROM sessions").fetchone()[0]
                     active_before = app.execute(
                         "SELECT count(*) FROM sessions "
-                        "WHERE expires_at > now()"
+                        "WHERE expires_at > statement_timestamp()"
                     ).fetchone()[0]
 
                 self.migrate(target, command.upgrade, "head")
@@ -648,7 +734,7 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(
                         app.execute(
                             "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                            "WHERE expires_at > statement_timestamp() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         active_before,
                     )
@@ -665,7 +751,7 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(
                         app.execute(
                             "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                            "WHERE expires_at > statement_timestamp() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         active_before - 1,
                     )
@@ -687,7 +773,7 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(
                         app.execute(
                             "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                            "WHERE expires_at > statement_timestamp() AND revoked_at IS NULL"
                         ).fetchone()[0],
                         active_before - 1,
                     )
@@ -707,71 +793,94 @@ class DatabaseReview(unittest.TestCase):
                         True,
                     )
 
+    def test_db010_identity_seed_guards_both_targets(self):
+        def counts():
+            return [self.sql(target, "SELECT count(*) FROM users") for target in ("DEV", "TEST")]
+
+        before = counts()
+        for args in ((), ("prod",), ("dev", "test")):
+            self.script("seed-identities", *args, expected=2)
+        for target in ("dev", "test"):
+            with self.subTest(target=target):
+                refused = self.script(
+                    "seed-identities", target, expected=1,
+                    POSTGRES_DB="review_test", DATABASE_TEST="review_dev",
+                )
+                self.assertIn("does not match the initialized dev/test pair", refused)
+                failed = self.script("seed-identities", target, expected=1, POSTGRES_APP_PASSWORD="wrong")
+                self.assertIn("password authentication failed", failed)
+                self.assertNotIn("PASS", failed)
+        self.assertEqual(counts(), before)
+
     def test_db010_identity_seed_is_idempotent_and_preserves_roles_and_sessions(self):
         expected_roles = {
             "admin@intentshop.invalid": "admin",
             "buyer-a@intentshop.invalid": "buyer",
             "buyer-b@intentshop.invalid": "buyer",
         }
-        for target in ("DEV", "TEST"):
-            with self.subTest(target=target):
-                url = self.env["DATABASE_URL_" + target]
-                self.migrate(target, command.downgrade, "db003_baseline")
-                self.migrate(target, command.upgrade, "head")
 
-                with psycopg.connect(url, autocommit=True) as app:
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 0)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
-                    app.execute(
-                        "INSERT INTO users (email, role) VALUES (%s, 'admin')",
-                        ("buyer-a@intentshop.invalid",),
-                    )
+        def snapshot(conn):
+            users = conn.execute(
+                "SELECT email_normalized, role, id, email, created_at FROM users ORDER BY id"
+            ).fetchall()
+            sessions = conn.execute(
+                "SELECT id, user_id, created_at, expires_at, revoked_at, "
+                "expires_at > statement_timestamp() AND revoked_at IS NULL FROM sessions ORDER BY id"
+            ).fetchall()
+            return users, sessions
 
-                failed = self.script("seed-identities", target.lower(), expected=1)
-                self.assertIn("role conflict or incomplete fixture", failed)
-                with psycopg.connect(url, autocommit=True) as app:
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
-                    app.execute(
-                        "UPDATE users SET role = 'buyer' WHERE email = %s",
-                        ("buyer-a@intentshop.invalid",),
-                    )
+        for target, other in (("DEV", "TEST"), ("TEST", "DEV")):
+            with self.subTest(target=target), psycopg.connect(
+                self.env["DATABASE_URL_" + target], autocommit=True
+            ) as app, psycopg.connect(self.env["DATABASE_URL_" + other], autocommit=True) as peer:
+                peer_before = snapshot(peer)
+                users_before, sessions_before = snapshot(app)
+                # Check conflicts at the first and last insert, including a case variant.
+                for address, role in (("buyer-a@intentshop.invalid", "admin"),
+                                      ("Admin@IntentShop.invalid", "buyer")):
+                    conflict = app.execute(
+                        "INSERT INTO users (email, role) VALUES (%s, %s) RETURNING id", (address, role)
+                    ).fetchone()[0]
+                    conflicted = snapshot(app)
+                    failed = self.script("seed-identities", target.lower(), expected=1)
+                    self.assertIn("role conflict or incomplete fixture", failed)
+                    self.assertEqual(snapshot(app), conflicted)
+                    app.execute("DELETE FROM users WHERE id = %s", (conflict,))
 
+                with ThreadPoolExecutor(2) as pool:
+                    runs = [pool.submit(self.script, "seed-identities", target.lower()) for _ in range(2)]
+                    for run in runs:
+                        self.assertIn("three identity fixtures verified", run.result())
+
+                users, sessions = snapshot(app)
+                self.assertEqual(sessions, sessions_before)
+                self.assertEqual(len(users), len(users_before) + 3)
+                self.assertTrue(set(users_before).issubset(users))
+                created = set(users) - set(users_before)
+                self.assertEqual({row[0]: row[1] for row in created}, expected_roles)
+                buyer_id = next(row[2] for row in created if row[0] == "buyer-a@intentshop.invalid")
+                app.execute(
+                    "INSERT INTO sessions (user_id, expires_at, revoked_at) VALUES "
+                    "(%s, now() + interval '1 day', NULL), (%s, now(), NULL), "
+                    "(%s, now() + interval '1 day', now())",
+                    (buyer_id, buyer_id, buyer_id),
+                )
+                before_repeat = snapshot(app)
+                self.assertEqual(sum(row[-1] for row in before_repeat[1] if row[1] == buyer_id), 1)
                 self.assertIn("three identity fixtures verified", self.script("seed-identities", target.lower()))
-                with psycopg.connect(url, autocommit=True) as app:
-                    identities_before = app.execute(
-                        "SELECT email_normalized, role, id FROM users ORDER BY email_normalized"
-                    ).fetchall()
-                    self.assertEqual(
-                        {email: role for email, role, _ in identities_before}, expected_roles
-                    )
-                    self.assertEqual(len(identities_before), 3)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
-                    buyer_id = next(
-                        user_id
-                        for email, _, user_id in identities_before
-                        if email == "buyer-a@intentshop.invalid"
-                    )
-                    app.execute(
-                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
-                        (buyer_id, datetime.now(timezone.utc) + timedelta(days=1)),
-                    )
+                self.assertEqual(snapshot(app), before_repeat)
+                # Refill a partial set without replacing buyer A or touching their sessions.
+                app.execute("DELETE FROM users WHERE email = 'buyer-b@intentshop.invalid'")
+                self.script("seed-identities", target.lower())
+                refilled, preserved_sessions = snapshot(app)
+                self.assertEqual(preserved_sessions, before_repeat[1])
+                self.assertEqual([row for row in refilled if row[0] != "buyer-b@intentshop.invalid"],
+                                 [row for row in users if row[0] != "buyer-b@intentshop.invalid"])
+                self.assertEqual({row[0]: row[1] for row in set(refilled) - set(users_before)}, expected_roles)
+                self.assertEqual(snapshot(peer), peer_before)
+                self.migrate(target, command.check)
 
-                self.assertIn("three identity fixtures verified", self.script("seed-identities", target.lower()))
-                with psycopg.connect(url, autocommit=True) as app:
-                    identities_after = app.execute(
-                        "SELECT email_normalized, role, id FROM users ORDER BY email_normalized"
-                    ).fetchall()
-                    self.assertEqual(identities_after, identities_before)
-                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 3)
-                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 1)
-                    self.assertEqual(
-                        app.execute(
-                            "SELECT count(*) FROM sessions "
-                            "WHERE expires_at > now() AND revoked_at IS NULL"
-                        ).fetchone()[0],
-                        1,
-                    )
+        self.assertIn("rows match", self.script("backup-restore-test"))
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
