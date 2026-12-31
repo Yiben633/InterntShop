@@ -1,13 +1,15 @@
 # Rà soát Phase 2 · Nền tảng ứng dụng
 
-**REVIEW · Mở lại sau lượt kiểm thử độc lập** · 2026-12-31 · Người rà soát · Codex · [M02, S02](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#m02) · Commit nghiệm thu trước `604afe1`
+**GO · Đã xác minh lại sau lượt kiểm thử độc lập** · 2026-12-31 · Người rà soát · Codex · [M02, S02](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#m02) · Commit trước khi xác minh `2f44ace`
 
-Đã đối chiếu 25/25 thẻ, 98 mục đã tích của các thẻ và 13 chiều. Lượt dựng sạch ban đầu đạt 135/135 kiểm thử. Clone GitHub mới với `core.autocrlf=true` đạt 15/15 bước. Clone cũ của người dùng tiếp tục được dùng để kiểm tra sửa lỗi EOL. Cả hai cấu hình PostgreSQL đạt 10/10 ca mỗi cấu hình. Lượt giao diện độc lập của người dùng vẫn cần chạy lại.
+Đã đối chiếu 25/25 thẻ, 98 mục đã tích của các thẻ và 13 chiều. Lượt dựng sạch ban đầu đạt 135/135 kiểm thử. Clone GitHub mới với `core.autocrlf=true` đạt 15/15 bước. P2-08 đã được thử trên clone cũ, sau đó người dùng tự chạy lại dựng sạch Windows đạt 15/15 bước, 137/137 kiểm thử và production build. Cả hai cấu hình PostgreSQL đạt 10/10 ca mỗi cấu hình. Người dùng cũng đã chạy trang qua DB sẵn sàng, dừng và phục hồi.
 
 - [x] Bản trước đã được người dùng nghiệm thu, NT-02 và G02 đã GO tại `604afe1`.
 - [x] P2-08 đã sửa. Trên clone cũ của người dùng, kiểm chứng hàm copy sinh 165 tệp với `tsconfig.json` 27 LF, 0 CRLF. Cài web trong bản sao và `npm run check` đạt 28/28.
-- [ ] Xác minh checker mới trên clone cũ của người dùng, rồi chạy đủ chu kỳ DB dừng/phục hồi trên trang.
-- [ ] Nghiệm thu lại bản sửa P2-08, NT-02 và G02.
+- [x] Người dùng xác minh checker mới bằng lượt dựng sạch trên clone Windows đã sửa, rồi chạy đủ chu kỳ DB dừng/phục hồi trên trang.
+- [x] Nghiệm thu lại bản sửa P2-08, NT-02 và G02 ngày 2026-12-31.
+
+Lượt người dùng hiển thị “Tạm thời không kết nối” cùng mã `3bf0db06a23240639b38d1fdf6e86080`; sau khi bật PostgreSQL cùng project Compose, trang trở lại “Sẵn sàng”. Probe sau phục hồi trả 200 cho API live, API ready và web ready. Chi tiết ở [NT-02](NT-02.md#lượt-dựng-sạch-và-trình-duyệt-do-người-dùng-chạy). G02 được xác nhận GO; tiến độ thẻ giữ nguyên 50/450 và DB-006 chưa bắt đầu.
 
 Các quyết định GO tại `6c81219` và `fb20289` thuộc lần trước. Theo [Phụ lục D](../../../Videcode/IntentShop-VibeCoding-Master-Plan-V3.md#eval), mở lại hai cổng chịu ảnh hưởng, giữ 50/450 thẻ DONE. DB-006 chưa bắt đầu. Các số liệu trong từng biên bản cũ phản ánh đúng mốc chạy ghi trên biên bản đó.
 
@@ -119,6 +121,8 @@ Windows, Python 3.14.5, Node 24.18.0, npm 11.16.0. Chạy `py -B infra/tests/che
 | Phục hồi | PASS | T01, mất DB, quá hạn, lỗi 503, dữ liệu sao lưu hỏng. |
 | Hồi quy | PASS | 135 kiểm thử ngoại tuyến trong bản dựng, hai cấu hình DB, kiểm thử âm và trình duyệt. |
 
-**Tổng** · 12 PASS trong phạm vi M02, 1 N/A. Chưa có người khác tự dựng sạch và quan sát trang. Codex thực hiện toàn bộ lượt này. Người dùng nghiệm thu NT-02 có ngoại lệ được ghi rõ. Không suy rộng kết quả sang T02–T34 hay dịch vụ AI thật.
+**Tổng lượt rà soát kỹ thuật của Codex** · 12 PASS trong phạm vi M02, 1 N/A. Lượt độc lập do người dùng thực hiện sau P2-08 đạt dựng sạch và quan sát lỗi/phục hồi trên trang như ghi tại [NT-02](NT-02.md). Không suy rộng kết quả sang T02–T34 hay dịch vụ AI thật.
+
+**Nghiệm thu lại** · NT-02 và G02 GO ngày 2026-12-31 sau khi người dùng chạy bản dựng sạch Windows và xác nhận DB dừng/bật lại trên trang. Ngoại lệ người thử độc lập của lần nghiệm thu trước đã được khép lại. Không có thay đổi mã nguồn trong lượt này.
 
 **Hoàn tác** · Nếu cần, khôi phục theo nhóm thay đổi so với `fb20289`, giữ cặp cấu hình Alembic và hàm đọc URL đồng bộ. Chạy lại nhóm liên quan và T01 trước khi xét cổng. Giữ lịch sử bằng chứng, ghi thêm kết quả mới nếu khác. Không có migration mới. Đã dọn dịch vụ và volume thử, giữ nguyên PostgreSQL hiện có.
