@@ -978,9 +978,11 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 ### G02 · Kết thúc giai đoạn 02
 
-- [ ] NT-02 đã được xác nhận GO, gồm kiểm tra lại phần phụ thuộc bị ảnh hưởng.
-- [ ] Chốt bộ lệnh chạy sạch và ước lượng lại 14 sprint còn lại.
-- [ ] Tồn đọng và cách xử lý ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu G02 ngày 2026-12-31 · [Biên bản G02](../docs/qa/S02/G02.md)
+
+- [x] NT-02 đã được xác nhận GO, gồm kiểm tra lại phần phụ thuộc bị ảnh hưởng. NT-02 GO có ngoại lệ peer test được người dùng chấp nhận; web 26/26 và PostgreSQL/BE 9/9 đã chạy lại.
+- [x] Chốt bộ lệnh chạy sạch và ước lượng lại 14 sprint còn lại: 28 tuần theo giả định gốc; 336 giờ việc dự kiến và 84 giờ dự phòng ở 15 giờ/tuần.
+- [x] Tồn đọng và cách xử lý ghi trong [G02](../docs/qa/S02/G02.md) · Người rà soát · Codex · 2026-12-31 · **GO theo nghiệm thu của người dùng**.
 
 ## Giai đoạn 03 · Danh tính
 
