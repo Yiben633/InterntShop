@@ -33,7 +33,7 @@ from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
-HEAD = "db003_baseline"
+HEAD = "db006_users"
 
 
 def free_host_port() -> int:
@@ -434,6 +434,61 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(self.sql("TEST", query), original)
         self.assertEqual(self.sql("DEV", "SELECT count(*) FROM pg_database WHERE datname LIKE 'db005_restore_%'"), 0)
         self.assertEqual(self.compose("exec", "-T", "postgres", "find", "/tmp", "-name", "intentshop-db005.*"), "")
+
+    def test_db006_users_normalize_email_and_preserve_account_state(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration = self.env["DATABASE_MIGRATION_URL_" + target]
+                token = uuid4().hex[:12]
+                email = f"Case.{token}@example.invalid"
+                duplicate = f"case.{token}@example.invalid"
+
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(
+                        app.execute("SELECT current_user").fetchone()[0], self.env["POSTGRES_APP_USER"]
+                    )
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 0)
+                    self.assertIsNone(
+                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
+                    )
+                    created = app.execute(
+                        "INSERT INTO users (email) VALUES (%s) "
+                        "RETURNING id, email, email_normalized, created_at",
+                        (email,),
+                    ).fetchone()
+                    self.assertIsNotNone(created[0])
+                    self.assertEqual(created[1:3], (email, email.lower()))
+                    self.assertIsNotNone(created[3])
+                    with self.assertRaises(psycopg.errors.UniqueViolation):
+                        app.execute("INSERT INTO users (email) VALUES (%s)", (duplicate,))
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
+                    with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                        app.execute("CREATE TABLE public.db006_forbidden (id integer)")
+
+                self.migrate(target, command.upgrade, "head")
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
+                    self.assertIsNone(
+                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
+                    )
+                with psycopg.connect(migration, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'users'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    columns = owner.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'users' "
+                        "ORDER BY ordinal_position"
+                    ).fetchall()
+                    self.assertEqual(
+                        [row[0] for row in columns],
+                        ["id", "email", "email_normalized", "created_at"],
+                    )
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")

@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**50/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**51/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -594,7 +594,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Vùng làm việc** · `infra/, apps/, contracts/` · T01 · 25 thẻ · [Về lịch](#lich)
 
-**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ DONE, 50/450 tổng tiến độ; DB-006 chưa bắt đầu.
+**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ M02 DONE; DB-006 M03 đã được nghiệm thu, DB-007 là thẻ tiếp theo.
 
 **Cơ sở dữ liệu thử** · DB-001 đến DB-005
 
@@ -1006,11 +1006,12 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### DB-006 · Tạo users và email chuẩn hóa duy nhất
 
-**TODO** · M03 · Người dùng và phiên · Điều kiện đầu vào · QA-005 DONE + NT-02 GO + G02 GO
+**DONE** · M03 · Người dùng đã nghiệm thu DB-006 ngày 2026-12-31 · Điều kiện đầu vào · QA-005 DONE + NT-02 GO + G02 GO
 
-- [ ] Tạo users và email chuẩn hóa duy nhất. Lưu minh chứng vào `docs/qa/S03/DB-006.md`.
-- [ ] **Đạt khi** · Hai email chỉ khác hoa thường bị chặn trùng.
-- [ ] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
+- [x] Tạo users và email chuẩn hóa duy nhất. Lưu minh chứng vào `docs/qa/S03/DB-006.md`.
+- [x] **Đạt khi** · Hai email chỉ khác hoa thường bị chặn trùng.
+- [x] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu DB-006 ngày 2026-12-31.
 
 **Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Phục hồi bản sao bảng danh tính thử trước migration.

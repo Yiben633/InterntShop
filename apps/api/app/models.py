@@ -1,0 +1,31 @@
+"""Shared SQLAlchemy metadata and the first identity model."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import Computed, DateTime, Index, String, Uuid, func, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    """Metadata shared by API models and Alembic schema checks."""
+
+
+class User(Base):
+    """An account identity with a database-enforced case-insensitive email key."""
+
+    __tablename__ = "users"
+    __table_args__ = (Index("uq_users_email_normalized", "email_normalized", unique=True),)
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    email_normalized: Mapped[str] = mapped_column(
+        String(320), Computed("lower(email)", persisted=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

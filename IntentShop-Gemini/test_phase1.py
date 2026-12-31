@@ -243,7 +243,8 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("on_version_apply=protect_version_table", environment)
         self.assertIn("version_table_schema=\"public\"", environment)
         self.assertIn("REVOKE ALL PRIVILEGES ON TABLE public.alembic_version", environment)
-        self.assertIn("target_metadata = MetaData()", environment)
+        self.assertIn("target_metadata = Base.metadata", environment)
+        self.assertIn("from app.models import Base", environment)
         self.assertIn('type_ == "table" and name == "alembic_version"', environment)
         self.assertIn('revision: str = "db003_baseline"', baseline)
         self.assertIn("down_revision: Union[str, None] = None", baseline)
@@ -253,6 +254,19 @@ class PhaseOne(unittest.TestCase):
             self.assertIn(package, requirements)
         self.assertIn("has_table_privilege", verifier)
         self.assertIn("current_user", verifier)
+
+    def test_db006_user_email_is_normalized_and_unique_in_database(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0002_users.py").read_text(encoding="utf-8")
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('revision: str = "db006_users"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db003_baseline"', migration)
+        self.assertIn('sa.Computed("lower(email)", persisted=True)', migration)
+        self.assertIn('op.create_index("uq_users_email_normalized", "users", ["email_normalized"], unique=True)', migration)
+        self.assertIn('Computed("lower(email)", persisted=True)', model)
+        self.assertIn('Index("uq_users_email_normalized", "email_normalized", unique=True)', model)
+        self.assertIn("test_db006_users_normalize_email_and_preserve_account_state", runtime)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")

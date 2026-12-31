@@ -5,7 +5,8 @@ from pathlib import Path
 
 from alembic import context
 from app.database import load_database_settings, resolve_migration_url
-from sqlalchemy import MetaData, create_engine, pool, text
+from app.models import Base
+from sqlalchemy import create_engine, pool, text
 
 config = context.config
 workspace_root = Path(config.config_file_name).resolve().parents[1]
@@ -16,9 +17,9 @@ database_url = resolve_migration_url(settings, target)
 migration_role = database_url.username
 app_role = settings.get("POSTGRES_APP_USER", "intentshop_app")
 
-# Future DB cards add their own SQLAlchemy metadata and revisions. This baseline
-# deliberately creates no domain tables ahead of those cards.
-target_metadata = MetaData()
+# DB cards and later API models share one metadata registry so `alembic check`
+# can compare the applied schema with the definitions used by the application.
+target_metadata = Base.metadata
 
 
 def include_object(obj, name: str, type_: str, reflected: bool, compare_to) -> bool:
