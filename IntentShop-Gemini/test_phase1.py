@@ -41,6 +41,36 @@ class PhaseOne(unittest.TestCase):
             record = (self.qa / (gate + ".md")).read_text(encoding="utf-8")
             self.assertIn(f"**Trạng thái cổng** · {status} ·", record)
 
+    def test_phase_two_handoff_matches_cards_gates_and_t01(self):
+        folder = self.qa.parent / "S02"
+        with redirect_stdout(io.StringIO()):
+            cards = [row for row in check.plan_check() if row[3] == "M02"]
+        groups = ("DB", "OPS", "BE", "UI", "QA")
+        self.assertEqual([row[0] for row in cards], [f"{g}-{i:03}" for g in groups for i in range(1, 6)])
+        nt = (folder / "NT-02.md").read_text(encoding="utf-8")
+        for code, _, state, _, _ in cards:
+            with self.subTest(code=code):
+                self.assertEqual(state, "DONE")
+                record = (folder / (code + ".md")).read_text(encoding="utf-8")
+                self.assertIn(code, record)
+                self.assertIn("DONE", record)
+                self.assertIn(f"[{code}]({code}.md)", nt)
+        for gate in ("NT-02", "G02"):
+            status = check.gate_status(self.doc, gate)
+            record = (folder / (gate + ".md")).read_text(encoding="utf-8")
+            self.assertIn(f"**Trạng thái cổng** · {status} ·", record)
+        if check.gate_status(self.doc, "G02") == "GO":
+            self.assertEqual(check.gate_status(self.doc, "NT-02"), "GO")
+        if check.gate_status(self.doc, "NT-02") == "GO":
+            t01 = next(row for row in trace.rows(trace.CASES) if row["case_id"] == "T01")
+            self.assertEqual(t01["status"], "PASS")
+
+    def test_case_cannot_point_to_missing_review(self):
+        data = {p: trace.rows(p) for p in (trace.MATRIX, trace.CASES)}
+        data[trace.CASES][0].update(status="PASS", actual="200/503/200", evidence="docs/missing-review.md")
+        with patch.object(trace, "rows", side_effect=data.__getitem__):
+            self.assertTrue(any("T01" in error for error in trace.check()))
+
     def test_gate_ignores_past_approval_and_dependencies(self):
         draft = "### G01 · S01\n\n**REVIEW** · Lần trước GO\n\n## M02\nG01 GO"
         self.assertEqual(check.gate_status(draft, "G01"), "REVIEW")
@@ -207,7 +237,9 @@ class PhaseOne(unittest.TestCase):
         verifier = (trace.ROOT / "infra" / "scripts" / "verify-migrations.sh").read_text(encoding="utf-8")
         self.assertIn("script_location = %(here)s/migrations", config)
         self.assertIn("-x target=dev", (trace.ROOT / "infra" / "README.md").read_text(encoding="utf-8"))
-        self.assertIn("DATABASE_MIGRATION_URL_", environment)
+        self.assertIn("resolve_migration_url(settings, target)", environment)
+        database = (trace.ROOT / "apps/api/app/database.py").read_text(encoding="utf-8")
+        self.assertIn("DATABASE_MIGRATION_URL", database)
         self.assertIn("on_version_apply=protect_version_table", environment)
         self.assertIn("version_table_schema=\"public\"", environment)
         self.assertIn("REVOKE ALL PRIVILEGES ON TABLE public.alembic_version", environment)

@@ -26,9 +26,7 @@ def source_paths() -> list[Path]:
     result = subprocess.run(
         ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
     )
-    paths = [Path(os.fsdecode(item)) for item in result.stdout.split(b"\0") if item]
-    paths.append(Path(__file__).relative_to(ROOT))
-    return paths
+    return [Path(os.fsdecode(item)) for item in result.stdout.split(b"\0") if item]
 
 
 def copy_clean_sources(destination: Path) -> int:
@@ -52,15 +50,19 @@ def copy_clean_sources(destination: Path) -> int:
     return copied
 
 
-def clean_environment() -> dict[str, str]:
-    env = os.environ.copy()
-    private_prefixes = ("DATABASE_URL_", "GEMINI_", "POSTGRES_")
+def clean_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
+    env = os.environ.copy() if environ is None else environ.copy()
+    private_prefixes = ("DATABASE_URL_", "DATABASE_MIGRATION_URL_", "GEMINI_", "POSTGRES_")
     private_names = {
         "GH_TOKEN",
         "GITHUB_TOKEN",
         "INTENTSHOP_API_BASE_URL",
         "INTENTSHOP_DB_TARGET",
         "INTENTSHOP_DEMO_PORT",
+        "INTENTSHOP_AI_MODE",
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "VIRTUAL_ENV",
         "NODE_AUTH_TOKEN",
         "NPM_TOKEN",
         "NEXT_PUBLIC_API_BASE_URL",
@@ -181,6 +183,13 @@ def main() -> int:
                 "python -m mypy app.py provider.py run_live.py",
                 [str(python), "-m", "mypy", "app.py", "provider.py", "run_live.py"],
                 fresh_root / "IntentShop-Gemini",
+            ),
+            (
+                "Test plan, acceptance evidence and phase handoff",
+                "python -X utf8 -B -m unittest discover -s IntentShop-Gemini -p test_phase1.py -v",
+                [str(python), "-X", "utf8", "-B", "-m", "unittest", "discover",
+                 "-s", "IntentShop-Gemini", "-p", "test_phase1.py", "-v"],
+                fresh_root,
             ),
             (
                 "Test API",

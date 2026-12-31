@@ -36,6 +36,13 @@ SCRIPTS = "/opt/intentshop-scripts/"
 HEAD = "db003_baseline"
 
 
+def free_host_port() -> int:
+    # Docker's host port 0 is reassigned on restart. Fix the chosen port for this project.
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return free.getsockname()[1]
+
+
 def example_settings(port: str = "55432") -> dict[str, str]:
     template = EXAMPLE.read_text(encoding="utf-8")
     source = StringIO(template.replace("POSTGRES_PORT=55432", f"POSTGRES_PORT={port}"))
@@ -89,7 +96,7 @@ class DatabaseReview(unittest.TestCase):
     def setUpClass(cls):
         cls.project = "intentshop-review-" + uuid4().hex[:12]
         cls.env = {**os.environ, **example_settings()}
-        cls.env.update(POSTGRES_PORT="0", POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test",
+        cls.env.update(POSTGRES_PORT=str(free_host_port()), POSTGRES_DB_DEV="review_dev", POSTGRES_DB_TEST="review_test",
                        PYTHON_DOTENV_DISABLED="1")
         cls.vector = os.environ.get("REVIEW_PGVECTOR") == "1"
         if cls.vector:
@@ -98,7 +105,7 @@ class DatabaseReview(unittest.TestCase):
         cls.addClassCleanup(dispose_database_engines)
         cls.compose("up", "--wait", "--wait-timeout", "60")
         host, port = cls.compose("port", "postgres", "5432").strip().split(":")
-        if host != "127.0.0.1" or not port.isdecimal():
+        if host != "127.0.0.1" or port != cls.env["POSTGRES_PORT"]:
             raise AssertionError("Unexpected Docker binding")
         cls.use_host_port(port)
         for target in ("DEV", "TEST"):
@@ -137,6 +144,8 @@ class DatabaseReview(unittest.TestCase):
         self.script("verify-migrations", HEAD)
 
     def test_db002_scram_and_existing_tables(self):
+        for key in ("POSTGRES_APP_USER", "POSTGRES_MIGRATION_USER"):
+            self.assertIn("postgres role", self.script("verify-roles", expected=1, **{key: "postgres"}))
         self.script("20-configure-roles")
         self.script("20-configure-roles")
         self.sql("TEST", "CREATE TABLE db002_privilege_probe AS SELECT 42 AS sentinel")
@@ -355,6 +364,40 @@ class DatabaseReview(unittest.TestCase):
             WHERE datname = current_database() AND usename = 'intentshop_app'
         """), 0)
 
+    def test_t01_stop_and_restart_same_database(self):
+        """Keep one running API, target, and pool throughout an actual service outage."""
+        async def cycle():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
+                async def observe(expected_status):
+                    ready = await client.get("/api/v1/health/ready")
+                    live = await client.get("/api/v1/health/live")
+                    self.assertEqual((live.status_code, live.json()), (200, {"status": "ok"}))
+                    self.assertEqual(ready.status_code, expected_status)
+                    if expected_status == 503:
+                        error = ready.json()["error"]
+                        self.assertEqual(error["code"], "DATABASE_UNAVAILABLE")
+                        self.assertEqual(error["request_id"], ready.headers["x-request-id"])
+                        self.assertRegex(error["request_id"], r"^[0-9a-f]{32}$")
+                    else:
+                        self.assertEqual(ready.json(), {"status": "ok"})
+
+                await observe(200)
+                try:
+                    self.compose("stop", "postgres")
+                    await observe(503)
+                finally:
+                    self.compose("start", "--wait", "--wait-timeout", "60", "postgres")
+                self.assertEqual(self.compose("port", "postgres", "5432").strip(), f"127.0.0.1:{self.port}")
+                await observe(200)
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            try:
+                asyncio.run(cycle())
+            finally:
+                dispose_database_engines()
+
     def test_db004_vector_preflight(self):
         error = self.script("verify-vector-support", expected=1, POSTGRES_APP_PASSWORD="wrong")
         self.assertIn("password authentication failed", error)
@@ -403,9 +446,7 @@ class DatabaseReview(unittest.TestCase):
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", 0))
             busy.listen()
-            with socket.socket() as free:
-                free.bind(("127.0.0.1", 0))
-                port = free.getsockname()[1]
+            port = free_host_port()
             self.env["POSTGRES_PORT"] = str(busy.getsockname()[1])
             result = self.compose("up", "-d", "--wait", "--wait-timeout", "45",
                                   "--force-recreate", "postgres", expected=1)

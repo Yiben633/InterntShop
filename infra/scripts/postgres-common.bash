@@ -25,6 +25,10 @@ require_roles() {
       exit 1
     fi
   done
+  if [[ "$app_role" == postgres || "$migration_role" == postgres ]]; then
+    echo "The postgres role cannot be an application or migration role." >&2
+    exit 1
+  fi
   if [[ "$app_role" == "$migration_role" || "$app_role" == "$admin_role" ||
         "$migration_role" == "$admin_role" ]]; then
     echo "Admin, application, and migration role names must all differ." >&2

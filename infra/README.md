@@ -15,6 +15,7 @@ IntentShop-Gemini/.venv/Scripts/python.exe -m ruff check apps/api IntentShop-Gem
 IntentShop-Gemini/.venv/Scripts/python.exe -m mypy apps/api
 Push-Location IntentShop-Gemini
 try { .\.venv\Scripts\python.exe -m mypy app.py provider.py run_live.py } finally { Pop-Location }
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B -m unittest discover -s IntentShop-Gemini -p test_phase1.py -v
 IntentShop-Gemini/.venv/Scripts/python.exe -B -m unittest discover -s apps/api/tests -v
 IntentShop-Gemini/.venv/Scripts/python.exe -B infra/tests/run_offline_api.py
 IntentShop-Gemini/.venv/Scripts/python.exe -B -m unittest discover -s infra/tests -v
@@ -70,7 +71,7 @@ npm --prefix apps/web run start -- --hostname 127.0.0.1 --port 3000
 
 Mở [trang chủ](http://127.0.0.1:3000/). Trạng thái DB tự kiểm tra lại mỗi 5 giây. Để thử mất kết nối, tắt PostgreSQL trong cửa sổ thứ nhất bằng `docker compose --env-file infra/.env -f infra/compose.yaml stop postgres`. Trạng thái sẽ đổi sang chưa kết nối, còn danh mục mẫu và phân tích nhu cầu cục bộ vẫn dùng được. Khởi động lại bằng `docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait postgres`. Dừng các API bằng Ctrl+C khi dùng xong.
 
-Chỉ bật `INTENTSHOP_DEMO_PORT` và `INTENTSHOP_API_BASE_URL` cho bản thử cục bộ. Tuyến readiness chỉ chuyển tiếp đến loopback, không giữ nội dung lỗi từ API. Tuyến phân tích nhu cầu nhận hai lệnh POST JSON từ cùng nguồn HTTP. Nếu DB hoặc API chính ngừng hoạt động, giao diện báo trạng thái chưa sẵn sàng. Xem [biên bản QA-001](../docs/qa/S02/QA-001.md) và [kết quả kiểm tra UI](../docs/qa/S02/REVIEW-UI-001-005.md).
+Chỉ bật `INTENTSHOP_DEMO_PORT` và `INTENTSHOP_API_BASE_URL` cho bản thử cục bộ. Tuyến readiness chỉ gọi loopback. Chỉ HTTP 200 với `status=ok` mới báo sẵn sàng. Khi lỗi, web chỉ hiển thị mã tra cứu gồm 32 ký tự hex nếu API cung cấp, ưu tiên `X-Request-ID`. Mã đầu tiên được giữ đến khi kết nối lại. Nếu API không phản hồi, trang báo mất kết nối sau tối đa 7 giây kể từ lúc gửi yêu cầu và tự thử lại. Tuyến phân tích nhu cầu nhận hai lệnh POST JSON từ cùng nguồn HTTP. Xem [biên bản QA-001](../docs/qa/S02/QA-001.md) và [kết quả kiểm tra UI](../docs/qa/S02/REVIEW-UI-001-005.md).
 
 ## Tạo và khởi động
 
@@ -122,7 +123,7 @@ Khởi động lại các tiến trình trên máy dùng URL cũ. Alembic báo l
 
 App dùng `DATABASE_URL_DEV` hoặc `DATABASE_URL_TEST`. App có CRUD trên bảng mới của migration và `USAGE` trên sequence mới. App không được tạo schema, bảng thường hay tạm, sửa cấu trúc, `TRUNCATE`, `setval` hoặc đọc và ghi `alembic_version`. Migration sở hữu bảng do mình tạo trong `public`. Cả hai role đều không có quyền quản trị. Script kiểm tra đăng nhập bằng SCRAM qua tên dịch vụ `postgres`.
 
-Alembic đọc `DATABASE_MIGRATION_URL_DEV` và `DATABASE_MIGRATION_URL_TEST` từ `infra/.env`. Biến môi trường được ưu tiên. Chọn đúng một đích khớp tên DB và role migration. Mốc DB-003 chỉ tạo bảng phiên bản. Các thẻ từ DB-006 sẽ thêm bảng nghiệp vụ.
+Alembic đọc `DATABASE_MIGRATION_URL_DEV` và `DATABASE_MIGRATION_URL_TEST` từ `infra/.env`. API và Alembic dùng chung quy tắc ưu tiên biến môi trường khi thay `${POSTGRES_PORT}`. Nếu đặt `PYTHON_DOTENV_DISABLED=1`, cả hai chỉ dùng biến môi trường của tiến trình. Chọn đúng một đích khớp tên DB và role migration. Mốc DB-003 chỉ tạo bảng phiên bản. Các thẻ từ DB-006 sẽ thêm bảng nghiệp vụ.
 
 ~~~powershell
 if (-not (Test-Path IntentShop-Gemini/.venv/Scripts/python.exe)) { py -3 -m venv IntentShop-Gemini/.venv }
@@ -169,7 +170,7 @@ Dừng dịch vụ và giữ volume bằng `docker compose --env-file infra/.env
 
 ## Kiểm thử độc lập
 
-Sau khi cài requirements, chạy kiểm tra API ngoại tuyến rồi thử hai cấu hình PostgreSQL. Mỗi lượt DB tạo project Compose với tên, cổng và volume riêng, thử đổi cổng khi bị chiếm rồi dọn môi trường vừa tạo.
+Sau khi cài requirements, chạy kiểm tra API ngoại tuyến rồi thử hai cấu hình PostgreSQL. Mỗi lượt DB tạo project Compose với tên, cổng và volume riêng, thử đổi cổng khi bị chiếm rồi dọn môi trường vừa tạo. Có thể chạy riêng T01 bằng `IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/tests/check_postgres.py DatabaseReview.test_t01_stop_and_restart_same_database`. Ca này giữ nguyên cổng khi dừng và khởi động lại PostgreSQL thử, kiểm tra live, ready và mã tra cứu.
 
 ~~~powershell
 IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/tests/run_offline_api.py

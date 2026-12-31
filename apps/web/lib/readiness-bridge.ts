@@ -19,7 +19,7 @@ function requestIdFrom(response: Response, payload: unknown): string | undefined
     }
   }
   const headerId = response.headers.get("x-request-id");
-  for (const candidate of [bodyId, headerId]) {
+  for (const candidate of [headerId, bodyId]) {
     if (typeof candidate === "string" && /^[0-9a-f]{32}$/i.test(candidate)) {
       return candidate.toLowerCase();
     }
@@ -68,7 +68,7 @@ export async function forwardReadiness(
       redirect: "error",
       cache: "no-store",
     });
-    if (!response.ok) {
+    if (response.status !== 200) {
       let payload: unknown;
       try {
         payload = await response.json();

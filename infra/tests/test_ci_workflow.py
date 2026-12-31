@@ -32,6 +32,7 @@ class QualityWorkflowTests(unittest.TestCase):
         self.assertTrue(any("mypy apps/api" in command for command in commands))
         self.assertTrue(any("mypy app.py provider.py run_live.py" in command for command in commands))
         self.assertTrue(any("run_offline_api.py" in command for command in commands))
+        self.assertIn("python -X utf8 -B -m unittest discover -s IntentShop-Gemini -p test_phase1.py -v", commands)
 
 
 if __name__ == "__main__":

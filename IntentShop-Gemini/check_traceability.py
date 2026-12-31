@@ -74,6 +74,10 @@ def check():
             errors.append(f"{code} chưa chạy nhưng đã ghi kết quả hoặc bằng chứng")
         if status in {"PASS", "FAIL"} and not (row["actual"].strip() and row["evidence"].strip()):
             errors.append(f"{code} thiếu kết quả thực tế hoặc bằng chứng")
+        if status in {"PASS", "FAIL"} and row["evidence"].startswith("docs/"):
+            evidence = (ROOT / row["evidence"].partition("#")[0]).resolve()
+            if not evidence.is_relative_to(ROOT / "docs") or not evidence.is_file():
+                errors.append(f"{code} không tìm thấy tài liệu bằng chứng")
         if status in {"BLOCKED", "N/A"} and not row["actual"].strip():
             errors.append(f"{code} thiếu lý do {status}")
 

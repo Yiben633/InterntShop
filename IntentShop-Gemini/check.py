@@ -97,10 +97,12 @@ def data_check():
     require([p for p in pairs if p[0]<=20000000]==[(19780000,"L02","A01")],"T17 bộ máy và chuột")
     require(pairs[0][0]-19700000==80000,"T18 chênh lệch")
     require(pairs[0][0]+price(items["A03"])==20130000,"T19 giỏ có sẵn")
-    require([r["case_id"] for r in rows("acceptance.csv")]==[f"T{i:02}" for i in range(1,35)],"Danh sách ca thử sai")
+    cases = rows("acceptance.csv")
+    require([r["case_id"] for r in cases]==[f"T{i:02}" for i in range(1,35)],"Danh sách ca thử sai")
     print("Dữ liệu · 12 SKU, tồn 29, 34 ca được liệt kê. Bộ L02 + A01 đúng 19.780.000 đồng.")
     print("Nguồn ·",sum(r.get("source")=="synthetic" for r in raw),"/ 12 dòng có nhãn source=synthetic.")
-    print("Đây là kiểm tra file và số liệu mẫu. Chưa chạy các ca nghiệm thu ứng dụng.")
+    counts = Counter(row["status"] for row in cases)
+    print("Sổ T01–T34 (chỉ đọc) ·", ", ".join(f"{n} {status}" for status, n in sorted(counts.items())))
 
 if __name__=="__main__":
     plan_check()

@@ -24,6 +24,7 @@ from app.database import (
     get_session_factory,
     load_database_settings,
     resolve_database_url,
+    resolve_migration_url,
 )
 from app.main import create_app
 
@@ -109,6 +110,37 @@ class DatabaseConfigurationTests(unittest.TestCase):
             url = resolve_database_url({**settings, "INTENTSHOP_DB_TARGET": target})
             self.assertEqual(url.port, 56012)
             self.assertEqual(url.database, f"intentshop_{target}")
+            migration = resolve_migration_url(settings, target)
+            self.assertEqual((migration.host, migration.port, migration.database),
+                             (url.host, url.port, url.database))
+            self.assertEqual(migration.username, "intentshop_migrator")
+
+    def test_migration_requires_explicit_target_and_rejects_connection_overrides(self) -> None:
+        settings = load_database_settings(API_ROOT.parents[1] / "infra/.env.example", {})
+        with self.assertRaises(DatabaseConfigurationError):
+            resolve_migration_url(settings, "")
+        url = settings["DATABASE_MIGRATION_URL_TEST"]
+        for bad in (
+            url + "?password=private-probe", url + "?PassFile=file", url + "?connect_timeout=0",
+            url.replace("127.0.0.1", ""), url.replace("55432", "0"), url.replace("55432", "65536"),
+            url.replace("intentshop_migrator", "intentshop_app"),
+            url.replace("intentshop_test", "intentshop_dev"),
+            url.replace(":" + settings["POSTGRES_MIGRATION_PASSWORD"], ""),
+        ):
+            with self.subTest(case=bad.split("@")[-1].split("?")[0]):
+                with self.assertRaises(DatabaseConfigurationError) as error:
+                    resolve_migration_url({**settings, "DATABASE_MIGRATION_URL_TEST": bad}, "test")
+                self.assertNotIn("private-probe", str(error.exception))
+
+    def test_both_roles_reject_inconsistent_role_sets(self) -> None:
+        settings = load_database_settings(API_ROOT.parents[1] / "infra/.env.example", {})
+        for role in ("intentshop", "pg_reader", "public", "postgres", "intentshop_app"):
+            bad = {**settings, "POSTGRES_MIGRATION_USER": role}
+            with self.subTest(role=role):
+                with self.assertRaises(DatabaseConfigurationError):
+                    resolve_database_url(bad)
+                with self.assertRaises(DatabaseConfigurationError):
+                    resolve_migration_url(bad, "test")
 
     def test_disabled_or_unreadable_env_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

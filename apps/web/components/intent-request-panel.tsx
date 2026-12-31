@@ -2,7 +2,13 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/api.generated";
-import { ApiResponseError, createApiClient, InvalidApiResponse } from "@/lib/api-client";
+import {
+  ApiResponseError,
+  createApiClient,
+  type DatabaseReadiness,
+  InvalidApiResponse,
+  watchDatabaseReadiness,
+} from "@/lib/api-client";
 
 type IntentResponse = components["schemas"]["IntentResponse"];
 
@@ -11,10 +17,6 @@ type PanelState =
   | { status: "loading" }
   | { status: "ready"; result: IntentResponse }
   | { status: "error"; message: string; retryable: boolean; invalid?: boolean };
-
-type DatabaseReadiness =
-  | { status: "checking" | "ready" }
-  | { status: "unavailable"; requestId?: string };
 
 const apiClient = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
@@ -66,55 +68,7 @@ export function IntentRequestPanel() {
   const hasQuestion = Boolean(text.trim()) && !tooLong;
   const canSubmit = hasQuestion && !loading && (!failed || state.retryable);
 
-  useEffect(() => {
-    let stopped = false;
-    let active: AbortController | null = null;
-
-    async function checkReadiness() {
-      if (active) return;
-      const controller = new AbortController();
-      active = controller;
-      const timer = window.setTimeout(() => controller.abort(), 7_000);
-      try {
-        const response = await fetch("/api/v1/health/ready", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const payload: unknown = await response.json();
-        const ready =
-          typeof payload === "object" &&
-          payload !== null &&
-          "ready" in payload &&
-          payload.ready === true;
-        const requestId =
-          typeof payload === "object" &&
-          payload !== null &&
-          "request_id" in payload &&
-          typeof payload.request_id === "string" &&
-          /^[0-9a-f]{32}$/i.test(payload.request_id)
-            ? payload.request_id.toLowerCase()
-            : undefined;
-        if (!stopped && !controller.signal.aborted) {
-          setDatabaseReadiness(
-            response.ok && ready ? { status: "ready" } : { status: "unavailable", requestId },
-          );
-        }
-      } catch {
-        if (!stopped && !controller.signal.aborted) setDatabaseReadiness({ status: "unavailable" });
-      } finally {
-        window.clearTimeout(timer);
-        if (active === controller) active = null;
-      }
-    }
-
-    void checkReadiness();
-    const interval = window.setInterval(() => void checkReadiness(), 5_000);
-    return () => {
-      stopped = true;
-      window.clearInterval(interval);
-      active?.abort();
-    };
-  }, []);
+  useEffect(() => watchDatabaseReadiness(setDatabaseReadiness), []);
 
   useEffect(() => {
     function leavePage() {

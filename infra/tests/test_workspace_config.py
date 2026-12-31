@@ -3,8 +3,12 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from check_fresh_install import clean_environment, source_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED = {
@@ -30,6 +34,51 @@ def validate_sample(content):
 
 
 class WorkspaceConfigTests(unittest.TestCase):
+    def test_alembic_cli_uses_process_port_and_honors_disabled_dotenv(self):
+        project = ROOT / "IntentShop-Gemini"
+        config = (project / "alembic.ini").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            (workspace / "infra").mkdir()
+            (workspace / "demo").mkdir()
+            (workspace / "infra/.env").write_text(
+                (ROOT / "infra/.env.example").read_text(encoding="utf-8"), encoding="utf-8-sig"
+            )
+            ini = workspace / "demo/alembic.ini"
+            ini.write_text(config.replace("%(here)s", project.as_posix()), encoding="utf-8")
+            env = clean_environment()
+            env["POSTGRES_PORT"] = "55888"
+            command = [sys.executable, "-B", "-m", "alembic", "-c", str(ini),
+                       "-x", "target=test", "upgrade", "head", "--sql"]
+
+            def offline():
+                return subprocess.run(command, cwd=project, env=env, capture_output=True, timeout=30)
+
+            disabled = offline()
+            self.assertNotEqual(disabled.returncode, 0)
+            self.assertIn(b"DATABASE_MIGRATION_URL_TEST is missing", disabled.stderr)
+            del env["PYTHON_DOTENV_DISABLED"]
+            enabled = offline()
+            self.assertEqual(enabled.returncode, 0, "Alembic ignored the process port or failed to load")
+            self.assertIn(b"db003_baseline", enabled.stdout)
+
+    def test_fresh_install_filters_local_database_and_interpreter_settings(self):
+        settings = dict.fromkeys((
+            "DATABASE_MIGRATION_URL_TEST", "DATABASE_MIGRATION_URL_DEV", "DATABASE_URL_DEV",
+            "POSTGRES_PASSWORD", "GEMINI_API_KEY", "INTENTSHOP_AI_MODE", "PYTHONPATH",
+            "PYTHONHOME", "VIRTUAL_ENV", "INTENTSHOP_DEMO_PORT", "INTENTSHOP_API_BASE_URL",
+        ), "fixture")
+        env = clean_environment(settings)
+        self.assertFalse(settings.keys() & env.keys())
+        self.assertEqual(env["PYTHON_DOTENV_DISABLED"], "1")
+        self.assertEqual(env["NEXT_PUBLIC_API_BASE_URL"], "")
+
+    def test_clean_copy_counts_each_tracked_file_once(self):
+        listing = b"infra/tests/check_fresh_install.py\0infra/README.md\0"
+        with patch("check_fresh_install.subprocess.run") as run:
+            run.return_value.stdout = listing
+            self.assertEqual(source_paths(), [Path("infra/tests/check_fresh_install.py"), Path("infra/README.md")])
+
     def test_sample_has_expected_variables_and_no_api_key(self):
         for path in (".env.example", "IntentShop-Gemini/.env.example"):
             with self.subTest(path=path):

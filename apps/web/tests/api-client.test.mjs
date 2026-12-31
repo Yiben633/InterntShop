@@ -11,7 +11,8 @@ const { outputText } = ts.transpileModule(source, {
   },
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
-const { ApiResponseError, InvalidApiResponse, createApiClient } = await import(moduleUrl);
+const { ApiResponseError, InvalidApiResponse, createApiClient, watchDatabaseReadiness } =
+  await import(moduleUrl);
 
 const validIntent = {
   mode: "local",
@@ -206,6 +207,35 @@ test("malformed successes cannot reach the intent panel", async () => {
   await assert.rejects(client.parseIntent({ text: "Laptop" }, signal), InvalidApiResponse);
 });
 
+test("intent validation matches the demo limits and cross-field rules", async () => {
+  const parse = (fields) =>
+    createApiClient({
+      fetcher: async () =>
+        Response.json({ ...validIntent, intent: { ...validIntent.intent, ...fields } }),
+    }).parseIntent({ text: "Laptop" }, new AbortController().signal);
+  await parse({
+    amount_vnd: 10_000_000_000,
+    budget_op: "approx",
+    ram_gb: 4096,
+    vram_gb: 1024,
+    weight_g: 30_000,
+    purposes: ["💻".repeat(80)],
+  });
+  for (const fields of [
+    { discrete: true, exclude_discrete: true },
+    { budget_op: "lte" },
+    { amount_vnd: 1 },
+    { amount_vnd: 10_000_000_001, budget_op: "lt" },
+    { ram_gb: 4097 },
+    { vram_gb: 1025 },
+    { weight_g: 30_001 },
+    { purposes: [""] },
+    { purposes: ["a".repeat(81)] },
+    { purposes: Array(9).fill("a") },
+  ])
+    await assert.rejects(parse(fields), InvalidApiResponse);
+});
+
 test("a valid zero balance survives and malformed recommendations are rejected", async () => {
   const item = {
     sku: "L03",
@@ -216,21 +246,88 @@ test("a valid zero balance survives and malformed recommendations are rejected",
     budget_left_vnd: 0,
     facts: ["SSD 1 TB"],
   };
-  const request = (items) =>
+  const request = (items, filters = {}) =>
     createApiClient({
       fetcher: async () => Response.json({ mode: "filters", message: "", warning: null, items }),
-    }).getRecommendations({ confirmed: true }, new AbortController().signal);
+    }).getRecommendations(
+      { confirmed: true, amount_vnd: 20_000_000, budget_op: "lte", ...filters },
+      new AbortController().signal,
+    );
   assert.deepEqual((await request([item])).items, [item]);
+  const bundle = {
+    ...item,
+    mouse: { sku: "M01", name: "Chuột", price_vnd: 200_000 },
+    total_vnd: 20_200_000,
+  };
+  await request([bundle], { mouse: true, budget_scope: "laptop" });
+  await request([bundle], { mouse: true, budget_scope: "basket", amount_vnd: 20_200_000 });
+  await request([{ ...item, budget_left_vnd: null }], { amount_vnd: null, budget_op: "none" });
+  await assert.rejects(request([item], { budget_op: "lt" }), InvalidApiResponse);
+  await assert.rejects(
+    request([bundle], { mouse: true, budget_scope: "basket" }),
+    InvalidApiResponse,
+  );
   for (const invalid of [
     null,
     [null],
     [item, item, item, item],
+    [bundle],
+    [{ ...item, total_vnd: 1 }],
+    [{ ...item, budget_left_vnd: 1 }],
     [{ ...item, mouse: {} }],
     [{ ...item, price_vnd: -1 }],
     [{ ...item, budget_left_vnd: -1 }],
   ]) {
     await assert.rejects(request(invalid), InvalidApiResponse);
   }
+});
+
+test("readiness expires, ignores late completions, preserves one trace per outage and recovers", async (t) => {
+  let tick;
+  let expire;
+  t.mock.method(globalThis, "setInterval", (fn) => {
+    tick = fn;
+  });
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    expire = fn;
+  });
+  const states = [];
+  const pending = [];
+  const stop = watchDatabaseReadiness(
+    (state) => states.push(state),
+    (_, init) => new Promise((resolve) => pending.push({ resolve, signal: init.signal })),
+  );
+  const finish = async (status, payload) => {
+    pending.shift().resolve(Response.json(payload, { status }));
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await finish(200, { ready: true });
+  assert.equal(states.at(-1).status, "ready");
+  void tick();
+  void tick();
+  assert.equal(pending.length, 1);
+  expire();
+  assert.ok(pending[0].signal.aborted);
+  assert.equal(states.at(-1).status, "unavailable");
+  void tick();
+  await finish(200, { ready: true });
+  assert.equal(states.length, 2);
+  await finish(503, { ready: false, request_id: "a".repeat(32) });
+  void tick();
+  await finish(503, { ready: false, request_id: "b".repeat(32) });
+  assert.equal(states.at(-1).requestId, "a".repeat(32));
+  void tick();
+  await finish(200, { ready: true });
+  assert.deepEqual(states.at(-1), { status: "ready" });
+  void tick();
+  await finish(202, { ready: true });
+  assert.equal(states.at(-1).status, "unavailable");
+  assert.equal(states.at(-1).requestId, undefined);
+  void tick();
+  stop();
+  assert.ok(pending[0].signal.aborted);
+  await finish(200, { ready: true });
+  assert.equal(states.length, 6);
 });
 
 test("abort wins over a late network or JSON decoding failure", async () => {

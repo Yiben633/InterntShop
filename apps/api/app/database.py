@@ -66,7 +66,19 @@ def resolve_database_url(settings: Mapping[str, str]) -> URL:
     if target not in {"dev", "test"}:
         raise DatabaseConfigurationError("INTENTSHOP_DB_TARGET must be dev or test.")
 
-    url_name = f"DATABASE_URL_{target.upper()}"
+    return _validated_url(settings, target, migration=False)
+
+
+def resolve_migration_url(settings: Mapping[str, str], target: str) -> URL:
+    """Alembic requires its own explicit target, independent of the running API."""
+    if target not in {"dev", "test"}:
+        raise DatabaseConfigurationError("Choose one migration target with -x target=dev or -x target=test.")
+    return _validated_url(settings, target, migration=True)
+
+
+def _validated_url(settings: Mapping[str, str], target: str, *, migration: bool) -> URL:
+    prefix = "DATABASE_MIGRATION_URL" if migration else "DATABASE_URL"
+    url_name = f"{prefix}_{target.upper()}"
     raw_url = settings.get(url_name)
     if not raw_url:
         raise DatabaseConfigurationError(f"{url_name} is missing.")
@@ -88,21 +100,20 @@ def resolve_database_url(settings: Mapping[str, str]) -> URL:
     ):
         raise DatabaseConfigurationError("Expected distinct, non-system dev and test databases.")
     app_role = settings.get("POSTGRES_APP_USER", "intentshop_app")
-    privileged_roles = {
-        settings.get("POSTGRES_USER", "intentshop"),
-        settings.get("POSTGRES_MIGRATION_USER", "intentshop_migrator"),
-    }
+    migration_role = settings.get("POSTGRES_MIGRATION_USER", "intentshop_migrator")
+    roles = {settings.get("POSTGRES_USER", "intentshop"), app_role, migration_role}
+    if len(roles) != 3 or any(
+        not _IDENTIFIER.fullmatch(role) or role.startswith("pg_") or role == "public"
+        for role in roles
+    ) or "postgres" in (app_role, migration_role):
+        raise DatabaseConfigurationError("Expected distinct, valid admin, application and migration roles.")
     if url.database != databases[target]:
         raise DatabaseConfigurationError(f"{url_name} does not match the selected database.")
-    if (
-        not _IDENTIFIER.fullmatch(app_role)
-        or app_role == "postgres"
-        or url.username != app_role
-        or app_role in privileged_roles
-    ):
-        raise DatabaseConfigurationError(f"{url_name} must use the application role.")
+    role_type = "migration" if migration else "application"
+    if url.username != (migration_role if migration else app_role):
+        raise DatabaseConfigurationError(f"{url_name} must use the {role_type} role.")
     if not url.password:
-        raise DatabaseConfigurationError(f"{url_name} must include the application password.")
+        raise DatabaseConfigurationError(f"{url_name} must include the {role_type} password.")
     if any(key.lower() in _CONNECTION_QUERY_OVERRIDES for key in url.query):
         raise DatabaseConfigurationError(f"{url_name} contains a connection override.")
     if not url.host or (url.port is not None and not 1 <= url.port <= 65535):

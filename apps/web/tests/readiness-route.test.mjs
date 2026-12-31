@@ -41,6 +41,7 @@ test("database or API failures become a safe, uncached unavailable state", async
   for (const fetcher of [
     async () => new Response("database details", { status: 503 }),
     async () => Response.json({ status: "unknown" }),
+    async () => Response.json({ status: "ok" }, { status: 202 }),
     async () => {
       throw new TypeError("private connection detail");
     },
@@ -65,7 +66,7 @@ test("forwards only a validated database trace id with the unavailable state", a
           error: {
             code: "DATABASE_UNAVAILABLE",
             message: "private database details",
-            request_id: requestId,
+            request_id: "f".repeat(32),
           },
         },
         { status: 503, headers: { "x-request-id": requestId } },
@@ -85,6 +86,12 @@ test("uses a valid trace header when an error body is unreadable and rejects mal
   });
   assert.deepEqual(await headerResponse.json(), { ready: false, request_id: requestId });
 
+  const bodyResponse = await route.forwardReadiness(request(), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () => Response.json({ error: { request_id: requestId } }, { status: 503 }),
+  });
+  assert.deepEqual(await bodyResponse.json(), { ready: false, request_id: requestId });
+
   const malformedResponse = await route.forwardReadiness(request(), {
     baseUrl: "http://127.0.0.1:8000",
     fetcher: async () =>
@@ -94,8 +101,9 @@ test("uses a valid trace header when an error body is unreadable and rejects mal
 });
 
 test("missing and non-loopback API addresses fail closed", async () => {
+  let calls = 0;
   for (const baseUrl of [
-    undefined,
+    "",
     "not a URL",
     "https://127.0.0.1:8000",
     "http://example.com",
@@ -104,18 +112,22 @@ test("missing and non-loopback API addresses fail closed", async () => {
     const response = await route.forwardReadiness(request(), {
       baseUrl,
       fetcher: async () => {
-        assert.fail("invalid configuration must not make a request");
+        calls++;
+        return new Response(null, { status: 503 });
       },
     });
     assert.equal(response.status, 503);
   }
+  assert.equal(calls, 0);
 });
 
 test("refuses non-local and cross-origin browser requests", async () => {
+  let calls = 0;
   const fetcher = async () => {
-    assert.fail("rejected browser requests must not reach the API");
+    calls++;
+    return new Response(null, { status: 403 });
   };
-  const remote = new Request("http://example.com/api/v1/health/ready");
+  const remote = request({ host: "example.com" });
   const crossOrigin = request({ origin: "https://example.com" });
   for (const candidate of [remote, crossOrigin]) {
     const response = await route.forwardReadiness(candidate, {
@@ -124,4 +136,5 @@ test("refuses non-local and cross-origin browser requests", async () => {
     });
     assert.equal(response.status, 403);
   }
+  assert.equal(calls, 0);
 });

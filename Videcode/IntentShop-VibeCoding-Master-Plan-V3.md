@@ -594,6 +594,8 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Vùng làm việc** · `infra/, apps/, contracts/` · T01 · 25 thẻ · [Về lịch](#lich)
 
+**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · Người dùng đã nghiệm thu bản sửa Phase 2 ngày 2026-12-31. NT-02 và G02 đã được nghiệm thu lại GO. Giữ nguyên 25 thẻ DONE.
+
 **Cơ sở dữ liệu thử** · DB-001 đến DB-005
 
 - [x] **Rà soát sau nghiệm thu** · [Bản sửa DB-001 đến DB-005 và kiểm tra 13 chiều](../docs/qa/S02/REVIEW-DB-001-005.md) · DONE · Người dùng nghiệm thu ngày 2026-12-30. Giữ 30/450 thẻ DONE. Image mặc định thiếu pgvector, đã xác minh cả nhánh dùng được trên môi trường riêng.
@@ -969,20 +971,22 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 ### NT-02 · Nghiệm thu M02
 
-**Trạng thái cổng** · GO · Người dùng đã nghiệm thu NT-02 ngày 2026-12-31 · Chấp nhận ngoại lệ người thử độc lập; xem [biên bản NT-02](../docs/qa/S02/NT-02.md).
+**Trạng thái cổng** · GO · Người dùng nghiệm thu lại NT-02 ngày 2026-12-31 cho [bản sửa Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md), tiếp tục chấp nhận ngoại lệ người thử độc lập.
 
 - [x] Đã đối chiếu 25 thẻ từ DB-001 đến QA-005, kể cả các ca từng hoãn.
-- [ ] Một người khác làm theo lệnh dựng sạch. Khi DB ngắt, trang báo lỗi có mã tra cứu. Khi DB trở lại, trang hồi phục. · Chưa thực hiện; người dùng nghiệm thu có ngoại lệ theo biên bản.
+- [ ] Một người khác làm theo lệnh dựng sạch. Khi DB ngắt, trang báo lỗi có mã tra cứu. Khi DB trở lại, trang hồi phục. · Chưa thực hiện; người dùng chấp nhận ngoại lệ và vẫn ghi rõ phần kiểm thử độc lập còn thiếu.
 - [x] Ghi lỗi, lần chạy lại và kết luận theo [13 chiều](#eval). NT02-F01/F02/F03 đã sửa; hồi quy đạt, không còn lỗi L0/L1 kỹ thuật mở trong phạm vi.
-- [x] Tài liệu · [NT-02](../docs/qa/S02/NT-02.md) · Minh chứng · cài sạch, DB 9/9 và UI mất/phục hồi · Người rà soát · Codex · 2026-12-31 · **GO theo nghiệm thu của người dùng, có ngoại lệ được ghi rõ**.
+- [x] Bằng chứng lần trước · [NT-02](../docs/qa/S02/NT-02.md) · Cài sạch, DB 9/9 và UI mất/phục hồi · Codex · 2026-12-31.
+- [x] Nghiệm thu lại NT-02 ngày 2026-12-31 sau rà soát M02. T01 PASS; ngoại lệ người thử độc lập vẫn được công khai.
 
 ### G02 · Kết thúc giai đoạn 02
 
-**Trạng thái cổng** · GO · Người dùng đã nghiệm thu G02 ngày 2026-12-31 · [Biên bản G02](../docs/qa/S02/G02.md)
+**Trạng thái cổng** · GO · Người dùng nghiệm thu lại G02 ngày 2026-12-31 sau khi NT-02 GO được xác nhận.
 
-- [x] NT-02 đã được xác nhận GO, gồm kiểm tra lại phần phụ thuộc bị ảnh hưởng. NT-02 GO có ngoại lệ peer test được người dùng chấp nhận; web 26/26 và PostgreSQL/BE 9/9 đã chạy lại.
+- [x] NT-02 được xác nhận lại GO, có ngoại lệ người thử độc lập được chấp nhận. Web 28/28 và PostgreSQL 10/10 trên hai cấu hình đạt.
 - [x] Chốt bộ lệnh chạy sạch và ước lượng lại 14 sprint còn lại: 28 tuần theo giả định gốc; 336 giờ việc dự kiến và 84 giờ dự phòng ở 15 giờ/tuần.
-- [x] Tồn đọng và cách xử lý ghi trong [G02](../docs/qa/S02/G02.md) · Người rà soát · Codex · 2026-12-31 · **GO theo nghiệm thu của người dùng**.
+- [x] Tồn đọng và cách xử lý ghi trong [G02](../docs/qa/S02/G02.md) · Codex · 2026-12-31.
+- [x] Người dùng nghiệm thu lại G02 cho bản sửa Phase 2 ngày 2026-12-31.
 
 ## Giai đoạn 03 · Danh tính
 
