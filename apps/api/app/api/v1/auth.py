@@ -1,5 +1,6 @@
 """Account registration, login, profile and session revocation."""
 
+import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -35,11 +36,22 @@ profile_router = APIRouter(tags=["authentication"], responses={503: _ERROR})
 password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
 SESSION_LIFETIME = timedelta(hours=12)
+SESSION_COOKIE_SECURE_ENV = "INTENTSHOP_SESSION_COOKIE_SECURE"
 _SESSION_COOKIE = APIKeyCookie(
     name=SESSION_COOKIE_NAME, scheme_name="SessionCookie", auto_error=False
 )
 _COOKIE_HEADERS = {**REQUEST_ID_DOC, "Set-Cookie": {"schema": {"type": "string"}}}
 _DUMMY_PASSWORD_HASH = password_hasher.hash("intentshop:unknown-account:timing-only")
+
+
+def _session_cookie_secure(request: Request) -> bool:
+    """Select cookie transport policy, including TLS terminated at a reverse proxy."""
+    policy = os.environ.get(SESSION_COOKIE_SECURE_ENV, "auto").strip().lower()
+    if policy == "always":
+        return True
+    if policy == "auto":
+        return request.url.scheme == "https"
+    raise RuntimeError(f"{SESSION_COOKIE_SECURE_ENV} must be 'auto' or 'always'.")
 
 
 @contextmanager
@@ -196,6 +208,7 @@ def login(
     response: Response,
 ) -> LoginResponse:
     """Verify credentials and issue one database-backed session cookie."""
+    cookie_secure = _session_cookie_secure(request)
     with _auth_session() as session, session.begin():
         # Use the same case conversion as the generated email_normalized key.
         db_time = func.statement_timestamp(type_=DateTime(timezone=True)).label("db_time")
@@ -226,7 +239,7 @@ def login(
         value=str(session_id),
         max_age=int(SESSION_LIFETIME.total_seconds()),
         path="/",
-        secure=request.url.scheme == "https",
+        secure=cookie_secure,
         httponly=True,
         samesite="lax",
     )
@@ -248,6 +261,7 @@ def logout(
     session_id: Annotated[UUID | None, Depends(_session_id)],
 ) -> None:
     """Revoke a supplied session once and safely accept repeated logout requests."""
+    cookie_secure = _session_cookie_secure(request)
     if session_id is not None:
         with _auth_session() as session, session.begin():
             session.execute(
@@ -263,7 +277,7 @@ def logout(
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
-        secure=request.url.scheme == "https",
+        secure=cookie_secure,
         httponly=True,
         samesite="lax",
     )

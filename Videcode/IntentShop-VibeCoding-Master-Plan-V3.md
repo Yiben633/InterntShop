@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**60/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**61/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1167,11 +1167,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-011 · Cấu hình cookie phiên theo môi trường
 
-**TODO** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-010 DONE
+**DONE** · M03 · Kiểm soát quyền · Người dùng nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-010 DONE
 
-- [ ] Cấu hình cookie phiên theo môi trường. Lưu minh chứng vào `docs/qa/S03/BE-011.md`.
-- [ ] **Đạt khi** · Bản HTTPS bật Secure và HttpOnly.
-- [ ] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Cấu hình cookie phiên theo môi trường. Lưu minh chứng vào [BE-011](../docs/qa/S03/BE-011.md).
+- [x] **Đạt khi** · HTTPS bật Secure và HttpOnly; `always` vẫn bật Secure sau TLS termination. Sai cấu hình không cấp hoặc thu hồi session.
+- [x] **Hồi quy** · Ma trận guest, buyer A, buyer B và admin; login → hồ sơ → logout → hồ sơ 401. PostgreSQL hai cấu hình đều PASS.
+- [x] Người dùng nghiệm thu BE-011 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · API 51/51; PostgreSQL thường 25/25 và pgvector 25/25; hạ tầng 21/21; demo 34/34; Phase 1 24/24. Uvicorn loopback, Ruff, mypy và kiểm tra kế hoạch đạt. Tiến độ 61/450. [BE-011](../docs/qa/S03/BE-011.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Đưa chính sách về bản giới hạn quyền đã duyệt.

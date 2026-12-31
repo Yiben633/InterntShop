@@ -23,7 +23,7 @@ from sqlalchemy.pool import StaticPool
 API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
-from app.api.v1.auth import SESSION_COOKIE_NAME, RegistrationRequest
+from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV, RegistrationRequest
 from app.main import create_app
 from app.models import Base, User, UserSession
 from app.structured_logging import create_access_logger
@@ -792,10 +792,11 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(registration.status_code, 201)
 
-        first = await self.client.post(
-            "/api/v1/auth/login",
-            json={"email": "BUYER@example.com", "password": password},
-        )
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "auto"}):
+            first = await self.client.post(
+                "/api/v1/auth/login",
+                json={"email": "BUYER@example.com", "password": password},
+            )
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.json(), {"authenticated": True})
         self.assertEqual(first.headers["cache-control"], "no-store")
@@ -810,10 +811,11 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
         )
         try:
-            second = await secure_client.post(
-                "/api/v1/auth/login",
-                json={"email": "buyer@example.com", "password": password},
-            )
+            with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "auto"}):
+                second = await secure_client.post(
+                    "/api/v1/auth/login",
+                    json={"email": "buyer@example.com", "password": password},
+                )
         finally:
             await secure_client.aclose()
         self.assertEqual(second.status_code, 200)
@@ -834,6 +836,106 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 if expiry.tzinfo is None:
                     expiry = expiry.replace(tzinfo=timezone.utc)
                 self.assertGreater(expiry, datetime.now(timezone.utc))
+
+    async def test_cookie_secure_always_policy_preserves_guest_buyer_and_admin_matrix(self) -> None:
+        password = "BE011-ROLE-MATRIX-PASSWORD"
+        credentials = [
+            ("buyer-a@example.com", password, "buyer"),
+            ("buyer-b@example.com", password, "buyer"),
+            ("admin@example.com", password, "admin"),
+        ]
+        for email, secret, _role in credentials[:2]:
+            created = await self.client.post(
+                "/api/v1/auth/register", json={"email": email, "password": secret}
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+        with self.factory() as session:
+            session.add(
+                User(
+                    id=uuid4(),
+                    email=credentials[2][0],
+                    password_hash=PasswordHasher().hash(credentials[2][1]),
+                    role="admin",
+                )
+            )
+            session.commit()
+
+        self.client.cookies.clear()
+        guest = await self.client.get("/api/v1/me")
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "always"}):
+            for email, secret, role in credentials:
+                with self.subTest(email=email):
+                    self.client.cookies.clear()
+                    login = await self.client.post(
+                        "/api/v1/auth/login", json={"email": email, "password": secret}
+                    )
+                    self.assertEqual(login.status_code, 200, login.text)
+                    cookie = login.headers["set-cookie"].lower()
+                    for attribute in ("secure", "httponly", "samesite=lax", "path=/"):
+                        self.assertIn(attribute, cookie)
+                    session_id = login.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
+                    headers = {"cookie": f"{SESSION_COOKIE_NAME}={session_id}"}
+
+                    profile = await self.client.get("/api/v1/me", headers=headers)
+                    self.assertEqual(profile.status_code, 200, profile.text)
+                    self.assertEqual(profile.json()["email"], email)
+                    self.assertEqual(profile.json()["role"], role)
+                    self.assertNotIn("password_hash", profile.text)
+
+                    logout = await self.client.post("/api/v1/auth/logout", headers=headers)
+                    self.assertEqual(logout.status_code, 204)
+                    self.assertEqual(logout.content, b"")
+                    cleared = logout.headers["set-cookie"].lower()
+                    for attribute in ("secure", "httponly", "samesite=lax", "path=/", "max-age=0"):
+                        self.assertIn(attribute, cleared)
+                    denied = await self.client.get("/api/v1/me", headers=headers)
+                    self.assertEqual(denied.status_code, 401)
+
+    async def test_invalid_cookie_secure_policy_fails_before_database_changes(self) -> None:
+        email = "be011-invalid-policy@example.com"
+        password = "BE011-INVALID-POLICY-PASSWORD"
+        created = await self.client.post(
+            "/api/v1/auth/register", json={"email": email, "password": password}
+        )
+        self.assertEqual(created.status_code, 201)
+
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "sometimes"}):
+            login = await self.client.post(
+                "/api/v1/auth/login", json={"email": email, "password": password}
+            )
+        self.assertEqual(login.status_code, 500)
+        assert_error_envelope(self, login, "INTERNAL_ERROR")
+        self.assertNotIn("set-cookie", login.headers)
+        self.assertNotIn("sometimes", login.text + self.log_stream.getvalue())
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(UserSession)), 0)
+
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "auto"}):
+            valid_login = await self.client.post(
+                "/api/v1/auth/login", json={"email": email, "password": password}
+            )
+        self.assertEqual(valid_login.status_code, 200)
+        session_id = valid_login.cookies[SESSION_COOKIE_NAME]
+        headers = {"cookie": f"{SESSION_COOKIE_NAME}={session_id}"}
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "sometimes"}):
+            failed_logout = await self.client.post("/api/v1/auth/logout", headers=headers)
+        self.assertEqual(failed_logout.status_code, 500)
+        assert_error_envelope(self, failed_logout, "INTERNAL_ERROR")
+        self.assertNotIn("set-cookie", failed_logout.headers)
+        self.assertEqual((await self.client.get("/api/v1/me", headers=headers)).status_code, 200)
+        with self.factory() as session:
+            stored = session.get(UserSession, UUID(session_id))
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertIsNone(stored.revoked_at)
+
+        with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "auto"}):
+            restored_logout = await self.client.post("/api/v1/auth/logout", headers=headers)
+        self.assertEqual(restored_logout.status_code, 204)
+        self.assertEqual((await self.client.get("/api/v1/me", headers=headers)).status_code, 401)
 
     async def test_me_returns_only_public_profile_for_active_session(self) -> None:
         registration = await self.client.post(

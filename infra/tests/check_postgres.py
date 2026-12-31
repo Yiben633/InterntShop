@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
-from app.api.v1.auth import SESSION_COOKIE_NAME
+from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.main import app, create_app
 from app.models import User, UserSession
@@ -485,6 +485,85 @@ class DatabaseReview(unittest.TestCase):
         with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
             with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as db:
                 asyncio.run(exercise_logout(db))
+
+    def test_be011_always_secure_cookie_survives_http_proxy_and_role_matrix_on_postgres(self):
+        password = "BE011-ROLE-MATRIX-PASSWORD"
+        accounts = [
+            {"email": f"buyer-a-{uuid4().hex}@example.com", "password": password, "role": "buyer"},
+            {"email": f"buyer-b-{uuid4().hex}@example.com", "password": password, "role": "buyer"},
+            {"email": f"admin-{uuid4().hex}@example.com", "password": password, "role": "admin"},
+        ]
+        log = StringIO()
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(log))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+            ) as client:
+                guest = await client.get("/api/v1/me")
+                self.assertEqual(guest.status_code, 401)
+                created = []
+                for account in accounts:
+                    response = await client.post(
+                        "/api/v1/auth/register",
+                        json={"email": account["email"], "password": account["password"]},
+                    )
+                    self.assertEqual(response.status_code, 201, response.text)
+                    created.append(response.json())
+
+                with psycopg.connect(
+                    self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True
+                ) as connection:
+                    connection.execute(
+                        "UPDATE users SET role = 'admin' WHERE id = %s", (created[2]["id"],)
+                    )
+
+                issued = []
+                for account in accounts:
+                    login = await client.post(
+                        "/api/v1/auth/login",
+                        json={"email": account["email"], "password": account["password"]},
+                    )
+                    self.assertEqual(login.status_code, 200, login.text)
+                    cookie = login.headers["set-cookie"].lower()
+                    for attribute in ("secure", "httponly", "samesite=lax", "path=/"):
+                        self.assertIn(attribute, cookie)
+                    session_id = login.headers["set-cookie"].split(";", 1)[0].split("=", 1)[1]
+                    headers = {"cookie": f"{SESSION_COOKIE_NAME}={session_id}"}
+                    profile = await client.get("/api/v1/me", headers=headers)
+                    self.assertEqual(profile.status_code, 200, profile.text)
+                    self.assertEqual(
+                        profile.json(),
+                        {"id": created[accounts.index(account)]["id"],
+                         "email": account["email"], "role": account["role"]},
+                    )
+                    logout = await client.post("/api/v1/auth/logout", headers=headers)
+                    self.assertEqual((logout.status_code, logout.content), (204, b""))
+                    cleared = logout.headers["set-cookie"].lower()
+                    for attribute in ("secure", "httponly", "samesite=lax", "path=/", "max-age=0"):
+                        self.assertIn(attribute, cleared)
+                    self.assertEqual(
+                        (await client.get("/api/v1/me", headers=headers)).status_code, 401
+                    )
+                    issued.append(UUID(session_id))
+            return issued
+
+        with patch.dict(
+            os.environ,
+            {**self.env, "INTENTSHOP_DB_TARGET": "test", SESSION_COOKIE_SECURE_ENV: "always"},
+        ):
+            issued = asyncio.run(exercise())
+
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as connection:
+            rows = connection.execute(
+                "SELECT id, revoked_at IS NOT NULL FROM sessions WHERE id = ANY(%s)",
+                (issued,),
+            ).fetchall()
+        self.assertEqual(len(rows), len(accounts))
+        self.assertEqual({row[0] for row in rows}, set(issued))
+        self.assertTrue(all(row[1] for row in rows))
+        for private in (password, *(account["email"] for account in accounts), *(str(i) for i in issued)):
+            self.assertNotIn(private, log.getvalue())
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"

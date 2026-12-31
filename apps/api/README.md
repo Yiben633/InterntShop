@@ -5,7 +5,7 @@ BE-001 tạo khung FastAPI tại `app.main:app`. Các tuyến ứng dụng dùng
 Từ thư mục gốc kho, dùng môi trường đã cài `IntentShop-Gemini/requirements.txt`:
 
 ```powershell
-IntentShop-Gemini/.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
+IntentShop-Gemini/.venv/Scripts/python.exe -m uvicorn --env-file infra/.env app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
 ```
 
 Kiểm tra tự động ngoại tuyến:
@@ -43,7 +43,7 @@ Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. M�
 
 ## Tài khoản và phiên
 
-Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`. Phản hồi thành công đặt `Cache-Control: no-store`. Xem [hợp đồng ARC-004](../../docs/design/ARC-004.md) và [biên bản kiểm thử](../../docs/qa/S03/REVIEW-BE-006-010.md).
+Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`; chính sách cookie được cấu hình ở BE-011. Phản hồi thành công đặt `Cache-Control: no-store`. Xem [hợp đồng ARC-004](../../docs/design/ARC-004.md), [biên bản kiểm thử BE-006 đến BE-010](../../docs/qa/S03/REVIEW-BE-006-010.md) và [BE-011](../../docs/qa/S03/BE-011.md).
 
 | Yêu cầu | Thành công | Lỗi thường gặp |
 |---|---|---|
@@ -54,7 +54,7 @@ Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`. Phản hồi th�
 
 Đăng ký và đăng nhập chỉ nhận `email` và `password`. Gửi một địa chỉ email trực tiếp, bỏ tên hiển thị. Mật khẩu phải mã hóa được bằng UTF-8. Đăng ký từ chối chuỗi rỗng hoặc toàn khoảng trắng và giữ nguyên khoảng trắng trong mật khẩu hợp lệ. Server băm bằng Argon2id. Đăng nhập so khớp bằng `lower()` của DB, cùng quy tắc với `users.email_normalized`. Các danh tính mẫu DB-010 trên miền `intentshop.invalid` được nhận diện khi đăng nhập nhưng chưa có mật khẩu và không thể đăng ký trên miền này.
 
-Cookie `intentshop_session` chứa UUID chuẩn do server cấp, có Path `/`, HttpOnly, SameSite=Lax và Secure khi dùng HTTPS. Phiên có hạn 12 giờ theo giờ DB. Đăng xuất chỉ thu hồi phiên hiện tại. Gửi lại yêu cầu, thiếu cookie, cookie sai, phiên hết hạn hoặc đã bị thu hồi đều trả 204. Phiên khác của cùng người dùng vẫn dùng được.
+Cookie `intentshop_session` chứa UUID chuẩn do server cấp, có Path `/`, HttpOnly, SameSite=Lax và Secure khi dùng HTTPS. `INTENTSHOP_SESSION_COOKIE_SECURE=auto` (mặc định) theo scheme API nhận được; đặt `always` để bật Secure cố định khi TLS kết thúc ở reverse proxy. Chỉ nhận hai giá trị này; giá trị sai chặn login/logout trước khi thay đổi session. Cookie xóa dùng cùng chính sách. Phiên có hạn 12 giờ theo giờ DB. Đăng xuất chỉ thu hồi phiên hiện tại. Gửi lại yêu cầu, thiếu cookie, cookie sai, phiên hết hạn hoặc đã bị thu hồi đều trả 204. Phiên khác của cùng người dùng vẫn dùng được.
 
 Khi phụ thuộc DB bị gián đoạn, các yêu cầu cần DB nhận 503 `DEPENDENCY_UNAVAILABLE`. Kiểm tra dữ liệu và định dạng cookie diễn ra trước khi mở phiên DB. Việc cấp hoặc xóa cookie cho giao dịch ghi chỉ diễn ra sau commit.
 

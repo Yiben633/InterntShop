@@ -47,7 +47,7 @@ Trong cửa sổ thứ hai, khởi động API chính và chọn DB test.
 
 ~~~powershell
 $env:INTENTSHOP_DB_TARGET = 'test'
-IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --no-access-log
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B -m uvicorn --env-file infra/.env app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --no-access-log
 ~~~
 
 Trong cửa sổ thứ ba, khởi động API demo cục bộ.
@@ -82,6 +82,8 @@ if (-not (Test-Path infra/.env)) { Copy-Item infra/.env.example infra/.env }
 ~~~
 
 Mở `infra/.env` và đặt mật khẩu riêng cho admin, app và migration. Đồng bộ tên role, mật khẩu, cổng và tên DB trong cả bốn URL. Mật khẩu ở `POSTGRES_*PASSWORD` là giá trị gốc. Trong URL, mã hóa phần mật khẩu theo dạng percent-encoding. Git bỏ qua `infra/.env`.
+
+`INTENTSHOP_SESSION_COOKIE_SECURE` nhận `auto` hoặc `always`. Mặc định `auto` bật Secure khi API thấy request HTTPS. Triển khai HTTPS sau reverse proxy/TLS termination nên đặt `always`, vì kết nối từ proxy đến API có thể dùng HTTP. Cookie phiên luôn HttpOnly. Giá trị khác bị từ chối trước khi API tạo phiên hoặc thu hồi phiên. Đặt giá trị trong biến môi trường triển khai hoặc `infra/.env`; lệnh Uvicorn ở trên nạp tệp này.
 
 ~~~powershell
 docker compose --env-file infra/.env -f infra/compose.yaml config --quiet
