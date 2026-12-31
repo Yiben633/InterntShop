@@ -937,7 +937,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 - [x] **Đạt khi** · Đổi schema mà chưa sinh lại client bị phát hiện.
 - [x] **Hồi quy** · Hai lượt cài sạch từ lockfile; lệnh CI và kiểm tra drift đều đạt.
 
-**Bằng chứng** · [QA-003](../docs/qa/S02/QA-003.md) · Người dùng đã nghiệm thu ngày 2026-12-31. Schema đổi mà client chưa sinh lại làm `npm run check` thất bại; 107/107 unit test và build đạt.
+**Bằng chứng** · [QA-003](../docs/qa/S02/QA-003.md) · Người dùng đã nghiệm thu ngày 2026-12-31. Schema đổi mà client chưa sinh lại làm `npm run check` thất bại; 107/107 unit test và build đạt. Cả hai job GitHub Actions đều đạt trên `544098f`.
 **Nếu lỗi** · Giữ bộ kiểm tra từng chạy ổn, tách lỗi mới vào nhánh thử.
 
 <a id="qa-004"></a>
