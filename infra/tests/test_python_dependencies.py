@@ -36,6 +36,7 @@ class PythonRequirementsTests(unittest.TestCase):
         self.assertIn("-r requirements.txt", entries)
         self.assertIn("ruff==0.17.8", entries)
         self.assertIn("mypy==2.5.0", entries)
+        self.assertIn("PyYAML==6.0.3", entries)
 
     def test_offline_runner_rejects_dns_tcp_udp_before_import(self):
         # Exercise the audit hook in a child process without sending any packets.

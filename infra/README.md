@@ -24,7 +24,9 @@ IntentShop-Gemini/.venv/Scripts/python.exe -B -m unittest discover -s infra/test
 
 Mẫu API ở gốc kho và trong `IntentShop-Gemini/` dùng cùng bốn biến. Demo đọc `IntentShop-Gemini/.env` cạnh `provider.py`. Kiểm thử ngoại tuyến không cần khóa. Xem [hướng dẫn demo](../IntentShop-Gemini/README.md) khi cần cấu hình API.
 
-Để thử hai lần cài web sạch, chạy lint, kiểm kiểu, unit test và thử mã sai trong thư mục tạm, chạy `py -B infra/tests/check_web_lock.py`.
+GitHub Actions chạy [các quality gate](../.github/workflows/quality.yml) khi push, mở pull request hoặc chạy thủ công. Job web cài đúng lockfile, chạy `npm run check` để kiểm lint, kiểu, hợp đồng OpenAPI và unit test, rồi build production. Job Python chạy Ruff, mypy và toàn bộ unit test ngoại tuyến.
+
+Để thử hai lần cài web sạch và xác nhận CI chặn schema OpenAPI đổi mà client chưa sinh lại, chạy `py -B infra/tests/check_web_lock.py`. Bài kiểm tra dùng thư mục tạm, giữ nguyên tệp schema và client trong kho.
 
 <a id="web-demo"></a>
 

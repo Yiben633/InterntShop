@@ -1,4 +1,4 @@
-"""Exercise npm ci and the TypeScript compiler outside the working tree."""
+"""Exercise clean CI installs, quality gates, and API contract drift in isolation."""
 
 import hashlib
 import json
@@ -14,7 +14,7 @@ NPM = shutil.which("npm")
 
 
 class WebLockReview(unittest.TestCase):
-    def test_clean_install_typecheck_and_drift(self):
+    def test_clean_install_ci_gates_and_schema_drift(self):
         self.assertIsNotNone(NPM, "Install npm to run this check")
         with tempfile.TemporaryDirectory() as folder:
             workspace = Path(folder)
@@ -51,9 +51,7 @@ class WebLockReview(unittest.TestCase):
                 print(f"npm ci {attempt}/2", flush=True)
                 npm(*install)
                 npm("ls", "--all")
-                npm("run", "lint")
-                npm("run", "typecheck")
-                npm("test")
+                npm("run", "check")
             print("SHA-256", hashlib.sha256(before).hexdigest(), flush=True)
             lint_probe = root / "qa-negative-probe.ts"
             lint_probe.write_text("const unused: number = 1;\n", encoding="utf-8")
@@ -69,6 +67,21 @@ class WebLockReview(unittest.TestCase):
             npm("test", error="intentional failure probe")
             test_probe.unlink()
             types = root / "lib/api.generated.ts"
+            generated_before = types.read_bytes()
+            contract_before = (contract_dir / "openapi.json").read_bytes()
+            schema = json.loads(contract_before)
+            question_text = schema["components"]["schemas"]["Question"]["properties"]["text"]
+            self.assertEqual(question_text["type"], "string")
+            question_text["type"] = "integer"
+            try:
+                (contract_dir / "openapi.json").write_text(
+                    json.dumps(schema, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
+                npm("run", "check", error="Kiểu API đã sinh bị cũ")
+            finally:
+                (contract_dir / "openapi.json").write_bytes(contract_before)
+            self.assertEqual(types.read_bytes(), generated_before)
+            npm("run", "check:api-types")
             original = types.read_text(encoding="utf-8")
             types.write_text(original, encoding="utf-8", newline="\r\n")
             npm("run", "check:api-types")

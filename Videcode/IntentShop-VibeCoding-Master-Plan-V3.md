@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**47/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**48/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -931,13 +931,13 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 #### QA-003 · Cấu hình kiểm tra lệch hợp đồng trong CI
 
-**TODO** · M02 · Kiểm tra nền · Điều kiện đầu vào · QA-002 DONE
+**DONE** · M02 · Kiểm tra nền · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · QA-002 DONE
 
-- [ ] Cấu hình kiểm tra lệch hợp đồng trong CI. Lưu minh chứng vào `docs/qa/S02/QA-003.md`.
-- [ ] **Đạt khi** · Đổi schema mà chưa sinh lại client bị phát hiện.
-- [ ] **Hồi quy** · Dựng lại từ lockfile trong vùng sạch. Ghi kết quả quan sát được.
+- [x] Cấu hình kiểm tra lệch hợp đồng trong CI. Lưu minh chứng vào [QA-003](../docs/qa/S02/QA-003.md).
+- [x] **Đạt khi** · Đổi schema mà chưa sinh lại client bị phát hiện.
+- [x] **Hồi quy** · Hai lượt cài sạch từ lockfile; lệnh CI và kiểm tra drift đều đạt.
 
-**Bằng chứng** · Ca thử, kết quả thực và sai lệch. Ghi người duyệt, ngày và kết luận.  
+**Bằng chứng** · [QA-003](../docs/qa/S02/QA-003.md) · Người dùng đã nghiệm thu ngày 2026-12-31. Schema đổi mà client chưa sinh lại làm `npm run check` thất bại; 107/107 unit test và build đạt.
 **Nếu lỗi** · Giữ bộ kiểm tra từng chạy ổn, tách lỗi mới vào nhánh thử.
 
 <a id="qa-004"></a>
