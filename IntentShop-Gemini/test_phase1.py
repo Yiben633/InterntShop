@@ -268,6 +268,17 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('Index("uq_users_email_normalized", "email_normalized", unique=True)', model)
         self.assertIn("test_db006_users_normalize_email_and_preserve_account_state", runtime)
 
+    def test_db007_user_roles_are_constrained_in_model_and_migration(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0003_user_roles.py").read_text(encoding="utf-8")
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        self.assertIn('revision: str = "db007_user_roles"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db006_users"', migration)
+        self.assertIn('"ck_users_role_allowed", "users", "role IN (\'buyer\', \'admin\')"', migration)
+        self.assertIn('CheckConstraint("role IN (\'buyer\', \'admin\')", name="ck_users_role_allowed")', model)
+        self.assertIn("test_db007_roles_are_constrained_and_existing_users_default_to_buyer", runtime)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Computed, DateTime, Index, String, Uuid, func, text
+from sqlalchemy import CheckConstraint, Computed, DateTime, Index, String, Uuid, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -17,7 +17,10 @@ class User(Base):
     """An account identity with a database-enforced case-insensitive email key."""
 
     __tablename__ = "users"
-    __table_args__ = (Index("uq_users_email_normalized", "email_normalized", unique=True),)
+    __table_args__ = (
+        CheckConstraint("role IN ('buyer', 'admin')", name="ck_users_role_allowed"),
+        Index("uq_users_email_normalized", "email_normalized", unique=True),
+    )
 
     id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
@@ -28,4 +31,7 @@ class User(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="buyer", server_default=text("'buyer'")
     )

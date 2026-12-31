@@ -33,7 +33,7 @@ from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
-HEAD = "db006_users"
+HEAD = "db007_user_roles"
 
 
 def free_host_port() -> int:
@@ -418,6 +418,8 @@ class DatabaseReview(unittest.TestCase):
         self.assertIn("distance operator", output)
 
     def test_db005_restore_and_failure_cleanup(self):
+        self.sql("TEST", "DROP TABLE IF EXISTS db005_backup_probe")
+        self.addCleanup(self.sql, "TEST", "DROP TABLE IF EXISTS db005_backup_probe")
         self.sql("TEST", "CREATE TABLE db005_backup_probe (id integer PRIMARY KEY, note text)")
         self.sql("TEST", "INSERT INTO db005_backup_probe VALUES (2,NULL),(1,'Sao lưu'),(3,'Sao lưu')")
         query = "SELECT json_agg(t ORDER BY id) FROM db005_backup_probe t"
@@ -454,12 +456,13 @@ class DatabaseReview(unittest.TestCase):
                     )
                     created = app.execute(
                         "INSERT INTO users (email) VALUES (%s) "
-                        "RETURNING id, email, email_normalized, created_at",
+                        "RETURNING id, email, email_normalized, created_at, role",
                         (email,),
                     ).fetchone()
                     self.assertIsNotNone(created[0])
                     self.assertEqual(created[1:3], (email, email.lower()))
                     self.assertIsNotNone(created[3])
+                    self.assertEqual(created[4], "buyer")
                     with self.assertRaises(psycopg.errors.UniqueViolation):
                         app.execute("INSERT INTO users (email) VALUES (%s)", (duplicate,))
                     self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
@@ -487,7 +490,61 @@ class DatabaseReview(unittest.TestCase):
                     ).fetchall()
                     self.assertEqual(
                         [row[0] for row in columns],
-                        ["id", "email", "email_normalized", "created_at"],
+                        ["id", "email", "email_normalized", "created_at", "role"],
+                    )
+
+    def test_db007_roles_are_constrained_and_existing_users_default_to_buyer(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                self.migrate(target, command.downgrade, "db006_users")
+                token = uuid4().hex[:12]
+                legacy_email = f"legacy.{token}@example.invalid"
+                default_email = f"newbuyer.{token}@example.invalid"
+                admin_email = f"newadmin.{token}@example.invalid"
+                invalid_email = f"invalid.{token}@example.invalid"
+
+                with psycopg.connect(url, autocommit=True) as app:
+                    app.execute("INSERT INTO users (email) VALUES (%s)", (legacy_email,))
+                    users_before = app.execute("SELECT count(*) FROM users").fetchone()[0]
+                    self.assertIsNone(
+                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
+                    )
+
+                self.migrate(target, command.upgrade, "head")
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], users_before)
+                    self.assertEqual(
+                        app.execute("SELECT role FROM users WHERE email = %s", (legacy_email,)).fetchone()[0],
+                        "buyer",
+                    )
+                    default_role = app.execute(
+                        "INSERT INTO users (email) VALUES (%s) RETURNING role", (default_email,)
+                    ).fetchone()[0]
+                    admin_role = app.execute(
+                        "INSERT INTO users (email, role) VALUES (%s, %s) RETURNING role",
+                        (admin_email, "admin"),
+                    ).fetchone()[0]
+                    self.assertEqual((default_role, admin_role), ("buyer", "admin"))
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app.execute(
+                            "INSERT INTO users (email, role) VALUES (%s, %s)",
+                            (invalid_email, "seller"),
+                        )
+                    self.assertEqual(
+                        app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 2
+                    )
+                    roles = app.execute("SELECT DISTINCT role FROM users ORDER BY role").fetchall()
+                    self.assertEqual([row[0] for row in roles], ["admin", "buyer"])
+                    self.assertIsNone(
+                        app.execute("SELECT to_regclass('public.sessions')").fetchone()[0]
+                    )
+
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(
+                        app.execute("SELECT count(*) FROM users").fetchone()[0], users_before + 2
                     )
 
     def test_ops005_busy_port_and_recreate(self):
