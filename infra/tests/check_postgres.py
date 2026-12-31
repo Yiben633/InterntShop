@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
+from app.api.v1.auth import SESSION_COOKIE_NAME
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.main import app, create_app
 from app.models import User, UserSession
@@ -197,6 +198,84 @@ class DatabaseReview(unittest.TestCase):
         self.assertTrue(account[2].startswith("$argon2id$"))
         self.assertTrue(PasswordHasher().verify(account[2], password))
         self.assertEqual(account_count, 1)
+
+    def test_be008_login_uses_generic_errors_and_creates_sessions_on_postgres(self):
+        email = f"be008-{uuid4().hex}@example.com"
+        password = "BE008-LOGIN-PASSWORD-SENTINEL-123"
+        log = StringIO()
+
+        async def exercise_login():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                ) as client:
+                    created = await client.post(
+                        "/api/v1/auth/register", json={"email": email, "password": password}
+                    )
+                    missing = await client.post(
+                        "/api/v1/auth/login",
+                        json={"email": f"missing-{uuid4().hex}@example.com", "password": password},
+                    )
+                    incorrect = await client.post(
+                        "/api/v1/auth/login", json={"email": email, "password": "wrong-password"}
+                    )
+                    with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as db:
+                        sessions_before = db.execute("SELECT count(*) FROM sessions").fetchone()[0]
+                    http_login = await client.post(
+                        "/api/v1/auth/login", json={"email": email, "password": password}
+                    )
+
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api), base_url="https://testserver"
+                ) as secure_client:
+                    https_login = await secure_client.post(
+                        "/api/v1/auth/login", json={"email": email, "password": password}
+                    )
+            return created, missing, incorrect, http_login, https_login, sessions_before
+
+        created, missing, incorrect, http_login, https_login, sessions_before = asyncio.run(
+            exercise_login()
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(sessions_before, 0)
+        self.assertEqual(missing.status_code, incorrect.status_code)
+        self.assertEqual(missing.json()["error"]["code"], incorrect.json()["error"]["code"])
+        self.assertEqual(
+            missing.json()["error"]["message"], incorrect.json()["error"]["message"]
+        )
+        self.assertEqual(missing.json()["error"]["retryable"], incorrect.json()["error"]["retryable"])
+        self.assertNotIn("set-cookie", missing.headers)
+        self.assertNotIn("set-cookie", incorrect.headers)
+        self.assertNotIn(password, missing.text + incorrect.text + log.getvalue())
+
+        self.assertEqual(http_login.status_code, 200)
+        self.assertEqual(http_login.json(), {"authenticated": True})
+        self.assertNotIn(password, http_login.text + log.getvalue())
+        http_cookie = http_login.headers["set-cookie"]
+        https_cookie = https_login.headers["set-cookie"]
+        self.assertIn("httponly", http_cookie.lower())
+        self.assertIn("samesite=lax", http_cookie.lower())
+        self.assertNotIn("secure", http_cookie.lower())
+        self.assertIn("secure", https_cookie.lower())
+        self.assertEqual(https_login.status_code, 200)
+        cookie_ids = {
+            http_login.cookies[SESSION_COOKIE_NAME],
+            https_login.cookies[SESSION_COOKIE_NAME],
+        }
+        self.assertEqual(len(cookie_ids), 2)
+
+        with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as connection:
+            rows = connection.execute(
+                "SELECT s.id, s.user_id, s.expires_at > statement_timestamp(), s.revoked_at "
+                "FROM sessions AS s JOIN users AS u ON u.id = s.user_id "
+                "WHERE u.email_normalized = %s ORDER BY s.id",
+                (email,),
+            ).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({str(row[0]) for row in rows}, cookie_ids)
+        self.assertEqual(len({row[1] for row in rows}), 1)
+        self.assertTrue(all(row[2] and row[3] is None for row in rows))
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"

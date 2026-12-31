@@ -1,28 +1,30 @@
 """Account registration API and validated authentication request contracts."""
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
-from fastapi import APIRouter, Depends, HTTPException, status
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, SecretStr, field_validator
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
-from app.models import User
+from app.models import User, UserSession
 
 router = APIRouter(
     prefix="/auth",
     tags=["authentication"],
-    responses={
-        409: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC},
-        422: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC},
-    },
+    responses={422: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
 )
 password_hasher = PasswordHasher()
+SESSION_COOKIE_NAME = "intentshop_session"
+SESSION_LIFETIME = timedelta(hours=12)
+_DUMMY_PASSWORD_HASH = password_hasher.hash("intentshop:unknown-account:timing-only")
 
 
 class RegistrationRequest(BaseModel):
@@ -51,6 +53,21 @@ class RegistrationResponse(BaseModel):
     email: EmailStr
     role: Literal["buyer"]
     created_at: datetime
+
+
+class LoginRequest(BaseModel):
+    """Login credentials; password text is kept secret in validation errors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: SecretStr
+
+
+class LoginResponse(BaseModel):
+    """Minimal response; the session identifier is only sent as an HTTP cookie."""
+
+    authenticated: Literal[True]
 
 
 @router.post(
@@ -88,3 +105,53 @@ def register(
             detail="The request conflicts with the current resource state.",
         ) from None
     return user
+
+
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+    responses={
+        200: {"headers": REQUEST_ID_DOC},
+        401: {
+            "model": ErrorEnvelope,
+            "description": "The email or password is incorrect.",
+            "headers": REQUEST_ID_DOC,
+        },
+    },
+    summary="Verify credentials and start a session",
+)
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+) -> LoginResponse:
+    """Verify credentials and issue one database-backed session cookie."""
+    email_normalized = str(payload.email).lower()
+    user = session.scalar(select(User).where(User.email_normalized == email_normalized))
+    encoded_hash = user.password_hash if user is not None and user.password_hash else _DUMMY_PASSWORD_HASH
+    try:
+        password_matches: bool = password_hasher.verify(
+            encoded_hash, payload.password.get_secret_value()
+        )
+    except (InvalidHashError, VerificationError):
+        password_matches = False
+
+    if user is None or user.password_hash is None or not password_matches:
+        raise HTTPException(status_code=401) from None
+
+    session_id = uuid4()
+    expires_at = datetime.now(timezone.utc) + SESSION_LIFETIME
+    session.add(UserSession(id=session_id, user_id=user.id, expires_at=expires_at))
+    session.commit()
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=str(session_id),
+        max_age=int(SESSION_LIFETIME.total_seconds()),
+        path="/",
+        secure=request.url.scheme == "https",
+        httponly=True,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return LoginResponse(authenticated=True)

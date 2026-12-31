@@ -41,7 +41,9 @@ Phiên bản API sai trả 404 `UNSUPPORTED_API_VERSION`. Đường dẫn lạ t
 
 Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. Mỗi mục gồm `code` và `path`. Đường dẫn giữ tên trường đã khai báo và chỉ số danh sách, ví dụ `/items/0/quantity`. Khóa tùy ý chỉ hiện đường dẫn cấp cha hoặc `/`.
 
-BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. BE-007 nối schema vào `POST /api/v1/auth/register`; route chỉ tạo vai trò `buyer`, lưu hash Argon2id trong `users.password_hash` và trả về `id`, `email`, `role`, `created_at`. Mật khẩu gốc và hash không nằm trong phản hồi hoặc access log. Email trùng theo khóa chuẩn hóa nhận 409. Migration `db010_user_password_hash` để cột nullable nhằm giữ nguyên danh tính seed từ các thẻ DB; BE-008 phải xử lý tài khoản cũ không có hash bằng thông báo đăng nhập chung.
+BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. BE-007 nối schema vào `POST /api/v1/auth/register`; route chỉ tạo vai trò `buyer`, lưu hash Argon2id trong `users.password_hash` và trả về `id`, `email`, `role`, `created_at`. Mật khẩu gốc và hash không nằm trong phản hồi hoặc access log. Email trùng theo khóa chuẩn hóa nhận 409. Migration `db010_user_password_hash` để cột nullable nhằm giữ nguyên danh tính seed từ các thẻ DB.
+
+BE-008 thêm `POST /api/v1/auth/login`. Email không có tài khoản, mật khẩu sai và tài khoản seed cũ chưa có hash cùng nhận 401 `UNAUTHENTICATED` với thông báo giống nhau. Đăng nhập đúng tạo một hàng `sessions` mới, đặt cookie `intentshop_session` 12 giờ và trả `{ "authenticated": true }`; cookie là HttpOnly, SameSite=Lax và Secure khi request dùng HTTPS. Phản hồi không cache. Cấu hình cookie theo môi trường sẽ được hoàn tất ở BE-011.
 
 ## Nhật ký
 

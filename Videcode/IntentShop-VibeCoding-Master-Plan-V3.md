@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**57/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**58/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1112,11 +1112,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-008 · Xác minh đăng nhập và cấp phiên mới
 
-**TODO** · M03 · Xác thực · Điều kiện đầu vào · BE-007 DONE
+**DONE** · M03 · Xác thực · Người dùng đã nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-007 DONE
 
-- [ ] Xác minh đăng nhập và cấp phiên mới. Lưu minh chứng vào `docs/qa/S03/BE-008.md`.
-- [ ] **Đạt khi** · Thông báo sai giống nhau cho email lạ và mật khẩu sai.
-- [ ] **Hồi quy** · Đăng nhập đúng rồi đăng xuất và gọi lại hồ sơ. Ghi kết quả quan sát được.
+- [x] Xác minh đăng nhập và cấp phiên mới qua `POST /api/v1/auth/login`. Lưu minh chứng vào [BE-008](../docs/qa/S03/BE-008.md).
+- [x] **Đạt khi** · Email lạ, mật khẩu sai và user seed chưa có hash đều trả 401 với cùng code và thông báo.
+- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-008; hồ sơ/đăng xuất sẽ kiểm tra khi BE-009 và BE-010 hoàn tất.
+- [x] Người dùng nghiệm thu BE-008 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận login 401 đồng nhất và cấp phiên mới. Hồi quy logout/profile vẫn NOT RUN; route tương ứng thuộc BE-009 và BE-010. [BE-008](../docs/qa/S03/BE-008.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Quay lại cấu hình xác thực đã kiểm tra, thu hồi phiên thử mới.

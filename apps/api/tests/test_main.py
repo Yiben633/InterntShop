@@ -6,6 +6,7 @@ import json
 import logging
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -22,10 +23,10 @@ from sqlalchemy.pool import StaticPool
 API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
-from app.api.v1.auth import RegistrationRequest
+from app.api.v1.auth import SESSION_COOKIE_NAME, RegistrationRequest
 from app.database import get_db
 from app.main import create_app
-from app.models import Base, User
+from app.models import Base, User, UserSession
 from app.structured_logging import create_access_logger
 
 
@@ -457,7 +458,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(log_records[0]["request_id"], response.headers["x-request-id"])
         self.assertNotIn("exception", log_records[0])
 
-    async def test_openapi_documents_versioned_routes_and_registration_errors(self) -> None:
+    async def test_openapi_documents_versioned_auth_and_health_routes(self) -> None:
         response = await self.client.get("/openapi.json")
 
         self.assertEqual(response.status_code, 200)
@@ -468,15 +469,18 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             set(document["paths"]),
             {
                 "/api/v1/auth/register",
+                "/api/v1/auth/login",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
         )
         for path, operation in document["paths"].items():
-            method = "post" if path.endswith("register") else "get"
+            method = "post" if path.endswith(("register", "login")) else "get"
             responses = operation[method]["responses"]
             if path.endswith("register"):
                 self.assertEqual(set(responses), {"201", "409", "422", "500"})
+            elif path.endswith("login"):
+                self.assertEqual(set(responses), {"200", "401", "422", "500"})
             else:
                 self.assertEqual(
                     set(responses),
@@ -588,6 +592,87 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
         with self.factory() as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+
+    async def test_login_failures_share_one_safe_401_message(self) -> None:
+        await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": "buyer@example.com", "password": "correct-password"},
+        )
+        with self.factory() as session:
+            session.add(User(email="seeded@example.com", role="buyer"))
+            session.commit()
+
+        attempts = (
+            {"email": "missing@example.com", "password": "wrong-password"},
+            {"email": "buyer@example.com", "password": "wrong-password"},
+            {"email": "seeded@example.com", "password": "wrong-password"},
+        )
+        errors = []
+        for payload in attempts:
+            response = await self.client.post("/api/v1/auth/login", json=payload)
+            self.assertEqual(response.status_code, 401)
+            self.assertNotIn("set-cookie", response.headers)
+            self.assertNotIn(payload["password"], response.text + self.log_stream.getvalue())
+            error = assert_error_envelope(self, response, "UNAUTHENTICATED")
+            errors.append(
+                {name: error[name] for name in ("code", "message", "retryable")}
+            )
+
+        self.assertEqual(errors[0], errors[1])
+        self.assertEqual(errors[1], errors[2])
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(UserSession)), 0)
+
+    async def test_login_creates_fresh_db_sessions_and_secure_cookie_attributes(self) -> None:
+        password = "login-password-that-must-stay-private"
+        registration = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": "Buyer@example.com", "password": password},
+        )
+        self.assertEqual(registration.status_code, 201)
+
+        first = await self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "BUYER@example.com", "password": password},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json(), {"authenticated": True})
+        self.assertEqual(first.headers["cache-control"], "no-store")
+        self.assertNotIn(password, first.text + self.log_stream.getvalue())
+        first_cookie = first.headers["set-cookie"]
+        self.assertIn("httponly", first_cookie.lower())
+        self.assertIn("samesite=lax", first_cookie.lower())
+        self.assertIn("max-age=43200", first_cookie.lower())
+        self.assertNotIn("secure", first_cookie.lower())
+
+        secure_client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
+        )
+        try:
+            second = await secure_client.post(
+                "/api/v1/auth/login",
+                json={"email": "buyer@example.com", "password": password},
+            )
+        finally:
+            await secure_client.aclose()
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json(), {"authenticated": True})
+        second_cookie = second.headers["set-cookie"]
+        self.assertIn("secure", second_cookie.lower())
+        first_id = first.cookies[SESSION_COOKIE_NAME]
+        second_id = second.cookies[SESSION_COOKIE_NAME]
+        self.assertNotEqual(first_id, second_id)
+
+        with self.factory() as session:
+            rows = session.scalars(select(UserSession).order_by(UserSession.id)).all()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({str(row.id) for row in rows}, {first_id, second_id})
+            self.assertEqual(len({row.user_id for row in rows}), 1)
+            for row in rows:
+                expiry = row.expires_at
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                self.assertGreater(expiry, datetime.now(timezone.utc))
 
 
 if __name__ == "__main__":
