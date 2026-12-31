@@ -45,7 +45,15 @@ def copy_clean_sources(destination: Path) -> int:
             continue
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
+        git_path = relative.as_posix()
+        content = subprocess.run(
+            ["git", "cat-file", "--filters", f"--path={git_path}", f":{git_path}"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        ).stdout
+        target.write_bytes(content)
+        shutil.copystat(source, target)
         copied += 1
     return copied
 

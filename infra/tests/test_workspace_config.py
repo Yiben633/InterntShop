@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from check_fresh_install import clean_environment, source_paths
+from check_fresh_install import clean_environment, copy_clean_sources, source_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED = {
@@ -34,6 +34,25 @@ def validate_sample(content):
 
 
 class WorkspaceConfigTests(unittest.TestCase):
+    def test_clean_copy_uses_git_filtered_index_instead_of_checkout_eol(self):
+        relative = Path("apps/web/tsconfig.json")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / relative
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"checkout\r\n")
+            with patch("check_fresh_install.ROOT", root), patch(
+                "check_fresh_install.source_paths", return_value=[relative]
+            ), patch("check_fresh_install.subprocess.run") as run:
+                run.return_value.stdout = b"index\n"
+                self.assertEqual(copy_clean_sources(root / "clean"), 1)
+                self.assertEqual((root / "clean" / relative).read_bytes(), b"index\n")
+                self.assertEqual(
+                    run.call_args.args[0],
+                    ["git", "cat-file", "--filters", "--path=apps/web/tsconfig.json",
+                     ":apps/web/tsconfig.json"],
+                )
+
     def test_git_checkout_keeps_source_files_lf_on_windows(self):
         for path in ("apps/web/tsconfig.json", "apps/web/lib/api-client.ts",
                      "IntentShop-Gemini/check.py", "docs/qa/S02/REVIEW-PHASE-02.md"):
