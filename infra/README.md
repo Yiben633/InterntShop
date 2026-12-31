@@ -28,6 +28,8 @@ GitHub Actions chạy [các quality gate](../.github/workflows/quality.yml) khi 
 
 Để thử hai lần cài web sạch và xác nhận CI chặn schema OpenAPI đổi mà client chưa sinh lại, chạy `py -B infra/tests/check_web_lock.py`. Bài kiểm tra dùng thư mục tạm, giữ nguyên tệp schema và client trong kho.
 
+Để đo trọn lượt cài mới từ bản sao sạch và ghi mã thoát cùng thời gian từng lệnh, chạy `py -B infra/tests/check_fresh_install.py`. Script chỉ lấy tệp đã theo dõi trong Git, bỏ `.env`, môi trường ảo, cache và `node_modules`, rồi tự dọn thư mục tạm. Không cần Docker, PostgreSQL hay khóa API.
+
 <a id="web-demo"></a>
 
 ## Chạy giao diện với dữ liệu mẫu
