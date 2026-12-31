@@ -707,6 +707,72 @@ class DatabaseReview(unittest.TestCase):
                         True,
                     )
 
+    def test_db010_identity_seed_is_idempotent_and_preserves_roles_and_sessions(self):
+        expected_roles = {
+            "admin@intentshop.invalid": "admin",
+            "buyer-a@intentshop.invalid": "buyer",
+            "buyer-b@intentshop.invalid": "buyer",
+        }
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                self.migrate(target, command.downgrade, "db003_baseline")
+                self.migrate(target, command.upgrade, "head")
+
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 0)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    app.execute(
+                        "INSERT INTO users (email, role) VALUES (%s, 'admin')",
+                        ("buyer-a@intentshop.invalid",),
+                    )
+
+                failed = self.script("seed-identities", target.lower(), expected=1)
+                self.assertIn("role conflict or incomplete fixture", failed)
+                with psycopg.connect(url, autocommit=True) as app:
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 1)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    app.execute(
+                        "UPDATE users SET role = 'buyer' WHERE email = %s",
+                        ("buyer-a@intentshop.invalid",),
+                    )
+
+                self.assertIn("three identity fixtures verified", self.script("seed-identities", target.lower()))
+                with psycopg.connect(url, autocommit=True) as app:
+                    identities_before = app.execute(
+                        "SELECT email_normalized, role, id FROM users ORDER BY email_normalized"
+                    ).fetchall()
+                    self.assertEqual(
+                        {email: role for email, role, _ in identities_before}, expected_roles
+                    )
+                    self.assertEqual(len(identities_before), 3)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 0)
+                    buyer_id = next(
+                        user_id
+                        for email, _, user_id in identities_before
+                        if email == "buyer-a@intentshop.invalid"
+                    )
+                    app.execute(
+                        "INSERT INTO sessions (user_id, expires_at) VALUES (%s, %s)",
+                        (buyer_id, datetime.now(timezone.utc) + timedelta(days=1)),
+                    )
+
+                self.assertIn("three identity fixtures verified", self.script("seed-identities", target.lower()))
+                with psycopg.connect(url, autocommit=True) as app:
+                    identities_after = app.execute(
+                        "SELECT email_normalized, role, id FROM users ORDER BY email_normalized"
+                    ).fetchall()
+                    self.assertEqual(identities_after, identities_before)
+                    self.assertEqual(app.execute("SELECT count(*) FROM users").fetchone()[0], 3)
+                    self.assertEqual(app.execute("SELECT count(*) FROM sessions").fetchone()[0], 1)
+                    self.assertEqual(
+                        app.execute(
+                            "SELECT count(*) FROM sessions "
+                            "WHERE expires_at > now() AND revoked_at IS NULL"
+                        ).fetchone()[0],
+                        1,
+                    )
+
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
         self.assertIn("PASS - app connected", self.compose("run", "--rm", "-T", "db-check"))

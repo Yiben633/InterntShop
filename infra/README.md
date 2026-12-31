@@ -136,6 +136,16 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 `verify-databases.sh` đối chiếu tên và phiên bản ở hai DB, kể cả trước migration. `verify-migrations.sh` kiểm thêm quyền, chủ sở hữu và mốc truyền vào. Khi thêm revision mới, thay `db003_baseline` bằng revision dự kiến.
 
+## Danh tính thử DB-010
+
+Sau khi nâng migration đến `head`, tạo hai buyer và một admin tổng hợp trong DB dev hoặc test bằng tài khoản app:
+
+~~~powershell
+docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash /opt/intentshop-scripts/seed-identities.sh test
+~~~
+
+Chọn `dev` thay `test` nếu cần nạp vào DB dev. Có thể chạy lệnh nhiều lần: các hàng hiện hữu giữ nguyên ID và vai trò. Nếu một email fixture đã tồn tại với vai trò khác, lệnh dừng và không sửa tài khoản hay thêm một phần bộ fixture. Chỉ dùng các danh tính tổng hợp này trên môi trường local dev/test; không chạy seed trên production.
+
 ## Kiểm tra pgvector
 
 ~~~powershell

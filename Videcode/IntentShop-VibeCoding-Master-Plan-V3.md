@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**54/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**55/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -594,7 +594,7 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 **Vùng làm việc** · `infra/, apps/, contracts/` · T01 · 25 thẻ · [Về lịch](#lich)
 
-**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ M02 DONE; DB-006 đến DB-009 M03 đã nghiệm thu.
+**Rà soát toàn bộ M02** · [Kết quả Phase 2](../docs/qa/S02/REVIEW-PHASE-02.md) · GO sau khi người dùng xác minh lại P2-08, NT-02 và G02 ngày 2026-12-31. Giữ nguyên 25 thẻ M02 DONE; DB-006 đến DB-010 M03 đã nghiệm thu. DB-010 được nghiệm thu với ngoại lệ kiểm thử PostgreSQL runtime chưa chạy do Docker Engine không khả dụng.
 
 **Cơ sở dữ liệu thử** · DB-001 đến DB-005
 
@@ -1062,11 +1062,12 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### DB-010 · Tạo hai người mua và một admin thử
 
-**TODO** · M03 · Người dùng và phiên · Điều kiện đầu vào · DB-009 DONE
+**DONE** · M03 · Người dùng đã nghiệm thu DB-010 ngày 2026-12-31 · Điều kiện đầu vào · DB-009 DONE
 
-- [ ] Tạo hai người mua và một admin thử. Lưu minh chứng vào `docs/qa/S03/DB-010.md`.
-- [ ] **Đạt khi** · Nạp lại giữ đúng ba danh tính và vai trò.
-- [ ] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
+- [x] Tạo hai người mua và một admin thử. Lưu minh chứng vào `docs/qa/S03/DB-010.md`.
+- [x] **Đạt khi** · Nạp lại giữ đúng ba danh tính và vai trò. Người dùng nghiệm thu với ngoại lệ; kiểm chứng PostgreSQL runtime chưa chạy do Docker Engine không khả dụng.
+- [x] **Hồi quy** · Đã thêm bài test đối chiếu danh tính và phiên; bài test PostgreSQL chưa chạy do Docker Engine không khả dụng. Người dùng chấp nhận ngoại lệ này.
+- [x] Người dùng nghiệm thu DB-010 ngày 2026-12-31, chấp nhận ngoại lệ kiểm thử PostgreSQL runtime chưa chạy.
 
 **Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Phục hồi bản sao bảng danh tính thử trước migration.

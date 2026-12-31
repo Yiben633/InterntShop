@@ -306,6 +306,16 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('postgresql_where=text("revoked_at IS NULL")', model)
         self.assertIn("test_db009_revocation_removes_active_sessions_and_index_is_valid", runtime)
 
+    def test_db010_identity_seed_is_repeatable_and_fails_closed_on_role_conflicts(self):
+        seed = (trace.ROOT / "infra" / "scripts" / "seed-identities.sh").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        self.assertIn("buyer-a@intentshop.invalid", seed)
+        self.assertIn("buyer-b@intentshop.invalid", seed)
+        self.assertIn("admin@intentshop.invalid", seed)
+        self.assertIn("ON CONFLICT (email_normalized) DO NOTHING", seed)
+        self.assertIn("role conflict or incomplete fixture", seed)
+        self.assertIn("test_db010_identity_seed_is_idempotent_and_preserves_roles_and_sessions", runtime)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)
