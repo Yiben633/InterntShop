@@ -47,6 +47,8 @@ BE-008 thêm `POST /api/v1/auth/login`. Email không có tài khoản, mật kh�
 
 BE-009 thêm `GET /api/v1/me`. Route chỉ chấp nhận cookie session có UUID hợp lệ, chưa bị thu hồi và có `expires_at` lớn hơn thời điểm truy vấn DB. Phản hồi thành công chỉ có `id`, `email`, `role` và đặt `Cache-Control: no-store`; thiếu, sai định dạng, không tồn tại, hết hạn hoặc đã thu hồi đều nhận 401 `UNAUTHENTICATED`.
 
+BE-010 thêm `POST /api/v1/auth/logout`. Route thu hồi session khớp cookie nếu session còn chưa bị thu hồi, xóa cookie `intentshop_session` và trả `{ "authenticated": false }` cùng `Cache-Control: no-store`. Request lặp lại, không có cookie hoặc cookie không hợp lệ vẫn nhận cùng phản hồi; gửi lại cookie cũ không làm session hoạt động lại.
+
 ## Nhật ký
 
 Mỗi yêu cầu tạo một dòng JSON trên stderr gồm thời điểm UTC, mức log, sự kiện, mã yêu cầu, phương thức, mẫu đường dẫn, trạng thái và thời lượng tính bằng mili giây. Lỗi 5xx có mức `error`. Mẫu đường dẫn gồm tiền tố phiên bản, ví dụ `/api/v1/health/ready`. Đường dẫn chưa khớp dùng `unmatched`, phương thức lạ dùng `OTHER`.

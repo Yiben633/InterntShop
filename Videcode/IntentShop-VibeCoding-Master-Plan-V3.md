@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**59/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**60/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1144,11 +1144,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-010 · Thu hồi phiên khi đăng xuất
 
-**TODO** · M03 · Xác thực · Điều kiện đầu vào · BE-009 DONE
+**DONE** · M03 · Xác thực · Người dùng nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-009 DONE
 
-- [ ] Thu hồi phiên khi đăng xuất. Lưu minh chứng vào `docs/qa/S03/BE-010.md`.
-- [ ] **Đạt khi** · Gửi lại đăng xuất không làm phiên sống lại.
-- [ ] **Hồi quy** · Đăng nhập đúng rồi đăng xuất và gọi lại hồ sơ. Ghi kết quả quan sát được.
+- [x] Thu hồi phiên khi đăng xuất. Lưu minh chứng vào [BE-010](../docs/qa/S03/BE-010.md).
+- [x] **Đạt khi** · Gửi lại đăng xuất bằng cookie cũ vẫn không làm phiên sống lại; GET `/me` trả 401.
+- [x] **Hồi quy** · Đăng nhập đúng → GET hồ sơ → đăng xuất → GET hồ sơ trả 401. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-010 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận thu hồi session idempotent, xóa cookie và hồi quy GET `/me` trả 401 sau logout. Tiến độ 60/450. [BE-010](../docs/qa/S03/BE-010.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Quay lại cấu hình xác thực đã kiểm tra, thu hồi phiên thử mới.

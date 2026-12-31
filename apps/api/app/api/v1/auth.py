@@ -8,7 +8,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, SecretStr, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -72,6 +72,12 @@ class LoginResponse(BaseModel):
     """Minimal response; the session identifier is only sent as an HTTP cookie."""
 
     authenticated: Literal[True]
+
+
+class LogoutResponse(BaseModel):
+    """Minimal response returned after an idempotent logout request."""
+
+    authenticated: Literal[False]
 
 
 class ProfileResponse(BaseModel):
@@ -169,6 +175,46 @@ def login(
     )
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse(authenticated=True)
+
+
+@router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    responses={200: {"headers": REQUEST_ID_DOC}},
+    summary="Revoke the current session and clear its cookie",
+)
+def logout(
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+) -> LogoutResponse:
+    """Revoke a supplied session once and safely accept repeated logout requests."""
+    raw_session_id = request.cookies.get(SESSION_COOKIE_NAME)
+    if raw_session_id is not None:
+        try:
+            session_id = UUID(raw_session_id)
+        except ValueError:
+            pass
+        else:
+            session.execute(
+                update(UserSession)
+                .where(
+                    UserSession.id == session_id,
+                    UserSession.revoked_at.is_(None),
+                )
+                .values(revoked_at=func.statement_timestamp())
+            )
+            session.commit()
+
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=request.url.scheme == "https",
+        httponly=True,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return LogoutResponse(authenticated=False)
 
 
 @profile_router.get(

@@ -470,18 +470,21 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             {
                 "/api/v1/auth/register",
                 "/api/v1/auth/login",
+                "/api/v1/auth/logout",
                 "/api/v1/me",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
         )
         for path, operation in document["paths"].items():
-            method = "post" if path.endswith(("register", "login")) else "get"
+            method = "post" if path.endswith(("register", "login", "logout")) else "get"
             responses = operation[method]["responses"]
             if path.endswith("register"):
                 self.assertEqual(set(responses), {"201", "409", "422", "500"})
             elif path.endswith("login"):
                 self.assertEqual(set(responses), {"200", "401", "422", "500"})
+            elif path.endswith("logout"):
+                self.assertEqual(set(responses), {"200", "422", "500"})
             elif path.endswith("/me"):
                 self.assertEqual(set(responses), {"200", "401", "500"})
             else:
@@ -768,6 +771,90 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 "role": "admin",
             },
         )
+
+    async def test_logout_revokes_session_clears_cookie_and_is_idempotent(self) -> None:
+        registration = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": "logout@example.com", "password": "logout-password"},
+        )
+        self.assertEqual(registration.status_code, 201)
+        login = await self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "logout@example.com", "password": "logout-password"},
+        )
+        self.assertEqual(login.status_code, 200)
+        session_id = login.cookies[SESSION_COOKIE_NAME]
+        profile_before_logout = await self.client.get("/api/v1/me")
+        self.assertEqual(profile_before_logout.status_code, 200)
+
+        logout = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(logout.status_code, 200)
+        self.assertEqual(logout.json(), {"authenticated": False})
+        self.assertEqual(logout.headers["cache-control"], "no-store")
+        self.assertTrue(logout.headers.get("x-request-id"))
+        cleared_cookie = logout.headers["set-cookie"].lower()
+        self.assertIn("max-age=0", cleared_cookie)
+        self.assertIn("httponly", cleared_cookie)
+        self.assertIn("samesite=lax", cleared_cookie)
+        self.assertNotIn("secure", cleared_cookie)
+        self.assertNotIn(session_id, logout.text + self.log_stream.getvalue())
+
+        profile_after_logout = await self.client.get("/api/v1/me")
+        self.assertEqual(profile_after_logout.status_code, 401)
+        assert_error_envelope(self, profile_after_logout, "UNAUTHENTICATED")
+        with self.factory() as session:
+            stored = session.get(UserSession, UUID(session_id))
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertIsNotNone(stored.revoked_at)
+            revoked_at = stored.revoked_at
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, session_id)
+        repeated = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json(), {"authenticated": False})
+        self.assertIn("max-age=0", repeated.headers["set-cookie"].lower())
+        with self.factory() as session:
+            stored = session.get(UserSession, UUID(session_id))
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertEqual(stored.revoked_at, revoked_at)
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, session_id)
+        stale_profile = await self.client.get("/api/v1/me")
+        self.assertEqual(stale_profile.status_code, 401)
+        assert_error_envelope(self, stale_profile, "UNAUTHENTICATED")
+
+        self.client.cookies.clear()
+        missing = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(missing.status_code, 200)
+        self.assertEqual(missing.json(), {"authenticated": False})
+        self.client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
+        malformed = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(malformed.status_code, 200)
+        self.assertEqual(malformed.json(), {"authenticated": False})
+        self.assertNotIn("not-a-session-uuid", self.log_stream.getvalue())
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(uuid4()))
+        unknown = await self.client.post("/api/v1/auth/logout")
+        self.assertEqual(unknown.status_code, 200)
+        self.assertEqual(unknown.json(), {"authenticated": False})
+
+        secure_client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
+        )
+        try:
+            secure_login = await secure_client.post(
+                "/api/v1/auth/login",
+                json={"email": "logout@example.com", "password": "logout-password"},
+            )
+            secure_logout = await secure_client.post("/api/v1/auth/logout")
+            secure_profile = await secure_client.get("/api/v1/me")
+        finally:
+            await secure_client.aclose()
+        self.assertEqual(secure_login.status_code, 200)
+        self.assertEqual(secure_logout.status_code, 200)
+        self.assertIn("secure", secure_logout.headers["set-cookie"].lower())
+        self.assertEqual(secure_profile.status_code, 401)
 
 
 if __name__ == "__main__":
