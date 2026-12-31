@@ -174,7 +174,7 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(created.json()["role"], "buyer")
         self.assertNotIn(password, created.text + log.getvalue())
         self.assertEqual(duplicate.status_code, 409)
-        self.assertEqual(duplicate.json()["error"]["code"], "CONFLICT")
+        self.assertEqual(duplicate.json()["error"]["code"], "EMAIL_EXISTS")
         self.assertEqual(
             duplicate.json()["error"]["request_id"], duplicate.headers["x-request-id"]
         )
@@ -221,7 +221,10 @@ class DatabaseReview(unittest.TestCase):
                         "/api/v1/auth/login", json={"email": email, "password": "wrong-password"}
                     )
                     with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as db:
-                        sessions_before = db.execute("SELECT count(*) FROM sessions").fetchone()[0]
+                        sessions_before = db.execute(
+                            "SELECT count(*) FROM sessions WHERE user_id = %s",
+                            (created.json()["id"],),
+                        ).fetchone()[0]
                     http_login = await client.post(
                         "/api/v1/auth/login", json={"email": email, "password": password}
                     )
@@ -239,6 +242,8 @@ class DatabaseReview(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 201)
         self.assertEqual(sessions_before, 0)
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(missing.json()["error"]["code"], "INVALID_CREDENTIALS")
         self.assertEqual(missing.status_code, incorrect.status_code)
         self.assertEqual(missing.json()["error"]["code"], incorrect.json()["error"]["code"])
         self.assertEqual(
@@ -267,7 +272,8 @@ class DatabaseReview(unittest.TestCase):
 
         with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as connection:
             rows = connection.execute(
-                "SELECT s.id, s.user_id, s.expires_at > statement_timestamp(), s.revoked_at "
+                "SELECT s.id, s.user_id, s.expires_at > statement_timestamp(), s.revoked_at, "
+                "s.expires_at - s.created_at "
                 "FROM sessions AS s JOIN users AS u ON u.id = s.user_id "
                 "WHERE u.email_normalized = %s ORDER BY s.id",
                 (email,),
@@ -276,6 +282,47 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual({str(row[0]) for row in rows}, cookie_ids)
         self.assertEqual(len({row[1] for row in rows}), 1)
         self.assertTrue(all(row[2] and row[3] is None for row in rows))
+        for row in rows:
+            self.assertAlmostEqual(row[4].total_seconds(), 43200, delta=5)
+
+    def test_be008_unicode_login_and_concurrent_registration(self):
+        email = f"{uuid4().hex}İ@example.com"
+        password = "  Mật khẩu thử  "
+        self.script("seed-identities", "test")
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(StringIO()))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+            ) as client:
+                responses = await asyncio.gather(*(
+                    client.post("/api/v1/auth/register", json={"email": e, "password": password})
+                    for e in (email, email.upper())
+                ))
+                self.assertCountEqual([r.status_code for r in responses], [201, 409])
+                created = next(r.json() for r in responses if r.status_code == 201)
+                conflict = next(r.json() for r in responses if r.status_code == 409)
+                self.assertEqual(conflict["error"]["code"], "EMAIL_EXISTS")
+                for name in ("buyer-a", "buyer-b", "admin"):
+                    rejected = await client.post(
+                        "/api/v1/auth/login",
+                        json={"email": f"{name}@intentshop.invalid", "password": password},
+                    )
+                    self.assertEqual(rejected.status_code, 401)
+                    self.assertEqual(rejected.json()["error"]["code"], "INVALID_CREDENTIALS")
+                    self.assertNotIn("set-cookie", rejected.headers)
+                logged_in = await client.post(
+                    "/api/v1/auth/login", json={"email": email, "password": password}
+                )
+                self.assertEqual(logged_in.status_code, 200)
+                self.assertEqual((await client.get("/api/v1/me")).json()["id"], created["id"])
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            asyncio.run(exercise())
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM users WHERE email_normalized = lower(%s)", (email,)
+            ).fetchone()[0], 1)
 
     def test_be009_me_returns_minimal_profile_and_rejects_inactive_sessions_on_postgres(self):
         email = f"be009-{uuid4().hex}@example.com"
@@ -324,6 +371,7 @@ class DatabaseReview(unittest.TestCase):
 
                     client.cookies.set(SESSION_COOKIE_NAME, str(expired_session_id))
                     expired = await client.get("/api/v1/me")
+                    self.assertEqual((await client.post("/api/v1/auth/logout")).status_code, 204)
                     client.cookies.set(SESSION_COOKIE_NAME, str(revoked_session_id))
                     revoked = await client.get("/api/v1/me")
             return created, login, profile, missing, malformed, unknown, expired, revoked
@@ -345,6 +393,10 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(profile.headers["cache-control"], "no-store")
         self.assertTrue(profile.headers.get("x-request-id"))
         self.assertNotIn(login.cookies[SESSION_COOKIE_NAME], profile.text + log.getvalue())
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            self.assertIsNone(db.execute(
+                "SELECT revoked_at FROM sessions WHERE id = %s", (expired_session_id,)
+            ).fetchone()[0])
         self.assertNotIn(password, profile.text + log.getvalue())
         for response in (missing, malformed, unknown, expired, revoked):
             self.assertEqual(response.status_code, 401)
@@ -354,112 +406,85 @@ class DatabaseReview(unittest.TestCase):
             )
 
     def test_be010_logout_revokes_session_and_cannot_restore_it_on_postgres(self):
-        email = f"be010-{uuid4().hex}@example.com"
-        password = "BE010-LOGOUT-PASSWORD-SENTINEL-123"
         log = StringIO()
+        first = {"email": f"a-{uuid4().hex}@example.com", "password": "BE010-SENTINEL-A"}
+        second = {"email": f"b-{uuid4().hex}@example.com", "password": "BE010-SENTINEL-B"}
+        logout = "/api/v1/auth/logout"
 
-        async def exercise_logout():
-            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
-                api = create_app(logger=create_access_logger(log))
-                async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
-                ) as client:
-                    created = await client.post(
-                        "/api/v1/auth/register", json={"email": email, "password": password}
-                    )
-                    login = await client.post(
-                        "/api/v1/auth/login", json={"email": email, "password": password}
-                    )
-                    before = await client.get("/api/v1/me")
-                    session_id = login.cookies[SESSION_COOKIE_NAME]
-                    first_logout = await client.post("/api/v1/auth/logout")
-                    after = await client.get("/api/v1/me")
+        def check_logout(response, *, secure=False):
+            self.assertEqual((response.status_code, response.content), (204, b""))
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertTrue(response.headers.get("x-request-id"))
+            cookie = response.headers["set-cookie"].lower()
+            for part in ("max-age=0", "httponly", "samesite=lax", "path=/"):
+                self.assertIn(part, cookie)
+            self.assertEqual("secure" in cookie, secure)
 
-                    client.cookies.set(SESSION_COOKIE_NAME, session_id)
-                    repeated_logout = await client.post("/api/v1/auth/logout")
-                    client.cookies.set(SESSION_COOKIE_NAME, session_id)
-                    stale_profile = await client.get("/api/v1/me")
+        async def exercise_logout(db):
+            api = create_app(logger=create_access_logger(log))
+            transport = httpx.ASGITransport(app=api)
+            async with (
+                httpx.AsyncClient(transport=transport, base_url="http://testserver") as client,
+                httpx.AsyncClient(transport=transport, base_url="https://testserver") as other,
+            ):
+                for data in (first, second):
+                    created = await client.post("/api/v1/auth/register", json=data)
+                    self.assertEqual(created.status_code, 201)
+                for device in (client, other):
+                    login = await device.post("/api/v1/auth/login", json=first)
+                    self.assertEqual(login.status_code, 200)
+                    self.assertEqual((await device.get("/api/v1/me")).json()["email"], first["email"])
+                original = client.cookies[SESSION_COOKIE_NAME]
+                independent = other.cookies[SESSION_COOKIE_NAME]
+                self.assertNotEqual(original, independent)
+                old_cookie = {"cookie": f"{SESSION_COOKIE_NAME}={original}"}
 
-                    client.cookies.clear()
-                    missing_cookie_logout = await client.post("/api/v1/auth/logout")
-                    client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
-                    malformed_cookie_logout = await client.post("/api/v1/auth/logout")
+                def revocation():
+                    return db.execute(
+                        "SELECT revoked_at FROM sessions WHERE id = %s", (UUID(original),)
+                    ).fetchone()[0]
 
-                async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="https://testserver"
-                ) as secure_client:
-                    secure_login = await secure_client.post(
-                        "/api/v1/auth/login", json={"email": email, "password": password}
-                    )
-                    secure_logout = await secure_client.post("/api/v1/auth/logout")
-                    secure_profile = await secure_client.get("/api/v1/me")
-            return (
-                created,
-                login,
-                before,
-                first_logout,
-                after,
-                repeated_logout,
-                stale_profile,
-                missing_cookie_logout,
-                malformed_cookie_logout,
-                secure_login,
-                secure_logout,
-                secure_profile,
-                session_id,
-            )
+                self.assertIsNone(revocation())
+                check_logout(await client.post(logout))
+                self.assertNotIn(SESSION_COOKIE_NAME, client.cookies)
+                revoked_at = revocation()
+                self.assertIsNotNone(revoked_at)
+                self.assertEqual((await client.get("/api/v1/me")).status_code, 401)
+                check_logout(await client.post(logout, headers=old_cookie))
+                self.assertEqual(revocation(), revoked_at)
+                denied = await client.get("/api/v1/me", headers=old_cookie)
+                self.assertEqual(denied.status_code, 401)
+                self.assertEqual(denied.json()["error"]["code"], "UNAUTHENTICATED")
+                check_logout(await client.post(logout))
+                check_logout(await client.post(logout, headers={"cookie": f"{SESSION_COOKIE_NAME}=bad"}))
 
-        (
-            created,
-            login,
-            before,
-            first_logout,
-            after,
-            repeated_logout,
-            stale_profile,
-            missing_cookie_logout,
-            malformed_cookie_logout,
-            secure_login,
-            secure_logout,
-            secure_profile,
-            session_id,
-        ) = asyncio.run(exercise_logout())
-        self.assertEqual(created.status_code, 201)
-        self.assertEqual(login.status_code, 200)
-        self.assertEqual(before.status_code, 200)
-        self.assertEqual(first_logout.status_code, 200)
-        self.assertEqual(first_logout.json(), {"authenticated": False})
-        self.assertEqual(first_logout.headers["cache-control"], "no-store")
-        self.assertTrue(first_logout.headers.get("x-request-id"))
-        first_cookie = first_logout.headers["set-cookie"].lower()
-        self.assertIn("max-age=0", first_cookie)
-        self.assertIn("httponly", first_cookie)
-        self.assertIn("samesite=lax", first_cookie)
-        self.assertNotIn("secure", first_cookie)
-        self.assertEqual(after.status_code, 401)
-        self.assertEqual(repeated_logout.status_code, 200)
-        self.assertEqual(repeated_logout.json(), {"authenticated": False})
-        self.assertEqual(stale_profile.status_code, 401)
-        self.assertEqual(missing_cookie_logout.status_code, 200)
-        self.assertEqual(malformed_cookie_logout.status_code, 200)
-        self.assertEqual(secure_login.status_code, 200)
-        self.assertEqual(secure_logout.status_code, 200)
-        self.assertIn("secure", secure_logout.headers["set-cookie"].lower())
-        self.assertEqual(secure_profile.status_code, 401)
-        self.assertNotIn(session_id, first_logout.text + log.getvalue())
-        self.assertNotIn(password, first_logout.text + log.getvalue())
+                # Reuse the first cookie jar for B. A's other device stays signed in.
+                self.assertEqual((await client.post("/api/v1/auth/login", json=second)).status_code, 200)
+                profile_b, profile_a = await asyncio.gather(
+                    client.get("/api/v1/me"), other.get("/api/v1/me")
+                )
+                self.assertEqual(profile_b.json()["email"], second["email"])
+                self.assertEqual(profile_a.json()["email"], first["email"])
+                self.assertNotEqual(profile_b.json()["id"], profile_a.json()["id"])
+                self.assertNotIn(first["email"], profile_b.text)
+                headers = {"cookie": f"{SESSION_COOKIE_NAME}={independent}"}
+                for response in await asyncio.gather(
+                    other.post(logout, headers=headers), other.post(logout, headers=headers)
+                ):
+                    check_logout(response, secure=True)
+                self.assertEqual((await other.get("/api/v1/me", headers=headers)).status_code, 401)
+                self.assertEqual((await client.get("/api/v1/me")).json(), profile_b.json())
+                rows = db.execute(
+                    "SELECT count(*), count(revoked_at) FROM sessions WHERE user_id = %s",
+                    (profile_a.json()["id"],),
+                ).fetchone()
+                self.assertEqual(rows, (2, 2))
+                for private in (*first.values(), *second.values(), original, independent):
+                    self.assertNotIn(private, log.getvalue())
 
-        with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as connection:
-            first_revocation = connection.execute(
-                "SELECT revoked_at FROM sessions WHERE id = %s", (UUID(session_id),)
-            ).fetchone()[0]
-            self.assertIsNotNone(first_revocation)
-            sessions = connection.execute(
-                "SELECT count(*) FROM sessions WHERE user_id = %s",
-                (UUID(created.json()["id"]),),
-            ).fetchone()[0]
-        self.assertEqual(sessions, 2)
-
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            with psycopg.connect(self.env["DATABASE_URL_TEST"], autocommit=True) as db:
+                asyncio.run(exercise_logout(db))
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
@@ -731,13 +756,36 @@ class DatabaseReview(unittest.TestCase):
                         self.assertEqual(ready.json(), {"status": "ok"})
 
                 await observe(200)
+                credentials = {"email": f"outage-{uuid4().hex}@example.com", "password": "test-only"}
+                created = await client.post("/api/v1/auth/register", json=credentials)
+                self.assertEqual(created.status_code, 201)
+                signed_in = await client.post("/api/v1/auth/login", json=credentials)
+                self.assertEqual(signed_in.status_code, 200)
+                session_id = client.cookies[SESSION_COOKIE_NAME]
                 try:
                     self.compose("stop", "postgres")
                     await observe(503)
+                    for failed in await asyncio.gather(
+                        client.get("/api/v1/me"),
+                        client.post("/api/v1/auth/logout"),
+                        client.post("/api/v1/auth/login", json=credentials),
+                        client.post("/api/v1/auth/register", json=credentials),
+                    ):
+                        self.assertEqual(failed.status_code, 503)
+                        error = failed.json()["error"]
+                        self.assertEqual(error["code"], "DEPENDENCY_UNAVAILABLE")
+                        self.assertTrue(error["retryable"])
+                        self.assertEqual(error["request_id"], failed.headers["x-request-id"])
+                        self.assertNotIn("set-cookie", failed.headers)
+                        self.assertNotIn(session_id, failed.text)
                 finally:
                     self.compose("start", "--wait", "--wait-timeout", "60", "postgres")
                 self.assertEqual(self.compose("port", "postgres", "5432").strip(), f"127.0.0.1:{self.port}")
                 await observe(200)
+                self.assertEqual(client.cookies[SESSION_COOKIE_NAME], session_id)
+                self.assertEqual((await client.get("/api/v1/me")).json()["id"], created.json()["id"])
+                self.assertEqual((await client.post("/api/v1/auth/logout")).status_code, 204)
+                self.assertEqual((await client.get("/api/v1/me")).status_code, 401)
 
         with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
             try:

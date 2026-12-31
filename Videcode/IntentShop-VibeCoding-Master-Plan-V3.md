@@ -1000,9 +1000,12 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **Vùng làm việc** · `apps/api/auth/, apps/web/account/` · Q01 · T02 · 25 thẻ · [Về lịch](#lich)
 
-**Người dùng và phiên** · DB-006 đến DB-010
+**Rà soát sau nghiệm thu trong M03**
 
 - [x] **Nghiệm thu bản sửa DB-006 đến DB-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-DB-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. PostgreSQL hai cấu hình 18/18. Tiến độ giữ 55/450 vì đây là nghiệm thu bản sửa của năm thẻ đã DONE.
+- [x] **Nghiệm thu bản sửa BE-006 đến BE-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-BE-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. Giữ 60/450 thẻ DONE.
+
+**Người dùng và phiên** · DB-006 đến DB-010
 
 <a id="db-006"></a>
 
@@ -1076,6 +1079,8 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **Xác thực** · BE-006 đến BE-010
 
+**Hồi quy bổ sung cho BE-006 đến BE-009** · PASS trên cả hai cấu hình PostgreSQL. Đăng ký 201 → đăng nhập 200 → hồ sơ 200 → đăng xuất 204 → hồ sơ 401, kể cả khi gửi lại cookie cũ. Các ghi nhận NOT RUN bên dưới là lịch sử lúc nghiệm thu từng thẻ.
+
 <a id="be-006"></a>
 
 #### BE-006 · Kiểm tra dữ liệu đăng ký ở server
@@ -1084,7 +1089,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] Kiểm tra dữ liệu đăng ký ở server bằng `RegistrationRequest`. Lưu minh chứng vào [BE-006](../docs/qa/S03/BE-006.md).
 - [x] **Đạt khi** · Email sai cú pháp hoặc mật khẩu rỗng hay chỉ có khoảng trắng nhận 422. Đã kiểm field path, request ID và không rò dữ liệu.
-- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-006; luồng login/logout/profile sẽ kiểm tra khi các route BE-007 đến BE-010 hoàn tất.
+- [x] **Hồi quy** · [Đã chạy bù sau BE-010](../docs/qa/S03/REVIEW-BE-006-010.md) · PASS từ đăng ký đến đọc lại hồ sơ sau đăng xuất.
 - [x] Người dùng nghiệm thu BE-006.
 
 **Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận schema kiểm tra đầu vào và phản hồi 422. Hồi quy đăng nhập/đăng xuất/hồ sơ vẫn NOT RUN; route tương ứng thuộc BE-007 đến BE-010. [BE-006](../docs/qa/S03/BE-006.md).
@@ -1100,7 +1105,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] Tạo `POST /api/v1/auth/register` bằng Argon2id; lưu hash qua migration `db010_user_password_hash`. Lưu minh chứng vào [BE-007](../docs/qa/S03/BE-007.md).
 - [x] **Đạt khi** · DB lưu hash xác minh được, response không xuất password gốc hoặc hash; email trùng nhận 409 và role do client gửi nhận 422.
-- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-007; luồng login/logout/profile sẽ kiểm tra khi các route BE-008 đến BE-010 hoàn tất.
+- [x] **Hồi quy** · [Đã chạy bù sau BE-010](../docs/qa/S03/REVIEW-BE-006-010.md) · PASS với đăng ký đồng thời và đăng nhập bằng tài khoản vừa tạo.
 - [x] Người dùng nghiệm thu BE-007 ngày 2026-12-31.
 
 **Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận đăng ký, lưu hash Argon2id và response không chứa mật khẩu gốc. Hồi quy login/logout/profile vẫn NOT RUN; route tương ứng thuộc BE-008 đến BE-010. [BE-007](../docs/qa/S03/BE-007.md).
@@ -1116,7 +1121,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] Xác minh đăng nhập và cấp phiên mới qua `POST /api/v1/auth/login`. Lưu minh chứng vào [BE-008](../docs/qa/S03/BE-008.md).
 - [x] **Đạt khi** · Email lạ, mật khẩu sai và user seed chưa có hash đều trả 401 với cùng code và thông báo.
-- [x] **Hồi quy** · NOT RUN và được nghiệm thu như ngoại lệ trong phạm vi BE-008; hồ sơ/đăng xuất sẽ kiểm tra khi BE-009 và BE-010 hoàn tất.
+- [x] **Hồi quy** · [Đã chạy bù sau BE-010](../docs/qa/S03/REVIEW-BE-006-010.md) · PASS với đăng nhập, hồ sơ, đăng xuất và từ chối phiên cũ.
 - [x] Người dùng nghiệm thu BE-008 ngày 2026-12-31.
 
 **Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận login 401 đồng nhất và cấp phiên mới. Hồi quy logout/profile vẫn NOT RUN; route tương ứng thuộc BE-009 và BE-010. [BE-008](../docs/qa/S03/BE-008.md).
@@ -1132,7 +1137,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] Trả hồ sơ tối thiểu qua `GET /api/v1/me`. Lưu minh chứng vào [BE-009](../docs/qa/S03/BE-009.md).
 - [x] **Đạt khi** · Phiên hết hạn nhận 401, không có trường nội bộ. Cookie thiếu, sai định dạng, không tồn tại và phiên đã thu hồi cũng nhận 401; session còn hiệu lực trả đúng `id`, `email`, `role`.
-- [x] **Hồi quy** · Luồng login → GET `/me` và các trạng thái session đạt; toàn bộ login → logout → GET `/me` NOT RUN, được nghiệm thu ngoại lệ trong phạm vi BE-009 vì logout thuộc BE-010. Chạy lại sau BE-010.
+- [x] **Hồi quy** · [Đã chạy bù sau BE-010](../docs/qa/S03/REVIEW-BE-006-010.md) · Hồ sơ trả 200 trước và 401 sau đăng xuất. PASS khi B đăng nhập trên cùng trình khách HTTP.
 - [x] Người dùng nghiệm thu BE-009 ngày 2026-12-31.
 
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận hồ sơ tối thiểu và từ chối session hết hạn/đã thu hồi. Toàn bộ login → logout → GET `/me` còn NOT RUN, được chấp nhận ngoại lệ chờ BE-010. Tiến độ 59/450. [BE-009](../docs/qa/S03/BE-009.md).
@@ -1148,7 +1153,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] Thu hồi phiên khi đăng xuất. Lưu minh chứng vào [BE-010](../docs/qa/S03/BE-010.md).
 - [x] **Đạt khi** · Gửi lại đăng xuất bằng cookie cũ vẫn không làm phiên sống lại; GET `/me` trả 401.
-- [x] **Hồi quy** · Đăng nhập đúng → GET hồ sơ → đăng xuất → GET hồ sơ trả 401. Ghi kết quả quan sát được.
+- [x] **Hồi quy** · Đăng nhập đúng → GET hồ sơ 200 → đăng xuất 204 → GET hồ sơ 401. [Kiểm tra lại](../docs/qa/S03/REVIEW-BE-006-010.md) xác nhận phiên thứ hai của cùng tài khoản vẫn dùng được.
 - [x] Người dùng nghiệm thu BE-010 ngày 2026-12-31.
 
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận thu hồi session idempotent, xóa cookie và hồi quy GET `/me` trả 401 sau logout. Tiến độ 60/450. [BE-010](../docs/qa/S03/BE-010.md).

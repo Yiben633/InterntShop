@@ -41,13 +41,22 @@ Phiên bản API sai trả 404 `UNSUPPORTED_API_VERSION`. Đường dẫn lạ t
 
 Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. Mỗi mục gồm `code` và `path`. Đường dẫn giữ tên trường đã khai báo và chỉ số danh sách, ví dụ `/items/0/quantity`. Khóa tùy ý chỉ hiện đường dẫn cấp cha hoặc `/`.
 
-BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dùng `EmailStr` để kiểm cú pháp email, `SecretStr` để che mật khẩu khi biểu diễn schema và từ chối mật khẩu rỗng hoặc chỉ có khoảng trắng. Trường ngoài hợp đồng như `role` bị từ chối. BE-007 nối schema vào `POST /api/v1/auth/register`; route chỉ tạo vai trò `buyer`, lưu hash Argon2id trong `users.password_hash` và trả về `id`, `email`, `role`, `created_at`. Mật khẩu gốc và hash không nằm trong phản hồi hoặc access log. Email trùng theo khóa chuẩn hóa nhận 409. Migration `db010_user_password_hash` để cột nullable nhằm giữ nguyên danh tính seed từ các thẻ DB.
+## Tài khoản và phiên
 
-BE-008 thêm `POST /api/v1/auth/login`. Email không có tài khoản, mật khẩu sai và tài khoản seed cũ chưa có hash cùng nhận 401 `UNAUTHENTICATED` với thông báo giống nhau. Đăng nhập đúng tạo một hàng `sessions` mới, đặt cookie `intentshop_session` 12 giờ và trả `{ "authenticated": true }`; cookie là HttpOnly, SameSite=Lax và Secure khi request dùng HTTPS. Phản hồi không cache. Cấu hình cookie theo môi trường sẽ được hoàn tất ở BE-011.
+Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`. Phản hồi thành công đặt `Cache-Control: no-store`. Xem [hợp đồng ARC-004](../../docs/design/ARC-004.md) và [biên bản kiểm thử](../../docs/qa/S03/REVIEW-BE-006-010.md).
 
-BE-009 thêm `GET /api/v1/me`. Route chỉ chấp nhận cookie session có UUID hợp lệ, chưa bị thu hồi và có `expires_at` lớn hơn thời điểm truy vấn DB. Phản hồi thành công chỉ có `id`, `email`, `role` và đặt `Cache-Control: no-store`; thiếu, sai định dạng, không tồn tại, hết hạn hoặc đã thu hồi đều nhận 401 `UNAUTHENTICATED`.
+| Yêu cầu | Thành công | Lỗi thường gặp |
+|---|---|---|
+| `POST /auth/register` | 201 với `id`, `email`, `role=buyer`, `created_at` | 409 `EMAIL_EXISTS` khi trùng khóa email, 422 khi sai dữ liệu |
+| `POST /auth/login` | 200 với `{"authenticated":true}` và cookie phiên mới | 401 `INVALID_CREDENTIALS` cho email lạ, sai mật khẩu hoặc thiếu hash hợp lệ, 422 khi sai dữ liệu |
+| `GET /me` | 200 với đúng `id`, `email`, `role` của chủ phiên | 401 `UNAUTHENTICATED` khi thiếu cookie, cookie sai định dạng hoặc phiên không còn hiệu lực |
+| `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
 
-BE-010 thêm `POST /api/v1/auth/logout`. Route thu hồi session khớp cookie nếu session còn chưa bị thu hồi, xóa cookie `intentshop_session` và trả `{ "authenticated": false }` cùng `Cache-Control: no-store`. Request lặp lại, không có cookie hoặc cookie không hợp lệ vẫn nhận cùng phản hồi; gửi lại cookie cũ không làm session hoạt động lại.
+Đăng ký và đăng nhập chỉ nhận `email` và `password`. Gửi một địa chỉ email trực tiếp, bỏ tên hiển thị. Mật khẩu phải mã hóa được bằng UTF-8. Đăng ký từ chối chuỗi rỗng hoặc toàn khoảng trắng và giữ nguyên khoảng trắng trong mật khẩu hợp lệ. Server băm bằng Argon2id. Đăng nhập so khớp bằng `lower()` của DB, cùng quy tắc với `users.email_normalized`. Các danh tính mẫu DB-010 trên miền `intentshop.invalid` được nhận diện khi đăng nhập nhưng chưa có mật khẩu và không thể đăng ký trên miền này.
+
+Cookie `intentshop_session` chứa UUID chuẩn do server cấp, có Path `/`, HttpOnly, SameSite=Lax và Secure khi dùng HTTPS. Phiên có hạn 12 giờ theo giờ DB. Đăng xuất chỉ thu hồi phiên hiện tại. Gửi lại yêu cầu, thiếu cookie, cookie sai, phiên hết hạn hoặc đã bị thu hồi đều trả 204. Phiên khác của cùng người dùng vẫn dùng được.
+
+Khi phụ thuộc DB bị gián đoạn, các yêu cầu cần DB nhận 503 `DEPENDENCY_UNAVAILABLE`. Kiểm tra dữ liệu và định dạng cookie diễn ra trước khi mở phiên DB. Việc cấp hoặc xóa cookie cho giao dịch ghi chỉ diễn ra sau commit.
 
 ## Nhật ký
 

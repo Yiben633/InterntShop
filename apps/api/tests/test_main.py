@@ -24,7 +24,6 @@ API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
 from app.api.v1.auth import SESSION_COOKIE_NAME, RegistrationRequest
-from app.database import get_db
 from app.main import create_app
 from app.models import Base, User, UserSession
 from app.structured_logging import create_access_logger
@@ -466,6 +465,17 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(document["info"]["title"], "IntentShop API")
         self.assertEqual(document["info"]["version"], "0.1.0")
         self.assertEqual(
+            document["components"]["securitySchemes"]["SessionCookie"],
+            {"type": "apiKey", "in": "cookie", "name": SESSION_COOKIE_NAME},
+        )
+        self.assertEqual(
+            document["paths"]["/api/v1/me"]["get"]["security"], [{"SessionCookie": []}]
+        )
+        self.assertCountEqual(
+            document["paths"]["/api/v1/auth/logout"]["post"]["security"],
+            [{"SessionCookie": []}, {}],
+        )
+        self.assertEqual(
             set(document["paths"]),
             {
                 "/api/v1/auth/register",
@@ -480,13 +490,16 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             method = "post" if path.endswith(("register", "login", "logout")) else "get"
             responses = operation[method]["responses"]
             if path.endswith("register"):
-                self.assertEqual(set(responses), {"201", "409", "422", "500"})
+                self.assertEqual(set(responses), {"201", "409", "422", "500", "503"})
             elif path.endswith("login"):
-                self.assertEqual(set(responses), {"200", "401", "422", "500"})
+                self.assertEqual(set(responses), {"200", "401", "422", "500", "503"})
+                self.assertIn("Set-Cookie", responses["200"]["headers"])
             elif path.endswith("logout"):
-                self.assertEqual(set(responses), {"200", "422", "500"})
+                self.assertEqual(set(responses), {"204", "500", "503"})
+                self.assertNotIn("content", responses["204"])
+                self.assertIn("Set-Cookie", responses["204"]["headers"])
             elif path.endswith("/me"):
-                self.assertEqual(set(responses), {"200", "401", "500"})
+                self.assertEqual(set(responses), {"200", "401", "500", "503"})
             else:
                 self.assertEqual(
                     set(responses),
@@ -494,7 +507,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 )
             for status, description in responses.items():
                 self.assertIn("X-Request-ID", description["headers"])
-                if status != "200" and status != "201":
+                if not status.startswith("2"):
                     schema = description["content"]["application/json"]["schema"]
                     self.assertEqual(schema["$ref"], "#/components/schemas/ErrorEnvelope")
 
@@ -503,6 +516,56 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("IntentShop API", response.text)
+
+    async def test_auth_without_db_settings_validates_before_accessing_storage(self) -> None:
+        credentials = {"email": "buyer@example.com", "password": "test-only"}
+        with patch("app.database.load_database_settings", return_value={}):
+            for path in ("/api/v1/auth/register", "/api/v1/auth/login"):
+                invalid = await self.client.post(path, json={})
+                self.assertEqual(invalid.status_code, 422)
+                assert_error_envelope(self, invalid, "VALIDATION_ERROR")
+                unavailable = await self.client.post(path, json=credentials)
+                self.assertEqual(unavailable.status_code, 503)
+                self.assertTrue(
+                    assert_error_envelope(self, unavailable, "DEPENDENCY_UNAVAILABLE")["retryable"]
+                )
+                self.assertNotIn("set-cookie", unavailable.headers)
+
+            for cookie in ("", "bad-cookie"):
+                self.client.cookies.set(SESSION_COOKIE_NAME, cookie)
+                self.assertEqual((await self.client.get("/api/v1/me")).status_code, 401)
+                self.assertEqual((await self.client.post("/api/v1/auth/logout")).status_code, 204)
+            self.client.cookies.set(SESSION_COOKIE_NAME, str(uuid4()))
+            for method, path in (("GET", "/api/v1/me"), ("POST", "/api/v1/auth/logout")):
+                failed = await self.client.request(method, path)
+                self.assertEqual(failed.status_code, 503)
+                assert_error_envelope(self, failed, "DEPENDENCY_UNAVAILABLE")
+                self.assertNotIn("set-cookie", failed.headers)
+
+    async def test_auth_invalid_text_returns_one_field_error_and_never_opens_storage(self) -> None:
+        cases = (
+            ("not-an-email", "test-only", "/email"),
+            ("buyer@-.invalid", "test-only", "/email"),
+            ("Buyer <buyer@example.com>", "test-only", "/email"),
+            ("buyer@example.com", "PRIVATE-\ud800", "/password"),
+        )
+        with patch("app.database.get_session_factory") as factory:
+            for path in ("/api/v1/auth/register", "/api/v1/auth/login"):
+                for email, password, field in cases:
+                    with self.subTest(path=path, field=field):
+                        response = await self.client.post(
+                            path,
+                            content=json.dumps({"email": email, "password": password}),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        self.assertEqual(response.status_code, 422)
+                        error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                        self.assertEqual(
+                            error["fields"], [{"path": field, "code": "INVALID_FIELD"}]
+                        )
+                        self.assertNotIn("PRIVATE-", response.text + self.log_stream.getvalue())
+                        self.assertNotIn("set-cookie", response.headers)
+            factory.assert_not_called()
 
 
 class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
@@ -514,6 +577,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+
         def register_sqlite_functions(connection, _record) -> None:
             connection.create_function("gen_random_uuid", 0, lambda: uuid4().hex)
             connection.create_function(
@@ -526,11 +590,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         Base.metadata.create_all(self.engine)
         self.factory = sessionmaker(bind=self.engine, class_=Session, expire_on_commit=False)
 
-        def session_dependency():
-            with self.factory() as session:
-                yield session
-
-        self.app.dependency_overrides[get_db] = session_dependency
+        self.enterContext(patch("app.database.get_session_factory", return_value=self.factory))
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
             base_url="http://testserver",
@@ -538,7 +598,6 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
-        self.app.dependency_overrides.clear()
         self.engine.dispose()
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
@@ -549,6 +608,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(response.status_code, 201, self.log_stream.getvalue())
+        self.assertEqual(response.headers["cache-control"], "no-store")
         body = response.json()
         self.assertEqual(set(body), {"id", "email", "role", "created_at"})
         self.assertEqual(body["email"], "Buyer@example.com")
@@ -571,7 +631,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             json={"email": "BUYER@example.com", "password": "different-secret"},
         )
         self.assertEqual(duplicate.status_code, 409)
-        self.assertEqual(assert_error_envelope(self, duplicate, "CONFLICT")["retryable"], False)
+        self.assertFalse(assert_error_envelope(self, duplicate, "EMAIL_EXISTS")["retryable"])
         self.assertNotIn("different-secret", duplicate.text + self.log_stream.getvalue())
         with self.factory() as session:
             stored_user = session.scalar(
@@ -601,6 +661,67 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         with self.factory() as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
 
+    async def test_registration_does_not_label_unrelated_integrity_errors_as_email_conflicts(
+        self,
+    ) -> None:
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER reject_write BEFORE INSERT ON users "
+                "BEGIN SELECT RAISE(ABORT, 'PRIVATE-CONSTRAINT'); END"
+            )
+        response = await self.client.post(
+            "/api/v1/auth/register", json={"email": "test@example.com", "password": "test-only"}
+        )
+        self.assertEqual(response.status_code, 500)
+        assert_error_envelope(self, response, "INTERNAL_ERROR")
+        self.assertNotIn("PRIVATE-CONSTRAINT", response.text + self.log_stream.getvalue())
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+
+    async def test_missing_hash_never_authenticates_even_if_dummy_verification_succeeds(
+        self,
+    ) -> None:
+        with self.factory() as session:
+            session.add(User(email="empty@example.com", password_hash=""))
+            session.commit()
+        with patch.object(PasswordHasher, "verify", return_value=True) as verify:
+            response = await self.client.post(
+                "/api/v1/auth/login", json={"email": "empty@example.com", "password": "test-only"}
+            )
+        verify.assert_called_once()
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("set-cookie", response.headers)
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(UserSession)), 0)
+
+    async def test_unicode_email_round_trip_and_password_whitespace(self) -> None:
+        credentials = {"email": "ĐỨC@example.com", "password": "  Mật khẩu thử  "}
+        created = await self.client.post("/api/v1/auth/register", json=credentials)
+        self.assertEqual(created.status_code, 201)
+        wrong = await self.client.post(
+            "/api/v1/auth/login", json={**credentials, "password": credentials["password"].strip()}
+        )
+        self.assertEqual(wrong.status_code, 401)
+        correct = await self.client.post("/api/v1/auth/login", json=credentials)
+        self.assertEqual(correct.status_code, 200)
+        self.assertEqual((await self.client.get("/api/v1/me")).json()["id"], created.json()["id"])
+
+    async def test_noncanonical_cookie_cannot_read_or_revoke_a_session(self) -> None:
+        credentials = {"email": "cookie@example.com", "password": "test-only"}
+        await self.client.post("/api/v1/auth/register", json=credentials)
+        login = await self.client.post("/api/v1/auth/login", json=credentials)
+        original = login.cookies[SESSION_COOKIE_NAME]
+        headers = {"cookie": f"{SESSION_COOKIE_NAME}={original[:2]}-{original[2:]}"}
+        invalid = await self.client.get("/api/v1/me", headers=headers)
+        self.assertEqual(invalid.status_code, 401)
+        self.assertEqual(
+            (await self.client.post("/api/v1/auth/logout", headers=headers)).status_code, 204
+        )
+        valid = await self.client.get(
+            "/api/v1/me", headers={"cookie": f"{SESSION_COOKIE_NAME}={original}"}
+        )
+        self.assertEqual(valid.status_code, 200)
+
     async def test_login_failures_share_one_safe_401_message(self) -> None:
         await self.client.post(
             "/api/v1/auth/register",
@@ -608,12 +729,16 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.factory() as session:
             session.add(User(email="seeded@example.com", role="buyer"))
+            session.add(User(email="buyer-a@intentshop.invalid", role="buyer"))
+            session.add(User(email="corrupt@example.com", password_hash="lỗi"))
             session.commit()
 
         attempts = (
             {"email": "missing@example.com", "password": "wrong-password"},
             {"email": "buyer@example.com", "password": "wrong-password"},
             {"email": "seeded@example.com", "password": "wrong-password"},
+            {"email": "buyer-a@intentshop.invalid", "password": "wrong-password"},
+            {"email": "corrupt@example.com", "password": "wrong-password"},
         )
         errors = []
         for payload in attempts:
@@ -621,15 +746,43 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 401)
             self.assertNotIn("set-cookie", response.headers)
             self.assertNotIn(payload["password"], response.text + self.log_stream.getvalue())
-            error = assert_error_envelope(self, response, "UNAUTHENTICATED")
-            errors.append(
-                {name: error[name] for name in ("code", "message", "retryable")}
-            )
+            error = assert_error_envelope(self, response, "INVALID_CREDENTIALS")
+            errors.append({name: error[name] for name in ("code", "message", "retryable")})
 
-        self.assertEqual(errors[0], errors[1])
-        self.assertEqual(errors[1], errors[2])
+        self.assertTrue(all(error == errors[0] for error in errors))
         with self.factory() as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(UserSession)), 0)
+
+    async def test_failed_commit_does_not_issue_or_clear_cookie_and_can_be_retried(self) -> None:
+        credentials = {"email": "retry@example.com", "password": "test-only"}
+
+        def abort_commit(session: Session) -> None:
+            session.flush()
+            raise OperationalError("PRIVATE-WRITE", None, RuntimeError("offline"))
+
+        for route, status in (("register", 201), ("login", 200), ("logout", 204)):
+            path = f"/api/v1/auth/{route}"
+            payload = None if route == "logout" else credentials
+            event.listen(self.factory, "before_commit", abort_commit)
+            try:
+                failed = await self.client.post(path, json=payload)
+            finally:
+                event.remove(self.factory, "before_commit", abort_commit)
+            self.assertEqual(failed.status_code, 503)
+            assert_error_envelope(self, failed, "DEPENDENCY_UNAVAILABLE")
+            self.assertNotIn("set-cookie", failed.headers)
+            self.assertNotIn("PRIVATE-WRITE", failed.text + self.log_stream.getvalue())
+            with self.factory() as db:
+                self.assertEqual(
+                    db.scalar(select(func.count()).select_from(User)), int(route != "register")
+                )
+                self.assertEqual(
+                    db.scalar(select(func.count()).select_from(UserSession)), int(route == "logout")
+                )
+            if route == "logout":
+                self.assertEqual((await self.client.get("/api/v1/me")).status_code, 200)
+            self.assertEqual((await self.client.post(path, json=payload)).status_code, status)
+        self.assertEqual((await self.client.get("/api/v1/me")).status_code, 401)
 
     async def test_login_creates_fresh_db_sessions_and_secure_cookie_attributes(self) -> None:
         password = "login-password-that-must-stay-private"
@@ -749,9 +902,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         admin_id = uuid4()
         admin_session_id = uuid4()
         with self.factory() as session:
-            session.add(
-                User(id=admin_id, email="admin-profile@example.com", role="admin")
-            )
+            session.add(User(id=admin_id, email="admin-profile@example.com", role="admin"))
             session.add(
                 UserSession(
                     id=admin_session_id,
@@ -788,8 +939,9 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(profile_before_logout.status_code, 200)
 
         logout = await self.client.post("/api/v1/auth/logout")
-        self.assertEqual(logout.status_code, 200)
-        self.assertEqual(logout.json(), {"authenticated": False})
+        self.assertEqual(logout.status_code, 204)
+        self.assertEqual(logout.content, b"")
+        self.assertNotIn(SESSION_COOKIE_NAME, self.client.cookies)
         self.assertEqual(logout.headers["cache-control"], "no-store")
         self.assertTrue(logout.headers.get("x-request-id"))
         cleared_cookie = logout.headers["set-cookie"].lower()
@@ -811,8 +963,8 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
         self.client.cookies.set(SESSION_COOKIE_NAME, session_id)
         repeated = await self.client.post("/api/v1/auth/logout")
-        self.assertEqual(repeated.status_code, 200)
-        self.assertEqual(repeated.json(), {"authenticated": False})
+        self.assertEqual(repeated.status_code, 204)
+        self.assertEqual(repeated.content, b"")
         self.assertIn("max-age=0", repeated.headers["set-cookie"].lower())
         with self.factory() as session:
             stored = session.get(UserSession, UUID(session_id))
@@ -827,17 +979,15 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
         self.client.cookies.clear()
         missing = await self.client.post("/api/v1/auth/logout")
-        self.assertEqual(missing.status_code, 200)
-        self.assertEqual(missing.json(), {"authenticated": False})
         self.client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
         malformed = await self.client.post("/api/v1/auth/logout")
-        self.assertEqual(malformed.status_code, 200)
-        self.assertEqual(malformed.json(), {"authenticated": False})
         self.assertNotIn("not-a-session-uuid", self.log_stream.getvalue())
         self.client.cookies.set(SESSION_COOKIE_NAME, str(uuid4()))
         unknown = await self.client.post("/api/v1/auth/logout")
-        self.assertEqual(unknown.status_code, 200)
-        self.assertEqual(unknown.json(), {"authenticated": False})
+        for response in (missing, malformed, unknown):
+            self.assertEqual(response.status_code, 204)
+            self.assertEqual(response.content, b"")
+            self.assertIn("Max-Age=0", response.headers["set-cookie"])
 
         secure_client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
@@ -852,7 +1002,8 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await secure_client.aclose()
         self.assertEqual(secure_login.status_code, 200)
-        self.assertEqual(secure_logout.status_code, 200)
+        self.assertEqual(secure_logout.status_code, 204)
+        self.assertEqual(secure_logout.content, b"")
         self.assertIn("secure", secure_logout.headers["set-cookie"].lower())
         self.assertEqual(secure_profile.status_code, 401)
 

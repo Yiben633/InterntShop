@@ -1,43 +1,93 @@
-"""Account registration API and validated authentication request contracts."""
+"""Account registration, login, profile and session revocation."""
 
-from datetime import datetime, timedelta, timezone
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, EmailStr, SecretStr, field_validator
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from fastapi.security import APIKeyCookie
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    SecretStr,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
+from sqlalchemy import DateTime, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import DatabaseConfigurationError, get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 from app.models import User, UserSession
 
-router = APIRouter(
-    prefix="/auth",
-    tags=["authentication"],
-    responses={422: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
-)
-profile_router = APIRouter(
-    tags=["authentication"],
-    responses={401: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
-)
+_ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
+router = APIRouter(prefix="/auth", tags=["authentication"], responses={503: _ERROR})
+profile_router = APIRouter(tags=["authentication"], responses={503: _ERROR})
 password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
 SESSION_LIFETIME = timedelta(hours=12)
+_SESSION_COOKIE = APIKeyCookie(
+    name=SESSION_COOKIE_NAME, scheme_name="SessionCookie", auto_error=False
+)
+_COOKIE_HEADERS = {**REQUEST_ID_DOC, "Set-Cookie": {"schema": {"type": "string"}}}
 _DUMMY_PASSWORD_HASH = password_hasher.hash("intentshop:unknown-account:timing-only")
 
 
-class RegistrationRequest(BaseModel):
-    """Registration input validated before account creation or password hashing."""
+@contextmanager
+def _auth_session() -> Iterator[Session]:
+    """Open storage only after input validation and cookie parsing."""
+    try:
+        yield from get_db()
+    except (DatabaseConfigurationError, OperationalError, PoolTimeout):
+        raise HTTPException(status_code=503) from None
+
+
+def _session_id(raw: Annotated[str | None, Depends(_SESSION_COOKIE)]) -> UUID | None:
+    """Accept only the canonical cookie format issued by login."""
+    if not raw or len(raw) != 36:
+        return None
+    try:
+        value = UUID(raw)
+    except ValueError:
+        return None
+    return value if str(value) == raw else None
+
+
+class _Credentials(BaseModel):
+    """Shared validation before either route touches the database or Argon2."""
 
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     password: SecretStr
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def require_plain_address(cls, value: object) -> object:
+        # EmailStr also accepts display names, which would silently change the identifier.
+        if isinstance(value, str) and ("<" in value or ">" in value):
+            raise ValueError("Enter a single email address.")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def require_utf8(cls, value: SecretStr) -> SecretStr:
+        # JSON can contain escaped lone surrogates that cannot be passed to Argon2.
+        value.get_secret_value().encode("utf-8")
+        return value
+
+
+class RegistrationRequest(_Credentials):
+    """Registration input validated before account creation or password hashing."""
 
     @field_validator("password")
     @classmethod
@@ -59,25 +109,26 @@ class RegistrationResponse(BaseModel):
     created_at: datetime
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(_Credentials):
     """Login credentials; password text is kept secret in validation errors."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    email: EmailStr
-    password: SecretStr
+    @field_validator("email", mode="wrap")
+    @classmethod
+    def allow_fixture_identifiers(cls, value: object, handler: ValidatorFunctionWrapHandler) -> str:
+        # DB-010 identities use a reserved domain. They still require a real stored hash.
+        if isinstance(value, str):
+            address = value.strip()
+            if len(address) <= 254 and re.fullmatch(
+                r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@intentshop\.invalid", address, re.I | re.ASCII
+            ):
+                return address
+        return handler(value)
 
 
 class LoginResponse(BaseModel):
     """Minimal response; the session identifier is only sent as an HTTP cookie."""
 
     authenticated: Literal[True]
-
-
-class LogoutResponse(BaseModel):
-    """Minimal response returned after an idempotent logout request."""
-
-    authenticated: Literal[False]
 
 
 class ProfileResponse(BaseModel):
@@ -96,6 +147,7 @@ class ProfileResponse(BaseModel):
     status_code=status.HTTP_201_CREATED,
     responses={
         201: {"headers": REQUEST_ID_DOC},
+        422: _ERROR,
         409: {
             "model": ErrorEnvelope,
             "description": "An account with this email already exists.",
@@ -104,34 +156,32 @@ class ProfileResponse(BaseModel):
     },
     summary="Create a buyer account",
 )
-def register(
-    payload: RegistrationRequest,
-    session: Annotated[Session, Depends(get_db)],
-) -> User:
+def register(payload: RegistrationRequest, response: Response) -> RegistrationResponse:
     """Hash the supplied secret and create one buyer account."""
-    user = User(
-        email=str(payload.email),
-        password_hash=password_hasher.hash(payload.password.get_secret_value()),
-        role="buyer",
-    )
-    session.add(user)
-    try:
-        session.flush()
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="The request conflicts with the current resource state.",
-        ) from None
-    return user
+    with _auth_session() as session, session.begin():
+        user = session.execute(
+            insert(User)
+            .values(
+                email=str(payload.email),
+                password_hash=password_hasher.hash(payload.password.get_secret_value()),
+                role="buyer",
+            )
+            .on_conflict_do_nothing(index_elements=[User.email_normalized])
+            .returning(User.id, User.email, User.role, User.created_at)
+        ).one_or_none()
+        if user is None:
+            raise HTTPException(status_code=409, detail="EMAIL_EXISTS")
+        account = RegistrationResponse.model_validate(user)
+    response.headers["Cache-Control"] = "no-store"
+    return account
 
 
 @router.post(
     "/login",
     response_model=LoginResponse,
     responses={
-        200: {"headers": REQUEST_ID_DOC},
+        200: {"headers": _COOKIE_HEADERS},
+        422: _ERROR,
         401: {
             "model": ErrorEnvelope,
             "description": "The email or password is incorrect.",
@@ -144,26 +194,33 @@ def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
-    session: Annotated[Session, Depends(get_db)],
 ) -> LoginResponse:
     """Verify credentials and issue one database-backed session cookie."""
-    email_normalized = str(payload.email).lower()
-    user = session.scalar(select(User).where(User.email_normalized == email_normalized))
-    encoded_hash = user.password_hash if user is not None and user.password_hash else _DUMMY_PASSWORD_HASH
-    try:
-        password_matches: bool = password_hasher.verify(
-            encoded_hash, payload.password.get_secret_value()
+    with _auth_session() as session, session.begin():
+        # Use the same case conversion as the generated email_normalized key.
+        db_time = func.statement_timestamp(type_=DateTime(timezone=True)).label("db_time")
+        account = session.execute(
+            select(User.id, User.password_hash, db_time).where(
+                User.email_normalized == func.lower(str(payload.email))
+            )
+        ).one_or_none()
+        stored_hash = account.password_hash if account else None
+        try:
+            password_matches: bool = password_hasher.verify(
+                stored_hash or _DUMMY_PASSWORD_HASH, payload.password.get_secret_value()
+            )
+        except (InvalidHashError, VerificationError, UnicodeEncodeError):
+            password_matches = False
+
+        if account is None or not stored_hash or not password_matches:
+            raise HTTPException(status_code=401, detail="INVALID_CREDENTIALS")
+
+        session_id = uuid4()
+        session.add(
+            UserSession(
+                id=session_id, user_id=account.id, expires_at=account.db_time + SESSION_LIFETIME
+            )
         )
-    except (InvalidHashError, VerificationError):
-        password_matches = False
-
-    if user is None or user.password_hash is None or not password_matches:
-        raise HTTPException(status_code=401) from None
-
-    session_id = uuid4()
-    expires_at = datetime.now(timezone.utc) + SESSION_LIFETIME
-    session.add(UserSession(id=session_id, user_id=user.id, expires_at=expires_at))
-    session.commit()
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=str(session_id),
@@ -179,32 +236,29 @@ def login(
 
 @router.post(
     "/logout",
-    response_model=LogoutResponse,
-    responses={200: {"headers": REQUEST_ID_DOC}},
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={204: {"headers": _COOKIE_HEADERS}},
+    openapi_extra={"security": [{}]},
     summary="Revoke the current session and clear its cookie",
 )
 def logout(
     request: Request,
     response: Response,
-    session: Annotated[Session, Depends(get_db)],
-) -> LogoutResponse:
+    session_id: Annotated[UUID | None, Depends(_session_id)],
+) -> None:
     """Revoke a supplied session once and safely accept repeated logout requests."""
-    raw_session_id = request.cookies.get(SESSION_COOKIE_NAME)
-    if raw_session_id is not None:
-        try:
-            session_id = UUID(raw_session_id)
-        except ValueError:
-            pass
-        else:
+    if session_id is not None:
+        with _auth_session() as session, session.begin():
             session.execute(
                 update(UserSession)
                 .where(
                     UserSession.id == session_id,
                     UserSession.revoked_at.is_(None),
+                    UserSession.expires_at > func.statement_timestamp(),
                 )
                 .values(revoked_at=func.statement_timestamp())
             )
-            session.commit()
 
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
@@ -214,7 +268,6 @@ def logout(
         samesite="lax",
     )
     response.headers["Cache-Control"] = "no-store"
-    return LogoutResponse(authenticated=False)
 
 
 @profile_router.get(
@@ -231,28 +284,24 @@ def logout(
     summary="Return the current user's public profile",
 )
 def me(
-    request: Request,
     response: Response,
-    session: Annotated[Session, Depends(get_db)],
-) -> User:
+    session_id: Annotated[UUID | None, Depends(_session_id)],
+) -> ProfileResponse:
     """Return a minimal profile only when its cookie identifies an active session."""
-    raw_session_id = request.cookies.get(SESSION_COOKIE_NAME)
-    try:
-        session_id = UUID(raw_session_id or "")
-    except ValueError:
-        raise HTTPException(status_code=401) from None
-
-    user = session.scalar(
-        select(User)
-        .join(UserSession, UserSession.user_id == User.id)
-        .where(
-            UserSession.id == session_id,
-            UserSession.revoked_at.is_(None),
-            UserSession.expires_at > func.statement_timestamp(),
-        )
-    )
+    if session_id is None:
+        raise HTTPException(status_code=401)
+    with _auth_session() as session:
+        user = session.execute(
+            select(User.id, User.email, User.role)
+            .join(UserSession, UserSession.user_id == User.id)
+            .where(
+                UserSession.id == session_id,
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > func.statement_timestamp(),
+            )
+        ).one_or_none()
     if user is None:
         raise HTTPException(status_code=401) from None
 
     response.headers["Cache-Control"] = "no-store"
-    return user
+    return ProfileResponse.model_validate(user)

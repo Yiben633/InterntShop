@@ -198,6 +198,10 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             _INTERNAL_ERROR if exception.status_code >= 500 else _HTTP_ERRORS[400],
         )
         retryable = exception.status_code in {429, 503}
+        if exception.status_code == 401 and exception.detail == "INVALID_CREDENTIALS":
+            code, message = "INVALID_CREDENTIALS", "The email or password is incorrect."
+        elif exception.status_code == 409 and exception.detail == "EMAIL_EXISTS":
+            code, message = "EMAIL_EXISTS", "An account with this email already exists."
         if (
             exception.status_code == 503
             and isinstance(exception.detail, dict)
