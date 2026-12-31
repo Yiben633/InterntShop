@@ -277,6 +277,83 @@ class DatabaseReview(unittest.TestCase):
         self.assertEqual(len({row[1] for row in rows}), 1)
         self.assertTrue(all(row[2] and row[3] is None for row in rows))
 
+    def test_be009_me_returns_minimal_profile_and_rejects_inactive_sessions_on_postgres(self):
+        email = f"be009-{uuid4().hex}@example.com"
+        password = "BE009-PROFILE-PASSWORD-SENTINEL-123"
+        expired_session_id = uuid4()
+        revoked_session_id = uuid4()
+        log = StringIO()
+
+        async def exercise_profile():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                ) as client:
+                    created = await client.post(
+                        "/api/v1/auth/register", json={"email": email, "password": password}
+                    )
+                    login = await client.post(
+                        "/api/v1/auth/login", json={"email": email, "password": password}
+                    )
+                    profile = await client.get("/api/v1/me")
+                    with psycopg.connect(
+                        self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True
+                    ) as connection:
+                        user_id = connection.execute(
+                            "SELECT id FROM users WHERE email_normalized = %s", (email.lower(),)
+                        ).fetchone()[0]
+                        connection.execute(
+                            "INSERT INTO sessions (id, user_id, expires_at) "
+                            "VALUES (%s, %s, statement_timestamp() - interval '1 second')",
+                            (expired_session_id, user_id),
+                        )
+                        connection.execute(
+                            "INSERT INTO sessions (id, user_id, expires_at, revoked_at) "
+                            "VALUES (%s, %s, statement_timestamp() + interval '1 hour', "
+                            "statement_timestamp())",
+                            (revoked_session_id, user_id),
+                        )
+
+                    client.cookies.clear()
+                    missing = await client.get("/api/v1/me")
+                    client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
+                    malformed = await client.get("/api/v1/me")
+                    client.cookies.set(SESSION_COOKIE_NAME, str(uuid4()))
+                    unknown = await client.get("/api/v1/me")
+
+                    client.cookies.set(SESSION_COOKIE_NAME, str(expired_session_id))
+                    expired = await client.get("/api/v1/me")
+                    client.cookies.set(SESSION_COOKIE_NAME, str(revoked_session_id))
+                    revoked = await client.get("/api/v1/me")
+            return created, login, profile, missing, malformed, unknown, expired, revoked
+
+        created, login, profile, missing, malformed, unknown, expired, revoked = asyncio.run(
+            exercise_profile()
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(
+            set(profile.json()),
+            {"id", "email", "role"},
+        )
+        self.assertEqual(
+            profile.json(),
+            {"id": created.json()["id"], "email": email, "role": "buyer"},
+        )
+        self.assertEqual(profile.headers["cache-control"], "no-store")
+        self.assertTrue(profile.headers.get("x-request-id"))
+        self.assertNotIn(login.cookies[SESSION_COOKIE_NAME], profile.text + log.getvalue())
+        self.assertNotIn(password, profile.text + log.getvalue())
+        for response in (missing, malformed, unknown, expired, revoked):
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.json()["error"]["code"], "UNAUTHENTICATED")
+            self.assertEqual(
+                response.json()["error"]["request_id"], response.headers["x-request-id"]
+            )
+
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

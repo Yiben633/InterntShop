@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**58/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**59/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1128,11 +1128,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-009 · Trả hồ sơ tối thiểu qua GET /me
 
-**TODO** · M03 · Xác thực · Điều kiện đầu vào · BE-008 DONE
+**DONE** · M03 · Xác thực · Người dùng nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-008 DONE
 
-- [ ] Trả hồ sơ tối thiểu qua GET /me. Lưu minh chứng vào `docs/qa/S03/BE-009.md`.
-- [ ] **Đạt khi** · Phiên hết hạn nhận 401, không có trường nội bộ.
-- [ ] **Hồi quy** · Đăng nhập đúng rồi đăng xuất và gọi lại hồ sơ. Ghi kết quả quan sát được.
+- [x] Trả hồ sơ tối thiểu qua `GET /api/v1/me`. Lưu minh chứng vào [BE-009](../docs/qa/S03/BE-009.md).
+- [x] **Đạt khi** · Phiên hết hạn nhận 401, không có trường nội bộ. Cookie thiếu, sai định dạng, không tồn tại và phiên đã thu hồi cũng nhận 401; session còn hiệu lực trả đúng `id`, `email`, `role`.
+- [x] **Hồi quy** · Luồng login → GET `/me` và các trạng thái session đạt; toàn bộ login → logout → GET `/me` NOT RUN, được nghiệm thu ngoại lệ trong phạm vi BE-009 vì logout thuộc BE-010. Chạy lại sau BE-010.
+- [x] Người dùng nghiệm thu BE-009 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · Chấp nhận hồ sơ tối thiểu và từ chối session hết hạn/đã thu hồi. Toàn bộ login → logout → GET `/me` còn NOT RUN, được chấp nhận ngoại lệ chờ BE-010. Tiến độ 59/450. [BE-009](../docs/qa/S03/BE-009.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Quay lại cấu hình xác thực đã kiểm tra, thu hồi phiên thử mới.

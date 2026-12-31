@@ -45,6 +45,8 @@ BE-006 thêm schema `RegistrationRequest` tại `app/api/v1/auth.py`. Server dù
 
 BE-008 thêm `POST /api/v1/auth/login`. Email không có tài khoản, mật khẩu sai và tài khoản seed cũ chưa có hash cùng nhận 401 `UNAUTHENTICATED` với thông báo giống nhau. Đăng nhập đúng tạo một hàng `sessions` mới, đặt cookie `intentshop_session` 12 giờ và trả `{ "authenticated": true }`; cookie là HttpOnly, SameSite=Lax và Secure khi request dùng HTTPS. Phản hồi không cache. Cấu hình cookie theo môi trường sẽ được hoàn tất ở BE-011.
 
+BE-009 thêm `GET /api/v1/me`. Route chỉ chấp nhận cookie session có UUID hợp lệ, chưa bị thu hồi và có `expires_at` lớn hơn thời điểm truy vấn DB. Phản hồi thành công chỉ có `id`, `email`, `role` và đặt `Cache-Control: no-store`; thiếu, sai định dạng, không tồn tại, hết hạn hoặc đã thu hồi đều nhận 401 `UNAUTHENTICATED`.
+
 ## Nhật ký
 
 Mỗi yêu cầu tạo một dòng JSON trên stderr gồm thời điểm UTC, mức log, sự kiện, mã yêu cầu, phương thức, mẫu đường dẫn, trạng thái và thời lượng tính bằng mili giây. Lỗi 5xx có mức `error`. Mẫu đường dẫn gồm tiền tố phiên bản, ví dụ `/api/v1/health/ready`. Đường dẫn chưa khớp dùng `unmatched`, phương thức lạ dùng `OTHER`.

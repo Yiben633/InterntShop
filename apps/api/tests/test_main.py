@@ -6,10 +6,10 @@ import json
 import logging
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from argon2 import PasswordHasher
@@ -470,6 +470,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             {
                 "/api/v1/auth/register",
                 "/api/v1/auth/login",
+                "/api/v1/me",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
@@ -481,6 +482,8 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(responses), {"201", "409", "422", "500"})
             elif path.endswith("login"):
                 self.assertEqual(set(responses), {"200", "401", "422", "500"})
+            elif path.endswith("/me"):
+                self.assertEqual(set(responses), {"200", "401", "500"})
             else:
                 self.assertEqual(
                     set(responses),
@@ -508,13 +511,15 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
-        event.listen(
-            self.engine,
-            "connect",
-            lambda connection, _record: connection.create_function(
-                "gen_random_uuid", 0, lambda: str(uuid4())
-            ),
-        )
+        def register_sqlite_functions(connection, _record) -> None:
+            connection.create_function("gen_random_uuid", 0, lambda: uuid4().hex)
+            connection.create_function(
+                "statement_timestamp",
+                0,
+                lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f"),
+            )
+
+        event.listen(self.engine, "connect", register_sqlite_functions)
         Base.metadata.create_all(self.engine)
         self.factory = sessionmaker(bind=self.engine, class_=Session, expire_on_commit=False)
 
@@ -673,6 +678,96 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 if expiry.tzinfo is None:
                     expiry = expiry.replace(tzinfo=timezone.utc)
                 self.assertGreater(expiry, datetime.now(timezone.utc))
+
+    async def test_me_returns_only_public_profile_for_active_session(self) -> None:
+        registration = await self.client.post(
+            "/api/v1/auth/register",
+            json={"email": "profile@example.com", "password": "profile-password"},
+        )
+        self.assertEqual(registration.status_code, 201)
+        login = await self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "profile@example.com", "password": "profile-password"},
+        )
+        self.assertEqual(login.status_code, 200)
+
+        profile = await self.client.get("/api/v1/me")
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(
+            profile.json(),
+            {
+                "id": registration.json()["id"],
+                "email": "profile@example.com",
+                "role": "buyer",
+            },
+        )
+        self.assertEqual(profile.headers["cache-control"], "no-store")
+        self.assertNotIn("password_hash", profile.text)
+        self.assertNotIn("email_normalized", profile.text)
+
+        self.client.cookies.clear()
+        missing = await self.client.get("/api/v1/me")
+        self.assertEqual(missing.status_code, 401)
+        assert_error_envelope(self, missing, "UNAUTHENTICATED")
+        self.client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
+        malformed = await self.client.get("/api/v1/me")
+        self.assertEqual(malformed.status_code, 401)
+        assert_error_envelope(self, malformed, "UNAUTHENTICATED")
+
+        user_id = UUID(registration.json()["id"])
+        expired_id = uuid4()
+        revoked_id = uuid4()
+        now = datetime.now(timezone.utc)
+        with self.factory() as session:
+            session.add_all(
+                [
+                    UserSession(
+                        id=expired_id,
+                        user_id=user_id,
+                        expires_at=now - timedelta(seconds=1),
+                    ),
+                    UserSession(
+                        id=revoked_id,
+                        user_id=user_id,
+                        expires_at=now + timedelta(hours=1),
+                        revoked_at=now,
+                    ),
+                ]
+            )
+            session.commit()
+
+        for inactive_id in (expired_id, revoked_id):
+            with self.subTest(session_id=str(inactive_id)):
+                self.client.cookies.set(SESSION_COOKIE_NAME, str(inactive_id))
+                inactive = await self.client.get("/api/v1/me")
+                self.assertEqual(inactive.status_code, 401)
+                assert_error_envelope(self, inactive, "UNAUTHENTICATED")
+
+        admin_id = uuid4()
+        admin_session_id = uuid4()
+        with self.factory() as session:
+            session.add(
+                User(id=admin_id, email="admin-profile@example.com", role="admin")
+            )
+            session.add(
+                UserSession(
+                    id=admin_session_id,
+                    user_id=admin_id,
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                )
+            )
+            session.commit()
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        admin_profile = await self.client.get("/api/v1/me")
+        self.assertEqual(admin_profile.status_code, 200)
+        self.assertEqual(
+            admin_profile.json(),
+            {
+                "id": str(admin_id),
+                "email": "admin-profile@example.com",
+                "role": "admin",
+            },
+        )
 
 
 if __name__ == "__main__":

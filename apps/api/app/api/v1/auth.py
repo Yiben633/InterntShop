@@ -8,7 +8,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, SecretStr, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,10 @@ router = APIRouter(
     prefix="/auth",
     tags=["authentication"],
     responses={422: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
+)
+profile_router = APIRouter(
+    tags=["authentication"],
+    responses={401: {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}},
 )
 password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
@@ -68,6 +72,16 @@ class LoginResponse(BaseModel):
     """Minimal response; the session identifier is only sent as an HTTP cookie."""
 
     authenticated: Literal[True]
+
+
+class ProfileResponse(BaseModel):
+    """Public account fields returned by GET /me."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    role: Literal["buyer", "admin"]
 
 
 @router.post(
@@ -155,3 +169,44 @@ def login(
     )
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse(authenticated=True)
+
+
+@profile_router.get(
+    "/me",
+    response_model=ProfileResponse,
+    responses={
+        200: {"headers": REQUEST_ID_DOC},
+        401: {
+            "model": ErrorEnvelope,
+            "description": "An active session is required.",
+            "headers": REQUEST_ID_DOC,
+        },
+    },
+    summary="Return the current user's public profile",
+)
+def me(
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Return a minimal profile only when its cookie identifies an active session."""
+    raw_session_id = request.cookies.get(SESSION_COOKIE_NAME)
+    try:
+        session_id = UUID(raw_session_id or "")
+    except ValueError:
+        raise HTTPException(status_code=401) from None
+
+    user = session.scalar(
+        select(User)
+        .join(UserSession, UserSession.user_id == User.id)
+        .where(
+            UserSession.id == session_id,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > func.statement_timestamp(),
+        )
+    )
+    if user is None:
+        raise HTTPException(status_code=401) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return user
