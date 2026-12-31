@@ -5,8 +5,26 @@ type ReadinessOptions = {
   fetcher?: typeof fetch;
 };
 
-function unavailable() {
-  return Response.json({ ready: false }, { status: 503, headers: { "cache-control": "no-store" } });
+function unavailable(requestId?: string) {
+  const payload = requestId ? { ready: false, request_id: requestId } : { ready: false };
+  return Response.json(payload, { status: 503, headers: { "cache-control": "no-store" } });
+}
+
+function requestIdFrom(response: Response, payload: unknown): string | undefined {
+  let bodyId: unknown;
+  if (typeof payload === "object" && payload !== null && "error" in payload) {
+    const error = payload.error;
+    if (typeof error === "object" && error !== null && "request_id" in error) {
+      bodyId = error.request_id;
+    }
+  }
+  const headerId = response.headers.get("x-request-id");
+  for (const candidate of [bodyId, headerId]) {
+    if (typeof candidate === "string" && /^[0-9a-f]{32}$/i.test(candidate)) {
+      return candidate.toLowerCase();
+    }
+  }
+  return undefined;
 }
 
 export async function forwardReadiness(
@@ -50,7 +68,15 @@ export async function forwardReadiness(
       redirect: "error",
       cache: "no-store",
     });
-    if (!response.ok) return unavailable();
+    if (!response.ok) {
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = undefined;
+      }
+      return unavailable(requestIdFrom(response, payload));
+    }
     const payload: unknown = await response.json();
     if (
       typeof payload !== "object" ||

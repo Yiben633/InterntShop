@@ -969,10 +969,12 @@ Dựng một lát cắt chạy được từ trình duyệt tới PostgreSQL. Ch
 
 ### NT-02 · Nghiệm thu M02
 
-- [ ] Đã đối chiếu 25 thẻ từ DB-001 đến QA-005, kể cả các ca từng hoãn.
-- [ ] Một người khác làm theo lệnh dựng sạch. Khi DB ngắt, trang báo lỗi có mã tra cứu. Khi DB trở lại, trang hồi phục.
-- [ ] Ghi lỗi, lần chạy lại và kết luận theo [13 chiều](#eval). Không còn lỗi chặn trong phạm vi.
-- [ ] Bản dựng hoặc tài liệu ______ · Minh chứng ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu NT-02 ngày 2026-12-31 · Chấp nhận ngoại lệ người thử độc lập; xem [biên bản NT-02](../docs/qa/S02/NT-02.md).
+
+- [x] Đã đối chiếu 25 thẻ từ DB-001 đến QA-005, kể cả các ca từng hoãn.
+- [ ] Một người khác làm theo lệnh dựng sạch. Khi DB ngắt, trang báo lỗi có mã tra cứu. Khi DB trở lại, trang hồi phục. · Chưa thực hiện; người dùng nghiệm thu có ngoại lệ theo biên bản.
+- [x] Ghi lỗi, lần chạy lại và kết luận theo [13 chiều](#eval). NT02-F01/F02/F03 đã sửa; hồi quy đạt, không còn lỗi L0/L1 kỹ thuật mở trong phạm vi.
+- [x] Tài liệu · [NT-02](../docs/qa/S02/NT-02.md) · Minh chứng · cài sạch, DB 9/9 và UI mất/phục hồi · Người rà soát · Codex · 2026-12-31 · **GO theo nghiệm thu của người dùng, có ngoại lệ được ghi rõ**.
 
 ### G02 · Kết thúc giai đoạn 02
 

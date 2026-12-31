@@ -55,6 +55,44 @@ test("database or API failures become a safe, uncached unavailable state", async
   }
 });
 
+test("forwards only a validated database trace id with the unavailable state", async () => {
+  const requestId = "0123456789abcdef0123456789abcdef";
+  const response = await route.forwardReadiness(request(), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () =>
+      Response.json(
+        {
+          error: {
+            code: "DATABASE_UNAVAILABLE",
+            message: "private database details",
+            request_id: requestId,
+          },
+        },
+        { status: 503, headers: { "x-request-id": requestId } },
+      ),
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ready: false, request_id: requestId });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("uses a valid trace header when an error body is unreadable and rejects malformed ids", async () => {
+  const requestId = "abcdef0123456789abcdef0123456789";
+  const headerResponse = await route.forwardReadiness(request(), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () =>
+      new Response("unavailable", { status: 503, headers: { "x-request-id": requestId } }),
+  });
+  assert.deepEqual(await headerResponse.json(), { ready: false, request_id: requestId });
+
+  const malformedResponse = await route.forwardReadiness(request(), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () =>
+      Response.json({ error: { request_id: "private database details" } }, { status: 503 }),
+  });
+  assert.deepEqual(await malformedResponse.json(), { ready: false });
+});
+
 test("missing and non-loopback API addresses fail closed", async () => {
   for (const baseUrl of [
     undefined,

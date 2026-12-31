@@ -25,7 +25,11 @@ def gate_status(doc, code):
     section = re.search(rf"^### {re.escape(code)} · .*?\n(.*?)(?=^## |\Z|^### )", doc, re.M | re.S)
     if not section:
         return "TODO"
-    status = re.search(r"^(?:\*\*Trạng thái cổng\*\* · )?(?:\*\*)?(GO|NO-GO|REVIEW)\b", section[1], re.M)
+    status = re.search(
+        r"^(?:\*\*Trạng thái cổng\*\* · )?(?:\*\*)?(GO|NO-GO|REVIEW|BLOCKED)\b",
+        section[1],
+        re.M,
+    )
     return status[1] if status else "TODO"
 
 def plan_check():

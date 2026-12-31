@@ -12,6 +12,10 @@ type PanelState =
   | { status: "ready"; result: IntentResponse }
   | { status: "error"; message: string; retryable: boolean; invalid?: boolean };
 
+type DatabaseReadiness =
+  | { status: "checking" | "ready" }
+  | { status: "unavailable"; requestId?: string };
+
 const apiClient = createApiClient({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
 });
@@ -50,9 +54,9 @@ function failure(error: unknown): Extract<PanelState, { status: "error" }> {
 export function IntentRequestPanel() {
   const [text, setText] = useState("");
   const [state, setState] = useState<PanelState>({ status: "empty" });
-  const [databaseReady, setDatabaseReady] = useState<"checking" | "ready" | "unavailable">(
-    "checking",
-  );
+  const [databaseReadiness, setDatabaseReadiness] = useState<DatabaseReadiness>({
+    status: "checking",
+  });
   const input = useRef<HTMLTextAreaElement>(null);
   const activeController = useRef<AbortController | null>(null);
   const length = Array.from(text).length;
@@ -82,11 +86,21 @@ export function IntentRequestPanel() {
           payload !== null &&
           "ready" in payload &&
           payload.ready === true;
+        const requestId =
+          typeof payload === "object" &&
+          payload !== null &&
+          "request_id" in payload &&
+          typeof payload.request_id === "string" &&
+          /^[0-9a-f]{32}$/i.test(payload.request_id)
+            ? payload.request_id.toLowerCase()
+            : undefined;
         if (!stopped && !controller.signal.aborted) {
-          setDatabaseReady(response.ok && ready ? "ready" : "unavailable");
+          setDatabaseReadiness(
+            response.ok && ready ? { status: "ready" } : { status: "unavailable", requestId },
+          );
         }
       } catch {
-        if (!stopped && !controller.signal.aborted) setDatabaseReady("unavailable");
+        if (!stopped && !controller.signal.aborted) setDatabaseReadiness({ status: "unavailable" });
       } finally {
         window.clearTimeout(timer);
         if (active === controller) active = null;
@@ -170,14 +184,22 @@ export function IntentRequestPanel() {
       <div className="db-readiness" aria-live="polite" aria-atomic="true">
         <span>Trạng thái cơ sở dữ liệu: </span>
         <strong>
-          {databaseReady === "checking"
+          {databaseReadiness.status === "checking"
             ? "Đang kiểm tra"
-            : databaseReady === "ready"
+            : databaseReadiness.status === "ready"
               ? "Sẵn sàng"
               : "Tạm thời không kết nối"}
         </strong>
-        {databaseReady === "unavailable" && (
-          <span> · Danh mục mẫu vẫn dùng được. Trang sẽ tự kiểm tra lại.</span>
+        {databaseReadiness.status === "unavailable" && (
+          <span>
+            {databaseReadiness.requestId && (
+              <>
+                {" · Mã tra cứu: "}
+                <code>{databaseReadiness.requestId}</code>.
+              </>
+            )}{" "}
+            Danh mục mẫu vẫn dùng được. Trang sẽ tự kiểm tra lại.
+          </span>
         )}
       </div>
 
