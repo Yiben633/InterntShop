@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**61/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**62/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1183,11 +1183,14 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-012 · Kiểm tra CSRF cho thao tác thay đổi dữ liệu
 
-**TODO** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-011 DONE
+**DONE** · M03 · Kiểm soát quyền · Người dùng nghiệm thu ngày 2026-12-31 · Điều kiện đầu vào · BE-011 DONE
 
-- [ ] Kiểm tra CSRF cho thao tác thay đổi dữ liệu. Lưu minh chứng vào `docs/qa/S03/BE-012.md`.
-- [ ] **Đạt khi** · Yêu cầu thiếu bằng chứng hợp lệ không ghi gì.
-- [ ] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Kiểm tra CSRF cho thao tác thay đổi dữ liệu. Lưu minh chứng vào [BE-012](../docs/qa/S03/BE-012.md).
+- [x] **Đạt khi** · Thiếu hoặc sai Origin nhận 403 trước DB; register/login không tạo dữ liệu, logout không thu hồi session.
+- [x] **Hồi quy** · Guest, buyer A, buyer B và admin; luồng cùng-origin cùng đạt. PostgreSQL chuẩn và pgvector PASS.
+- [x] Người dùng nghiệm thu BE-012 ngày 2026-12-31.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2026-12-31 · DONE · API 52/52; PostgreSQL thường và pgvector 25/25, ca BE-012 cô lập 1/1 ở mỗi cấu hình; hạ tầng 21/21; demo 34/34; Phase 1 24/24. Ruff, mypy, Uvicorn và traceability đạt. Tiến độ 62/450. [BE-012](../docs/qa/S03/BE-012.md).
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Đưa chính sách về bản giới hạn quyền đã duyệt.

@@ -85,6 +85,8 @@ Mở `infra/.env` và đặt mật khẩu riêng cho admin, app và migration. �
 
 `INTENTSHOP_SESSION_COOKIE_SECURE` nhận `auto` hoặc `always`. Mặc định `auto` bật Secure khi API thấy request HTTPS. Triển khai HTTPS sau reverse proxy/TLS termination nên đặt `always`, vì kết nối từ proxy đến API có thể dùng HTTP. Cookie phiên luôn HttpOnly. Giá trị khác bị từ chối trước khi API tạo phiên hoặc thu hồi phiên. Đặt giá trị trong biến môi trường triển khai hoặc `infra/.env`; lệnh Uvicorn ở trên nạp tệp này.
 
+Các thao tác xác thực POST yêu cầu header `Origin` khớp origin mà API nhận. Reverse proxy phải giữ Host bên ngoài và cung cấp scheme HTTPS qua cấu hình proxy được Uvicorn tin cậy; nếu không, API có thể từ chối Origin HTTPS hợp lệ. Kiểm tra cụ thể ở [BE-012](../docs/qa/S03/BE-012.md).
+
 ~~~powershell
 docker compose --env-file infra/.env -f infra/compose.yaml config --quiet
 docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait

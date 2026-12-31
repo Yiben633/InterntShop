@@ -29,9 +29,9 @@ from sqlalchemy.orm import Session
 from app.database import DatabaseConfigurationError, get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 from app.models import User, UserSession
+from app.security import require_same_origin
 
 _ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
-router = APIRouter(prefix="/auth", tags=["authentication"], responses={503: _ERROR})
 profile_router = APIRouter(tags=["authentication"], responses={503: _ERROR})
 password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
@@ -42,6 +42,14 @@ _SESSION_COOKIE = APIKeyCookie(
 )
 _COOKIE_HEADERS = {**REQUEST_ID_DOC, "Set-Cookie": {"schema": {"type": "string"}}}
 _DUMMY_PASSWORD_HASH = password_hasher.hash("intentshop:unknown-account:timing-only")
+
+
+router = APIRouter(
+    prefix="/auth",
+    tags=["authentication"],
+    responses={403: _ERROR, 503: _ERROR},
+    dependencies=[Depends(require_same_origin)],
+)
 
 
 def _session_cookie_secure(request: Request) -> bool:
@@ -168,7 +176,9 @@ class ProfileResponse(BaseModel):
     },
     summary="Create a buyer account",
 )
-def register(payload: RegistrationRequest, response: Response) -> RegistrationResponse:
+def register(
+    payload: RegistrationRequest, response: Response
+) -> RegistrationResponse:
     """Hash the supplied secret and create one buyer account."""
     with _auth_session() as session, session.begin():
         user = session.execute(

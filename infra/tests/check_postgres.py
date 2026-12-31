@@ -157,7 +157,9 @@ class DatabaseReview(unittest.TestCase):
             with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
                 api = create_app(logger=create_access_logger(log))
                 async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
                 ) as client:
                     created = await client.post(
                         "/api/v1/auth/register", json={"email": email, "password": password}
@@ -208,7 +210,9 @@ class DatabaseReview(unittest.TestCase):
             with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
                 api = create_app(logger=create_access_logger(log))
                 async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
                 ) as client:
                     created = await client.post(
                         "/api/v1/auth/register", json={"email": email, "password": password}
@@ -230,7 +234,9 @@ class DatabaseReview(unittest.TestCase):
                     )
 
                 async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="https://testserver"
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="https://testserver",
+                    headers={"origin": "https://testserver"},
                 ) as secure_client:
                     https_login = await secure_client.post(
                         "/api/v1/auth/login", json={"email": email, "password": password}
@@ -293,7 +299,9 @@ class DatabaseReview(unittest.TestCase):
         async def exercise():
             api = create_app(logger=create_access_logger(StringIO()))
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
             ) as client:
                 responses = await asyncio.gather(*(
                     client.post("/api/v1/auth/register", json={"email": e, "password": password})
@@ -335,7 +343,9 @@ class DatabaseReview(unittest.TestCase):
             with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
                 api = create_app(logger=create_access_logger(log))
                 async with httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
                 ) as client:
                     created = await client.post(
                         "/api/v1/auth/register", json={"email": email, "password": password}
@@ -424,8 +434,16 @@ class DatabaseReview(unittest.TestCase):
             api = create_app(logger=create_access_logger(log))
             transport = httpx.ASGITransport(app=api)
             async with (
-                httpx.AsyncClient(transport=transport, base_url="http://testserver") as client,
-                httpx.AsyncClient(transport=transport, base_url="https://testserver") as other,
+                httpx.AsyncClient(
+                    transport=transport,
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client,
+                httpx.AsyncClient(
+                    transport=transport,
+                    base_url="https://testserver",
+                    headers={"origin": "https://testserver"},
+                ) as other,
             ):
                 for data in (first, second):
                     created = await client.post("/api/v1/auth/register", json=data)
@@ -498,7 +516,9 @@ class DatabaseReview(unittest.TestCase):
         async def exercise():
             api = create_app(logger=create_access_logger(log))
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=api), base_url="http://testserver"
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
             ) as client:
                 guest = await client.get("/api/v1/me")
                 self.assertEqual(guest.status_code, 401)
@@ -564,6 +584,87 @@ class DatabaseReview(unittest.TestCase):
         self.assertTrue(all(row[1] for row in rows))
         for private in (password, *(account["email"] for account in accounts), *(str(i) for i in issued)):
             self.assertNotIn(private, log.getvalue())
+
+    def test_be012_auth_writes_reject_invalid_origin_before_postgres_changes(self):
+        credentials = {"email": f"be012-{uuid4().hex}@example.com", "password": "BE012-CSRF-SECRET"}
+        log = StringIO()
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(log))
+            transport = httpx.ASGITransport(app=api)
+            async with (
+                httpx.AsyncClient(transport=transport, base_url="http://testserver") as no_origin,
+                httpx.AsyncClient(
+                    transport=transport,
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as same_origin,
+            ):
+                for response in (
+                    await no_origin.post("/api/v1/auth/register", json=credentials),
+                    await no_origin.post(
+                        "/api/v1/auth/register",
+                        json=credentials,
+                        headers={"origin": "https://attacker.example"},
+                    ),
+                ):
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json()["error"]["code"], "CSRF_VALIDATION_FAILED")
+                    self.assertNotIn("set-cookie", response.headers)
+                with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                    self.assertEqual(db.execute(
+                        "SELECT count(*) FROM users WHERE email_normalized = lower(%s)",
+                        (credentials["email"],),
+                    ).fetchone()[0], 0)
+
+                created = await same_origin.post("/api/v1/auth/register", json=credentials)
+                self.assertEqual(created.status_code, 201, created.text)
+                for response in (
+                    await no_origin.post("/api/v1/auth/login", json=credentials),
+                    await no_origin.post(
+                        "/api/v1/auth/login",
+                        json=credentials,
+                        headers={"origin": "https://attacker.example"},
+                    ),
+                ):
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json()["error"]["code"], "CSRF_VALIDATION_FAILED")
+                    self.assertNotIn("set-cookie", response.headers)
+                with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                    self.assertEqual(db.execute(
+                        "SELECT count(*) FROM sessions WHERE user_id = %s",
+                        (created.json()["id"],),
+                    ).fetchone()[0], 0)
+
+                login = await same_origin.post("/api/v1/auth/login", json=credentials)
+                self.assertEqual(login.status_code, 200, login.text)
+                session_id = login.cookies[SESSION_COOKIE_NAME]
+                cookie_header = {"cookie": f"{SESSION_COOKIE_NAME}={session_id}"}
+                denied_logouts = (
+                    await no_origin.post("/api/v1/auth/logout", headers=cookie_header),
+                    await no_origin.post(
+                        "/api/v1/auth/logout",
+                        headers={**cookie_header, "origin": "https://attacker.example"},
+                    ),
+                )
+                for response in denied_logouts:
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json()["error"]["code"], "CSRF_VALIDATION_FAILED")
+                    self.assertNotIn("set-cookie", response.headers)
+                self.assertEqual((await same_origin.get("/api/v1/me")).status_code, 200)
+                with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                    revoked_at = db.execute(
+                        "SELECT revoked_at FROM sessions WHERE id = %s", (UUID(session_id),)
+                    ).fetchone()[0]
+                self.assertIsNone(revoked_at)
+                logout = await same_origin.post("/api/v1/auth/logout")
+                self.assertEqual((logout.status_code, logout.content), (204, b""))
+                self.assertEqual((await same_origin.get("/api/v1/me")).status_code, 401)
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            asyncio.run(exercise())
+        self.assertNotIn(credentials["email"], log.getvalue())
+        self.assertNotIn(credentials["password"], log.getvalue())
 
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
@@ -819,7 +920,9 @@ class DatabaseReview(unittest.TestCase):
         """Keep one running API, target, and pool throughout an actual service outage."""
         async def cycle():
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
             ) as client:
                 async def observe(expected_status):
                     ready = await client.get("/api/v1/health/ready")

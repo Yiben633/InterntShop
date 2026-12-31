@@ -200,6 +200,8 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
         retryable = exception.status_code in {429, 503}
         if exception.status_code == 401 and exception.detail == "INVALID_CREDENTIALS":
             code, message = "INVALID_CREDENTIALS", "The email or password is incorrect."
+        elif exception.status_code == 403 and exception.detail == "CSRF_VALIDATION_FAILED":
+            code, message = "CSRF_VALIDATION_FAILED", "The request origin is not allowed."
         elif exception.status_code == 409 and exception.detail == "EMAIL_EXISTS":
             code, message = "EMAIL_EXISTS", "An account with this email already exists."
         if (

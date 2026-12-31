@@ -49,6 +49,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
             base_url="http://testserver",
+            headers={"origin": "http://testserver"},
         )
 
     async def asyncTearDown(self) -> None:
@@ -490,12 +491,12 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             method = "post" if path.endswith(("register", "login", "logout")) else "get"
             responses = operation[method]["responses"]
             if path.endswith("register"):
-                self.assertEqual(set(responses), {"201", "409", "422", "500", "503"})
+                self.assertEqual(set(responses), {"201", "403", "409", "422", "500", "503"})
             elif path.endswith("login"):
-                self.assertEqual(set(responses), {"200", "401", "422", "500", "503"})
+                self.assertEqual(set(responses), {"200", "401", "403", "422", "500", "503"})
                 self.assertIn("Set-Cookie", responses["200"]["headers"])
             elif path.endswith("logout"):
-                self.assertEqual(set(responses), {"204", "500", "503"})
+                self.assertEqual(set(responses), {"204", "403", "500", "503"})
                 self.assertNotIn("content", responses["204"])
                 self.assertIn("Set-Cookie", responses["204"]["headers"])
             elif path.endswith("/me"):
@@ -594,6 +595,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
             base_url="http://testserver",
+            headers={"origin": "http://testserver"},
         )
 
     async def asyncTearDown(self) -> None:
@@ -660,6 +662,69 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
         with self.factory() as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+
+    async def test_auth_writes_require_one_exact_origin_before_database_changes(self) -> None:
+        credentials = {"email": "csrf-check@example.com", "password": "csrf-password"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://testserver"
+        ) as no_origin:
+            invalid_headers: list[list[tuple[str, str]]] = [
+                [],
+                [("origin", "null")],
+                [("origin", "https://attacker.example")],
+                [("origin", "http://testserver/extra-path")],
+                [("origin", "http://testserver:0")],
+                [("origin", "http://testserver"), ("origin", "https://attacker.example")],
+            ]
+            for headers in invalid_headers:
+                with self.subTest(headers=headers):
+                    rejected = await no_origin.post(
+                        "/api/v1/auth/register", json=credentials, headers=headers
+                    )
+                    self.assertEqual(rejected.status_code, 403)
+                    error = assert_error_envelope(self, rejected, "CSRF_VALIDATION_FAILED")
+                    self.assertFalse(error["retryable"])
+                    self.assertNotIn("set-cookie", rejected.headers)
+
+            with self.factory() as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+
+            created = await self.client.post("/api/v1/auth/register", json=credentials)
+            self.assertEqual(created.status_code, 201, created.text)
+            for headers in invalid_headers:
+                rejected = await no_origin.post(
+                    "/api/v1/auth/login", json=credentials, headers=headers
+                )
+                self.assertEqual(rejected.status_code, 403)
+                assert_error_envelope(self, rejected, "CSRF_VALIDATION_FAILED")
+                self.assertNotIn("set-cookie", rejected.headers)
+
+            with self.factory() as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(UserSession)), 0)
+
+            login = await self.client.post("/api/v1/auth/login", json=credentials)
+            self.assertEqual(login.status_code, 200, login.text)
+            session_id = login.cookies[SESSION_COOKIE_NAME]
+            cookie = ("cookie", f"{SESSION_COOKIE_NAME}={session_id}")
+            for headers in invalid_headers:
+                rejected_headers = [cookie, *headers]
+                rejected = await no_origin.post(
+                    "/api/v1/auth/logout", headers=rejected_headers
+                )
+                self.assertEqual(rejected.status_code, 403)
+                assert_error_envelope(self, rejected, "CSRF_VALIDATION_FAILED")
+                self.assertNotIn("set-cookie", rejected.headers)
+
+            self.assertEqual((await self.client.get("/api/v1/me")).status_code, 200)
+            with self.factory() as session:
+                stored = session.get(UserSession, UUID(session_id))
+                self.assertIsNotNone(stored)
+                assert stored is not None
+                self.assertIsNone(stored.revoked_at)
+
+            logout = await self.client.post("/api/v1/auth/logout")
+            self.assertEqual((logout.status_code, logout.content), (204, b""))
+            self.assertEqual((await self.client.get("/api/v1/me")).status_code, 401)
 
     async def test_registration_does_not_label_unrelated_integrity_errors_as_email_conflicts(
         self,
@@ -808,7 +873,9 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secure", first_cookie.lower())
 
         secure_client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
+            transport=httpx.ASGITransport(app=self.app),
+            base_url="https://testserver",
+            headers={"origin": "https://testserver"},
         )
         try:
             with patch.dict("os.environ", {SESSION_COOKIE_SECURE_ENV: "auto"}):
@@ -1092,7 +1159,9 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Max-Age=0", response.headers["set-cookie"])
 
         secure_client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="https://testserver"
+            transport=httpx.ASGITransport(app=self.app),
+            base_url="https://testserver",
+            headers={"origin": "https://testserver"},
         )
         try:
             secure_login = await secure_client.post(
