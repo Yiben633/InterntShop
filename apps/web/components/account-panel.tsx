@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type Profile = { id: string; email: string; role: "buyer" | "admin" };
 
-type ViewState = "checking" | "ready" | "error";
+type ViewState = "checking" | "ready" | "error" | "expired";
 
 function isProfile(value: unknown): value is Profile {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -26,6 +26,17 @@ export function AccountPanel() {
   const [adminPending, setAdminPending] = useState(false);
   const [adminMessage, setAdminMessage] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
+  const hadActiveSession = useRef(false);
+
+  const showExpired = useCallback(
+    (message = "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.") => {
+      setProfile(null);
+      setAdminMessage("");
+      setMessage(message);
+      setView("expired");
+    },
+    [],
+  );
 
   const refreshProfile = useCallback(async () => {
     activeRequest.current?.abort();
@@ -42,8 +53,11 @@ export function AccountPanel() {
       });
       if (activeRequest.current !== request || request.signal.aborted) return;
       if (response.status === 401) {
-        setView("checking");
-        router.replace("/login?next=%2Faccount");
+        if (hadActiveSession.current) {
+          showExpired();
+        } else {
+          router.replace("/login?next=%2Faccount");
+        }
         return;
       }
       const payload: unknown = await response.json().catch(() => null);
@@ -53,6 +67,7 @@ export function AccountPanel() {
         setView("error");
         return;
       }
+      hadActiveSession.current = true;
       setProfile(payload);
       setView("ready");
     } catch {
@@ -60,7 +75,7 @@ export function AccountPanel() {
       setMessage("Không kết nối được dịch vụ tài khoản. Hãy thử lại.");
       setView("error");
     }
-  }, [router]);
+  }, [router, showExpired]);
 
   useEffect(() => {
     const revalidate = () => void refreshProfile();
@@ -83,6 +98,12 @@ export function AccountPanel() {
         headers: { accept: "application/json" },
         cache: "no-store",
       });
+      if (response.status === 401) {
+        showExpired(
+          "Phiên đăng nhập đã hết hạn. Thao tác vừa thử chưa được gửi lại. Đăng nhập lại để tiếp tục.",
+        );
+        return;
+      }
       if (response.status !== 204) {
         setMessage("Chưa thể đăng xuất. Hồ sơ vẫn được giữ; hãy thử lại.");
         return;
@@ -114,9 +135,7 @@ export function AccountPanel() {
       ) {
         setAdminMessage("Quyền quản trị đã được xác nhận.");
       } else if (response.status === 401) {
-        setProfile(null);
-        setView("checking");
-        router.replace("/login?next=%2Faccount");
+        showExpired();
       } else {
         setAdminMessage("Quyền quản trị chưa được xác nhận.");
       }
@@ -140,6 +159,22 @@ export function AccountPanel() {
         <button className="account-submit" type="button" onClick={() => void refreshProfile()}>
           Thử lại
         </button>
+      </div>
+    );
+  }
+
+  if (view === "expired") {
+    return (
+      <div className="account-form">
+        <output className="account-status account-status-error" aria-live="assertive">
+          {message || "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục."}
+        </output>
+        <p className="panel-copy">
+          Sau khi đăng nhập lại, bạn có thể tự thực hiện thao tác nếu cần.
+        </p>
+        <a className="primary-link" href="/login?next=%2Faccount">
+          Đăng nhập lại
+        </a>
       </div>
     );
   }

@@ -1299,13 +1299,17 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### UI-009 · Xử lý hết phiên khi đang thao tác
 
-**TODO** · M03 · Màn hình tài khoản · Điều kiện đầu vào · UI-008 DONE
+**DONE** · M03 · Người dùng nghiệm thu UI-009 ngày 2027-01-01 · Điều kiện đầu vào · UI-008 DONE
 
-- [ ] Xử lý hết phiên khi đang thao tác. Lưu minh chứng vào `docs/qa/S03/UI-009.md`.
-- [ ] **Đạt khi** · Có đường đăng nhập lại, không gửi lại lệnh ghi tự động.
-- [ ] **Hồi quy** · Thử quay lại trang riêng sau đăng xuất. Ghi kết quả quan sát được.
+- [x] Xử lý hết phiên khi đang thao tác. Lưu minh chứng vào `docs/qa/S03/UI-009.md`.
+- [x] **Đạt khi** · Có đường đăng nhập lại, không gửi lại lệnh ghi tự động.
+- [x] **Hồi quy** · Sau logout nhấn Back về `/account`; `/me` trả 401, hồ sơ cũ không hiện và có đường đăng nhập lại.
+- [x] Người dùng đã nghiệm thu UI-009 ngày 2027-01-01.
+
+**Ghi chú retry** · Hành động ghi hiện có trong giao diện là POST logout. Fixture trả 401 được gửi đúng một lần; UI không phát lại request. API logout thật vẫn giữ hợp đồng BE-010 là 204 idempotent.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Hết phiên ẩn hồ sơ, có đường đăng nhập lại, logout 401 không gửi lại và hồi quy Back đạt. PostgreSQL qua trình duyệt còn NOT RUN. Tiến độ 69/450. [UI-009](../docs/qa/S03/UI-009.md).
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.
 
 <a id="ui-010"></a>
