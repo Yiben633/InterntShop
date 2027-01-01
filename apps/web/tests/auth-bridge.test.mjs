@@ -80,3 +80,47 @@ test("register bridge never forwards a session cookie from an upstream response"
   assert.equal(result.status, 201);
   assert.equal(result.headers.get("set-cookie"), null);
 });
+
+test("login rejects success without a session and never sets cookies on failure", async () => {
+  for (const [status, cookie] of [
+    [200, null],
+    [200, "other=irrelevant; HttpOnly"],
+    [200, "intentshop_session=123e4567-e89b-12d3-a456-426614174000; Path=/; SameSite=Lax"],
+    [401, "intentshop_session=unexpected; HttpOnly"],
+  ]) {
+    const result = await forwardAuthPost(request(), "login", {
+      baseUrl: "http://127.0.0.1:8000",
+      fetcher: async () =>
+        Response.json(
+          { authenticated: true },
+          { status, headers: cookie ? { "set-cookie": cookie } : {} },
+        ),
+    });
+    assert.equal(result.status, status === 200 ? 503 : 401);
+    assert.equal(result.headers.get("set-cookie"), null);
+  }
+});
+
+test("login preserves the rate limit delay", async () => {
+  const result = await forwardAuthPost(request(), "login", {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () => Response.json({}, { status: 429, headers: { "retry-after": "90" } }),
+  });
+  assert.equal(result.headers.get("retry-after"), "90");
+});
+
+test("invalid login JSON cannot change the browser session", async () => {
+  const cookie =
+    "intentshop_session=123e4567-e89b-12d3-a456-426614174000; HttpOnly; Path=/; SameSite=Lax";
+  for (const body of ["{", "null", '{"authenticated":false}']) {
+    const result = await forwardAuthPost(request(), "login", {
+      baseUrl: "http://127.0.0.1:8000",
+      fetcher: async () =>
+        new Response(body, {
+          headers: { "content-type": "application/json", "set-cookie": cookie },
+        }),
+    });
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get("set-cookie"), null);
+  }
+});

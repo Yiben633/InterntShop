@@ -1,6 +1,6 @@
 ﻿case_id,module,action,expected,status,actual,evidence
 T01,M02,Tắt rồi bật lại DB thử,Readiness báo lỗi rồi hồi phục. Tiến trình vẫn báo sống.,PASS,Live 200/200/200 và ready 200/503/200 trên PostgreSQL thường và pgvector. Mã lỗi DATABASE_UNAVAILABLE có mã tra cứu khớp header.,docs/qa/S02/NT-02.md#t01
-T02,M03,A đăng xuất rồi B dùng cùng trình duyệt,Không thấy dữ liệu A. B không vào được quản trị.,NOT RUN,,
+T02,M03,A đăng xuất rồi B dùng cùng trình duyệt,Không thấy dữ liệu A. B không vào được quản trị.,PASS,A đăng xuất 204. Tab cũ và cookie A nhận 401. Sau khi B đăng nhập cả hai tab chỉ hiện B kể cả khi quay lại từ danh mục. B không có nút quản trị và API trả 403.,docs/qa/S03/REVIEW-UI-006-010.md#t02
 T03,M04,Nạp dữ liệu hai lần và đối soát tồn,"12 SKU, tổng tồn 29, L02 đúng 1. Không nhân đôi sổ.",NOT RUN,,
 T04,M05,"Laptop dưới 20 triệu, còn hàng","L01, L02, L06, L08. Không lấy L03.",NOT RUN,,
 T05,M05,"Laptop tối đa 20 triệu, còn hàng",Thêm L03 vào tập T04. Không có L05 hoặc L07.,NOT RUN,,

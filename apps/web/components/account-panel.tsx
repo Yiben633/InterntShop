@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { announceSessionChange, SESSION_CHANGE_STORAGE_KEY } from "@/lib/session-change";
+import { flushSync } from "react-dom";
+import { announceSessionChange, onSessionChange } from "@/lib/session-change";
 
 type Profile = { id: string; email: string; role: "buyer" | "admin" };
 
@@ -13,7 +14,9 @@ function isProfile(value: unknown): value is Profile {
   const profile = value as Record<string, unknown>;
   return (
     typeof profile.id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(profile.id) &&
     typeof profile.email === "string" &&
+    profile.email.trim().length > 0 &&
     (profile.role === "buyer" || profile.role === "admin")
   );
 }
@@ -23,37 +26,38 @@ export function AccountPanel() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [view, setView] = useState<ViewState>("checking");
   const [message, setMessage] = useState("");
-  const [logoutPending, setLogoutPending] = useState(false);
   const [adminPending, setAdminPending] = useState(false);
   const [adminMessage, setAdminMessage] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
   const adminRequest = useRef<AbortController | null>(null);
+  const logoutRequest = useRef<AbortController | null>(null);
   const hadActiveSession = useRef(false);
 
-  const showExpired = useCallback(
-    (message = "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.") => {
-      adminRequest.current?.abort();
-      adminRequest.current = null;
-      setAdminPending(false);
-      setProfile(null);
-      setAdminMessage("");
-      setMessage(message);
-      setView("expired");
-    },
-    [],
-  );
-
-  const refreshProfile = useCallback(async () => {
+  const clearProfile = useCallback(() => {
     activeRequest.current?.abort();
     adminRequest.current?.abort();
     adminRequest.current = null;
+    setAdminPending(false);
+    setProfile(null);
+    setAdminMessage("");
+    setMessage("");
+    setView("checking");
+  }, []);
+
+  const showExpired = useCallback(
+    (message = "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.") => {
+      clearProfile();
+      setMessage(message);
+      setView("expired");
+    },
+    [clearProfile],
+  );
+
+  const refreshProfile = useCallback(async () => {
+    if (logoutRequest.current) return;
+    clearProfile();
     const request = new AbortController();
     activeRequest.current = request;
-    setProfile(null);
-    setMessage("");
-    setAdminMessage("");
-    setAdminPending(false);
-    setView("checking");
     try {
       const response = await fetch("/api/v1/me", {
         cache: "no-store",
@@ -70,7 +74,7 @@ export function AccountPanel() {
       }
       const payload: unknown = await response.json().catch(() => null);
       if (activeRequest.current !== request || request.signal.aborted) return;
-      if (!response.ok || !isProfile(payload)) {
+      if (response.status !== 200 || !isProfile(payload)) {
         setMessage("Chưa tải được hồ sơ. Bạn có thể thử lại.");
         setView("error");
         return;
@@ -83,35 +87,54 @@ export function AccountPanel() {
       setMessage("Không kết nối được dịch vụ tài khoản. Hãy thử lại.");
       setView("error");
     }
-  }, [router, showExpired]);
+  }, [clearProfile, router, showExpired]);
 
   useEffect(() => {
-    const revalidate = () => void refreshProfile();
-    const handleSessionChange = (event: StorageEvent) => {
-      if (event.key === SESSION_CHANGE_STORAGE_KEY) revalidate();
+    const revalidate = () => flushSync(() => void refreshProfile());
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) revalidate();
     };
+    const hide = () => flushSync(clearProfile);
+    const visibilityChanged = () => {
+      if (document.hidden) hide();
+      else revalidate();
+    };
+    const unsubscribe = onSessionChange(() => {
+      logoutRequest.current?.abort();
+      logoutRequest.current = null;
+      revalidate();
+    });
     void refreshProfile();
-    window.addEventListener("pageshow", revalidate);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("popstate", revalidate);
-    window.addEventListener("storage", handleSessionChange);
     return () => {
       activeRequest.current?.abort();
       adminRequest.current?.abort();
-      window.removeEventListener("pageshow", revalidate);
+      logoutRequest.current?.abort();
+      unsubscribe();
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("popstate", revalidate);
-      window.removeEventListener("storage", handleSessionChange);
     };
-  }, [refreshProfile]);
+  }, [clearProfile, refreshProfile]);
 
   async function logout() {
-    setLogoutPending(true);
-    setMessage("");
+    if (logoutRequest.current) return;
+    const request = new AbortController();
+    logoutRequest.current = request;
+    clearProfile();
+    setMessage("Đang đăng xuất…");
     try {
       const response = await fetch("/api/v1/auth/logout", {
         method: "POST",
         headers: { accept: "application/json" },
         cache: "no-store",
+        signal: request.signal,
       });
+      if (request.signal.aborted) return;
       if (response.status === 401) {
         showExpired(
           "Phiên đăng nhập đã hết hạn. Thao tác vừa thử chưa được gửi lại. Đăng nhập lại để tiếp tục.",
@@ -119,17 +142,19 @@ export function AccountPanel() {
         return;
       }
       if (response.status !== 204) {
-        setMessage("Chưa thể đăng xuất. Hồ sơ vẫn được giữ; hãy thử lại.");
+        setMessage("Chưa thể đăng xuất. Hãy kiểm tra lại phiên đăng nhập.");
+        setView("error");
         return;
       }
       announceSessionChange();
-      setProfile(null);
-      setView("checking");
+      hadActiveSession.current = false;
       router.push("/login?next=%2Faccount");
     } catch {
-      setMessage("Không kết nối được dịch vụ. Bạn vẫn đang đăng nhập.");
+      if (request.signal.aborted) return;
+      setMessage("Chưa xác nhận được việc đăng xuất. Hãy kiểm tra lại phiên đăng nhập.");
+      setView("error");
     } finally {
-      setLogoutPending(false);
+      if (logoutRequest.current === request) logoutRequest.current = null;
     }
   }
 
@@ -159,6 +184,8 @@ export function AccountPanel() {
         setAdminMessage("Quyền quản trị đã được xác nhận.");
       } else if (response.status === 401) {
         showExpired();
+      } else if (response.status === 403) {
+        void refreshProfile();
       } else {
         setAdminMessage("Quyền quản trị chưa được xác nhận.");
       }
@@ -175,7 +202,9 @@ export function AccountPanel() {
   }
 
   if (view === "checking") {
-    return <output className="account-status">Đang kiểm tra phiên đăng nhập…</output>;
+    return (
+      <output className="account-status">{message || "Đang kiểm tra phiên đăng nhập…"}</output>
+    );
   }
 
   if (view === "error") {
@@ -238,13 +267,8 @@ export function AccountPanel() {
         )}
       </nav>
       {adminMessage && <output className="account-status">{adminMessage}</output>}
-      {message && (
-        <output className="account-status account-status-error" aria-live="assertive">
-          {message}
-        </output>
-      )}
-      <button className="account-submit" type="button" onClick={logout} disabled={logoutPending}>
-        {logoutPending ? "Đang đăng xuất…" : "Đăng xuất"}
+      <button className="account-submit" type="button" onClick={logout}>
+        Đăng xuất
       </button>
     </div>
   );

@@ -332,6 +332,7 @@ h1 {
 }
 
 .account-status {
+  display: block;
   margin: 0;
   overflow-wrap: anywhere;
   border-left: 4px solid var(--green);
@@ -339,6 +340,10 @@ h1 {
   padding: 0.8rem 0.9rem;
   color: var(--ink);
   background: #f3f8f5;
+}
+
+.account-panel > .account-status {
+  margin-top: 1.5rem;
 }
 
 .account-status:empty {
@@ -623,11 +628,17 @@ h1 {
   }
 
   .main-nav {
-    gap: 0.75rem;
+    justify-content: flex-start;
+    gap: 0 0.75rem;
   }
 
   .main-nav a {
     font-size: 12px;
+  }
+
+  .profile-details > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
   }
 
   .hero {

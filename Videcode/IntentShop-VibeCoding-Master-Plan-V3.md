@@ -1246,6 +1246,8 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **Màn hình tài khoản** · UI-006 đến UI-010
 
+**Rà soát UI-006 đến UI-010** · DONE · Người dùng đã nghiệm thu bản sửa ngày 2027-01-01 · [Đối chiếu từng mục nghiệm thu và 13 chiều](../docs/qa/S03/REVIEW-UI-006-010.md). Giữ năm thẻ gốc DONE và tiến độ 70/450.
+
 <a id="ui-006"></a>
 
 #### UI-006 · Tạo biểu mẫu đăng ký và lỗi theo trường

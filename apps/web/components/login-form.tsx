@@ -1,6 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import type { FormEvent } from "react";
+import { useCredentials } from "@/components/use-credentials";
 import { announceSessionChange } from "@/lib/session-change";
 
 type FieldErrors = { email?: string; password?: string };
@@ -33,25 +34,23 @@ function readError(payload: unknown): { fields: FieldErrors; message: string } {
 }
 
 export function LoginForm({ redirectTo }: { redirectTo: string }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [status, setStatus] = useState("");
-  const [pending, setPending] = useState(false);
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    fieldErrors,
+    setFieldErrors,
+    status,
+    setStatus,
+    pending,
+    disabled,
+    submitCredentials,
+  } = useCredentials();
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFieldErrors({});
-    setStatus("");
-    setPending(true);
-    try {
-      const response = await fetch("/api/v1/auth/login", {
-        method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
-        cache: "no-store",
-      });
-      const payload: unknown = await response.json().catch(() => null);
+    void submitCredentials("login", (response, payload) => {
       if (!response.ok) {
         const result = readError(payload);
         setFieldErrors(result.fields);
@@ -62,17 +61,16 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         setStatus("Phản hồi đăng nhập không hợp lệ. Hãy thử lại.");
         return;
       }
+      setEmail("");
+      setPassword("");
       announceSessionChange();
-      window.location.assign(redirectTo);
-    } catch {
-      setStatus("Không kết nối được dịch vụ. Email và mật khẩu vẫn được giữ để bạn thử lại.");
-    } finally {
-      setPending(false);
-    }
+      window.location.replace(redirectTo);
+    });
   }
 
   return (
-    <form className="account-form" onSubmit={submit} noValidate>
+    <form className="account-form" method="post" onSubmit={submit} noValidate>
+      <noscript>Bật JavaScript để đăng nhập.</noscript>
       <div className="account-field">
         <label htmlFor="login-email">Email</label>
         <input
@@ -91,7 +89,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
           }}
           aria-invalid={Boolean(fieldErrors.email)}
           aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
-          disabled={pending}
+          disabled={disabled}
         />
         {fieldErrors.email && (
           <p className="field-error" id="login-email-error">
@@ -115,7 +113,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
           }}
           aria-invalid={Boolean(fieldErrors.password)}
           aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
-          disabled={pending}
+          disabled={disabled}
         />
         {fieldErrors.password && (
           <p className="field-error" id="login-password-error">
@@ -124,7 +122,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         )}
       </div>
 
-      <button className="account-submit" type="submit" disabled={pending}>
+      <button className="account-submit" type="submit" disabled={disabled}>
         {pending ? "Đang đăng nhập…" : "Đăng nhập"}
       </button>
       <output

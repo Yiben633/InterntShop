@@ -20,7 +20,14 @@ export function safeReturnTo(value: unknown): string {
 
   try {
     const target = new URL(value, BASE_ORIGIN);
-    if (target.origin !== BASE_ORIGIN || target.pathname === "/login") return "/";
+    // Removing dot segments can turn a local path into a network-path reference.
+    if (
+      target.origin !== BASE_ORIGIN ||
+      target.pathname.startsWith("//") ||
+      /^\/login\/?$/.test(target.pathname)
+    ) {
+      return "/";
+    }
     return `${target.pathname}${target.search}${target.hash}`;
   } catch {
     return "/";

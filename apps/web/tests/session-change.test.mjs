@@ -7,9 +7,8 @@ const source = await readFile(new URL("../lib/session-change.ts", import.meta.ur
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const sessionChange = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
-);
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`;
+const sessionChange = await import(moduleUrl);
 
 test("session change signal stores only an opaque nonce", () => {
   const originalWindow = globalThis.window;
@@ -47,6 +46,59 @@ test("session change signal does not block when browser storage is unavailable",
   try {
     assert.doesNotThrow(() => sessionChange.announceSessionChange());
   } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+});
+
+test("session listeners handle storage clear, ignore unrelated updates and unsubscribe", () => {
+  const originalWindow = globalThis.window;
+  const events = new EventTarget();
+  globalThis.window = events;
+  let calls = 0;
+  const notify = (key) => events.dispatchEvent(Object.assign(new Event("storage"), { key }));
+  const unsubscribe = sessionChange.onSessionChange(() => calls++);
+  try {
+    notify("other-key");
+    assert.equal(calls, 0);
+    notify(sessionChange.SESSION_CHANGE_STORAGE_KEY);
+    notify(null);
+    assert.equal(calls, 2);
+  } finally {
+    unsubscribe();
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+  notify(sessionChange.SESSION_CHANGE_STORAGE_KEY);
+  assert.equal(calls, 2);
+});
+
+test("storage fallback notifies other tabs without invalidating the sender", async () => {
+  const otherTab = await import(`${moduleUrl}#other-tab`);
+  const originalWindow = globalThis.window;
+  globalThis.window = Object.assign(new EventTarget(), {
+    localStorage: {
+      setItem() {
+        throw new Error("quota reached");
+      },
+    },
+  });
+  let unsubscribe;
+  let timer;
+  let ownEvents = 0;
+  const stopSender = sessionChange.onSessionChange(() => ownEvents++);
+  try {
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Missing session change")), 2000);
+      unsubscribe = otherTab.onSessionChange(resolve);
+      sessionChange.announceSessionChange();
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ownEvents, 0);
+  } finally {
+    clearTimeout(timer);
+    stopSender();
+    unsubscribe?.();
     if (originalWindow === undefined) delete globalThis.window;
     else globalThis.window = originalWindow;
   }

@@ -32,3 +32,10 @@ test("rejects missing or duplicated query values", () => {
   assert.equal(safeReturnTo(undefined), "/");
   assert.equal(safeReturnTo(["/account", "https://attacker.example"]), "/");
 });
+
+test("the normalized destination stays local when the browser resolves it again", () => {
+  for (const value of ["/section/..//example.invalid", "/%2e//example.invalid", "/login/"]) {
+    assert.equal(safeReturnTo(value), "/");
+  }
+  assert.equal(safeReturnTo("/shop/../account?tab=me#profile"), "/account?tab=me#profile");
+});

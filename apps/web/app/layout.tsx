@@ -33,6 +33,7 @@ export default function RootLayout({
             <nav className="main-nav" aria-label="Điều hướng chính">
               <a href="/#catalog">Danh mục</a>
               <a href="/#how-it-works">Cách hoạt động</a>
+              <a href="/account">Tài khoản</a>
               <a href="/login">Đăng nhập</a>
               <a href="/register">Tạo tài khoản</a>
             </nav>

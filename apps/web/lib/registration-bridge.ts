@@ -7,6 +7,23 @@ export type AuthBridgeOptions = {
 
 type AuthOperation = "login" | "register";
 
+function loginCookie(headers: Headers) {
+  const cookies = headers.getSetCookie();
+  if (cookies.length !== 1) return null;
+  const [pair, ...attributes] = cookies[0].split(";").map((part) => part.trim());
+  const flags = attributes.map((part) => part.toLowerCase());
+  if (
+    !/^intentshop_session=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pair) ||
+    !flags.includes("httponly") ||
+    !flags.includes("path=/") ||
+    !flags.includes("samesite=lax") ||
+    flags.some((flag) => flag.startsWith("domain="))
+  ) {
+    return null;
+  }
+  return cookies[0];
+}
+
 function unavailable(operation: AuthOperation) {
   const label = operation === "login" ? "Login" : "Registration";
   return Response.json(
@@ -87,8 +104,18 @@ export async function forwardAuthPost(
     const requestId = response.headers.get("x-request-id");
     if (contentType?.startsWith("application/json")) headers.set("content-type", contentType);
     if (requestId && /^[0-9a-f]{32}$/i.test(requestId)) headers.set("x-request-id", requestId);
-    const sessionCookie = response.headers.get("set-cookie");
-    if (operation === "login" && sessionCookie) headers.set("set-cookie", sessionCookie);
+    if (operation === "login" && response.status === 200) {
+      const cookie = loginCookie(response.headers);
+      if (!cookie || !contentType?.startsWith("application/json")) return unavailable(operation);
+      const payload = await response.json();
+      if (payload?.authenticated !== true) return unavailable(operation);
+      headers.set("set-cookie", cookie);
+      return Response.json({ authenticated: true }, { headers });
+    }
+    const retryAfter = response.headers.get("retry-after");
+    if (response.status === 429 && retryAfter && /^[1-9]\d*$/.test(retryAfter)) {
+      headers.set("retry-after", retryAfter);
+    }
     return new Response(response.body, { status: response.status, headers });
   } catch {
     return unavailable(operation);

@@ -1,6 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import type { FormEvent } from "react";
+import { useCredentials } from "@/components/use-credentials";
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -39,60 +40,52 @@ function readApiError(payload: unknown): { fields: FieldErrors; message: string 
     fields.email = "Email này đã được đăng ký. Hãy dùng email khác.";
   }
   const message =
-    error?.code === "DATABASE_UNAVAILABLE"
+    error?.code === "DATABASE_UNAVAILABLE" || error?.code === "SERVICE_UNAVAILABLE"
       ? "Dịch vụ đăng ký đang tạm thời không khả dụng. Hãy thử lại sau."
       : "Chưa thể tạo tài khoản. Hãy kiểm tra thông tin rồi thử lại.";
   return { fields, message };
 }
 
 export function RegistrationForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [status, setStatus] = useState("");
-  const [statusIsError, setStatusIsError] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [created, setCreated] = useState(false);
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    fieldErrors,
+    setFieldErrors,
+    status,
+    setStatus,
+    pending,
+    created,
+    setCreated,
+    disabled,
+    submitCredentials,
+  } = useCredentials();
+  const statusIsError = Boolean(status) && !created;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFieldErrors({});
-    setStatus("");
-    setStatusIsError(false);
-    setPending(true);
-    try {
-      const response = await fetch("/api/v1/auth/register", {
-        method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
-        cache: "no-store",
-      });
-      const payload: unknown = await response.json().catch(() => null);
+    void submitCredentials("register", (response, payload) => {
       if (!response.ok) {
         const result = readApiError(payload);
         setFieldErrors(result.fields);
         setStatus(result.message);
-        setStatusIsError(true);
         return;
       }
       if (response.status !== 201 || !isRegistrationResponse(payload)) {
         setStatus("Phản hồi đăng ký không hợp lệ. Email và mật khẩu vẫn được giữ để bạn thử lại.");
-        setStatusIsError(true);
         return;
       }
       setCreated(true);
       setPassword("");
       setStatus("Tài khoản đã được tạo. Bạn có thể tiếp tục xem danh mục thiết bị.");
-    } catch {
-      setStatus("Không kết nối được dịch vụ. Email và mật khẩu vẫn được giữ để bạn thử lại.");
-      setStatusIsError(true);
-    } finally {
-      setPending(false);
-    }
+    });
   }
 
   return (
-    <form className="account-form" onSubmit={submit} noValidate>
+    <form className="account-form" method="post" onSubmit={submit} noValidate>
+      <noscript>Bật JavaScript để tạo tài khoản.</noscript>
       <div className="account-field">
         <label htmlFor="register-email">Email</label>
         <input
@@ -111,7 +104,7 @@ export function RegistrationForm() {
           }}
           aria-invalid={Boolean(fieldErrors.email)}
           aria-describedby={fieldErrors.email ? "register-email-error" : undefined}
-          disabled={pending || created}
+          disabled={disabled}
         />
         {fieldErrors.email && (
           <p className="field-error" id="register-email-error">
@@ -135,7 +128,7 @@ export function RegistrationForm() {
           }}
           aria-invalid={Boolean(fieldErrors.password)}
           aria-describedby={fieldErrors.password ? "register-password-error" : undefined}
-          disabled={pending || created}
+          disabled={disabled}
         />
         {fieldErrors.password && (
           <p className="field-error" id="register-password-error">
@@ -144,7 +137,7 @@ export function RegistrationForm() {
         )}
       </div>
 
-      <button className="account-submit" type="submit" disabled={pending || created}>
+      <button className="account-submit" type="submit" disabled={disabled}>
         {pending ? "Đang tạo tài khoản…" : created ? "Đã tạo tài khoản" : "Tạo tài khoản"}
       </button>
       <output
