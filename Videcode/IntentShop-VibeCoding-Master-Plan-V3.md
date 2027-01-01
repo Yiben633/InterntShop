@@ -1004,6 +1004,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 - [x] **Nghiệm thu bản sửa DB-006 đến DB-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-DB-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. PostgreSQL hai cấu hình 18/18. Tiến độ giữ 55/450 vì đây là nghiệm thu bản sửa của năm thẻ đã DONE.
 - [x] **Nghiệm thu bản sửa BE-006 đến BE-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-BE-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. Giữ 60/450 thẻ DONE.
+- [x] **Nghiệm thu bản sửa BE-011 đến BE-015** · [Đối chiếu từng thẻ và 13 chiều](../docs/qa/S03/REVIEW-BE-011-015.md) · DONE · Người dùng nghiệm thu ngày 2027-01-01. 62 API, 30 PostgreSQL, 30 pgvector, 21 hạ tầng, 34 demo, 24 Phase 1, 14 Uvicorn đều đạt. Chromium qua HTTPS 52 yêu cầu đạt. UI-006 đến UI-010, T02 và INT-001 còn NOT RUN. Năm thẻ gốc giữ DONE, tiến độ giữ 65/450.
 
 **Người dùng và phiên** · DB-006 đến DB-010
 

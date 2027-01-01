@@ -74,6 +74,15 @@ def check_http(client: httpx.Client, process: subprocess.Popen, *, probe: bool) 
     check(client.get(READY), 503, READY, "DATABASE_UNAVAILABLE")
     check(client.get("/api/v9/health/live"), 404, "unmatched", "UNSUPPORTED_API_VERSION")
     check(client.get("/api/v1/PRIVATE-path?password=PRIVATE-query"), 404, "unmatched", "NOT_FOUND")
+    logout = "/api/v1/auth/logout"
+    check(
+        client.post(logout, headers={"Origin": f"{str(client.base_url).rstrip('/')}?"}),
+        403,
+        logout,
+        "CSRF_VALIDATION_FAILED",
+    )
+    admin = "/api/v1/admin/access-check"
+    check(client.get(admin, headers={"X-User-Role": "admin"}), 401, admin, "UNAUTHENTICATED")
     if probe:
         failed = client.post(
             "/api/v1/_probe/PRIVATE-key?password=PRIVATE-query",
@@ -144,6 +153,17 @@ def check_server(*, probe: bool) -> None:
                     except subprocess.TimeoutExpired:
                         process.kill()
         logs = capture.read_text(encoding="utf-8")
+        if os.name == "nt":
+            # A Windows venv launcher can exit just before its child releases the log.
+            deadline = time.monotonic() + 3
+            while True:
+                try:
+                    capture.unlink()
+                    break
+                except PermissionError as error:
+                    if error.winerror != 32 or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
 
     if "PRIVATE-" in logs or "Traceback" in logs:
         raise RuntimeError("Server output exposed test data or traceback")

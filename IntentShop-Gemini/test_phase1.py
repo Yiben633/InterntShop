@@ -368,7 +368,8 @@ class PhaseOne(unittest.TestCase):
         spec = (self.design / "ARC-004.md").read_text(encoding="utf-8")
         appendix = self.doc.split("### API dưới tiền tố", 1)[1].split("### Trạng thái", 1)[0]
         def routes(section):
-            return set(re.findall(r"(?:GET|POST|PATCH|DELETE|PUT) /[\w/{}]+", section))
+            return set(re.findall(r"(?:GET|POST|PATCH|DELETE|PUT) /[\w/{}-]+", section))
+        self.assertIn("GET /admin/access-check", routes(appendix))
         self.assertEqual(routes(appendix), routes(spec.split("## Demo OpenAPI", 1)[0]))
 
     def test_split_invalid_inputs(self):

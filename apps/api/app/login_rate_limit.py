@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil
@@ -36,35 +35,30 @@ class LoginAttemptLimiter:
         self.max_keys = max_keys
         self._clock = clock
         self._lock = Lock()
-        self._attempts: OrderedDict[str, list[_Attempt]] = OrderedDict()
-        self._last_cleanup = 0.0
+        self._attempts: dict[str, list[_Attempt]] = {}
+        self._next_cleanup = 0.0
+        self._capacity_retry_at = 0.0
 
     def reserve(self, key: str) -> tuple[str | None, int | None]:
         """Reserve one slot or return seconds until the oldest slot expires."""
-        now = self._clock()
         with self._lock:
+            now = self._clock()
+            full = key not in self._attempts and len(self._attempts) >= self.max_keys
+            if now >= self._next_cleanup or (full and now >= self._capacity_retry_at):
+                self._cleanup(now)
             attempts = self._pruned(self._attempts.get(key, []), now)
-            if attempts:
-                self._attempts[key] = attempts
-                self._attempts.move_to_end(key)
-            else:
-                self._attempts.pop(key, None)
-
             if len(attempts) >= self.limit:
                 oldest = min(attempt.started_at for attempt in attempts)
                 return None, max(1, ceil(oldest + self.window_seconds - now))
 
             if key not in self._attempts and len(self._attempts) >= self.max_keys:
-                self._cleanup(now)
-                if len(self._attempts) >= self.max_keys:
-                    self._attempts.popitem(last=False)
+                # Never discard a live limit or a pending check to admit another key.
+                return None, max(1, ceil(self._capacity_retry_at - now))
 
             token = uuid4().hex
             attempts.append(_Attempt(token, now, False))
             self._attempts[key] = attempts
-            self._attempts.move_to_end(key)
-            if now - self._last_cleanup >= min(60, self.window_seconds):
-                self._cleanup(now)
+            self._capacity_retry_at = 0.0
             return token, None
 
     def record_failure(self, key: str, token: str) -> None:
@@ -80,36 +74,40 @@ class LoginAttemptLimiter:
         self._finish(key, token, outcome="release")
 
     def _finish(self, key: str, token: str, *, outcome: str) -> None:
-        now = self._clock()
         with self._lock:
+            now = self._clock()
             attempts = self._pruned(self._attempts.get(key, []), now)
-            found = False
+            # A slow request from an expired window cannot change newer attempts.
+            if not any(attempt.token == token and not attempt.failed for attempt in attempts):
+                return
+            self._capacity_retry_at = 0.0
             updated: list[_Attempt] = []
             for attempt in attempts:
                 if attempt.token == token:
-                    found = True
                     if outcome == "failed":
                         updated.append(_Attempt(token, now, True))
                     continue
                 if outcome == "success" and attempt.failed:
                     continue
                 updated.append(attempt)
-            if not found and outcome == "failed":
-                return
             if updated:
                 self._attempts[key] = updated
-                self._attempts.move_to_end(key)
             else:
                 self._attempts.pop(key, None)
 
     def _cleanup(self, now: float) -> None:
+        self._next_cleanup = now + min(60, self.window_seconds)
         for key, attempts in tuple(self._attempts.items()):
             active = self._pruned(attempts, now)
             if active:
                 self._attempts[key] = active
             else:
                 self._attempts.pop(key, None)
-        self._last_cleanup = now
+        if len(self._attempts) >= self.max_keys:
+            # The first free key is the one whose last slot expires first.
+            self._capacity_retry_at = min(
+                max(slot.started_at for slot in slots) for slots in self._attempts.values()
+            ) + self.window_seconds
 
     def _pruned(self, attempts: list[_Attempt], now: float) -> list[_Attempt]:
         return [

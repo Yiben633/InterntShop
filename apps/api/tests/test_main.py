@@ -495,6 +495,12 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
         for path, operation in document["paths"].items():
             method = "post" if path.endswith(("register", "login", "logout")) else "get"
             responses = operation[method]["responses"]
+            if method == "post":
+                parameters = operation[method].get("parameters", [])
+                self.assertIn(
+                    ("header", "Origin", True),
+                    [(p["in"], p["name"], p["required"]) for p in parameters],
+                )
             if path.endswith("register"):
                 self.assertEqual(set(responses), {"201", "403", "409", "422", "500", "503"})
             elif path.endswith("login"):
@@ -687,11 +693,17 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             {"ROLE": "admin"},
         )
         for extra in attempted_fields:
-            with self.subTest(extra=extra):
+            with (
+                self.subTest(extra=extra),
+                patch("app.api.v1.auth.get_db") as database,
+                patch("app.api.v1.auth.password_hasher") as hasher,
+            ):
                 response = await self.client.post(
                     "/api/v1/auth/register",
                     json={"email": email, "password": password, **extra},
                 )
+                database.assert_not_called()
+                hasher.hash.assert_not_called()
                 self.assertEqual(response.status_code, 422)
                 error = assert_error_envelope(self, response, "VALIDATION_ERROR")
                 self.assertEqual(error["fields"], [{"path": "/", "code": "INVALID_FIELD"}])
@@ -705,7 +717,9 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                     )
 
         registered = await self.client.post(
-            "/api/v1/auth/register", json={"email": email, "password": password}
+            "/api/v1/auth/register?role=admin",
+            headers={"x-user-role": "admin"},
+            json={"email": email, "password": password},
         )
         self.assertEqual(registered.status_code, 201, registered.text)
         self.assertEqual(registered.json()["role"], "buyer")
@@ -723,6 +737,12 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         profile = await self.client.get("/api/v1/me")
         self.assertEqual(profile.status_code, 200)
         self.assertEqual(profile.json()["role"], "buyer")
+        rejected = await self.client.post(
+            "/api/v1/auth/register", json={"email": email, "password": password, "role": "admin"}
+        )
+        self.assertEqual(rejected.status_code, 422)
+        self.assertNotIn("set-cookie", rejected.headers)
+        self.assertEqual((await self.client.get("/api/v1/me")).json(), profile.json())
         admin_probe = await self.client.get("/api/v1/admin/access-check")
         self.assertEqual(admin_probe.status_code, 403)
         assert_error_envelope(self, admin_probe, "FORBIDDEN")
@@ -738,6 +758,10 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 [("origin", "https://attacker.example")],
                 [("origin", "http://testserver/extra-path")],
                 [("origin", "http://testserver:0")],
+                [("origin", "http://testserver:")],
+                [("origin", "http://testserver?")],
+                [("origin", "http://testserver#")],
+                [("origin", "http://test\tserver")],
                 [("origin", "http://testserver"), ("origin", "https://attacker.example")],
             ]
             for headers in invalid_headers:
@@ -789,6 +813,25 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             logout = await self.client.post("/api/v1/auth/logout")
             self.assertEqual((logout.status_code, logout.content), (204, b""))
             self.assertEqual((await self.client.get("/api/v1/me")).status_code, 401)
+
+    async def test_origin_uses_one_valid_host_and_normalizes_default_ports(self) -> None:
+        path = "/api/v1/auth/logout"
+        for host in ("testserver?", "testserver#", "testserver/", "[bad"):
+            with self.subTest(host=host):
+                response = await self.client.post(path, headers={"host": host})
+                self.assertEqual(response.status_code, 403)
+                assert_error_envelope(self, response, "CSRF_VALIDATION_FAILED")
+                self.assertNotIn("set-cookie", response.headers)
+        duplicate = await self.client.post(path, headers=[("host", "testserver")] * 2)
+        self.assertEqual(duplicate.status_code, 403)
+        for base, origin in (
+            ("http://testserver", "http://TESTSERVER:80"),
+            ("https://testserver", "https://testserver:443"),
+            ("https://[::1]:8080", "https://[::1]:8080"),
+        ):
+            with self.subTest(base=base):
+                response = await self.client.post(base + path, headers={"origin": origin})
+                self.assertEqual(response.status_code, 204)
 
     async def test_registration_does_not_label_unrelated_integrity_errors_as_email_conflicts(
         self,
@@ -985,7 +1028,12 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(failed.json()["error"]["code"], "INVALID_CREDENTIALS")
                 self.assertNotIn("set-cookie", failed.headers)
 
-            blocked = await self.client.post("/api/v1/auth/login", json=credentials)
+            with patch("app.api.v1.auth.password_hasher") as hasher:
+                blocked = await self.client.post(
+                    "/api/v1/auth/login",
+                    json={**credentials, "email": credentials["email"].upper()},
+                )
+                hasher.verify.assert_not_called()
             self.assertEqual(blocked.status_code, 429)
             self.assertEqual(int(blocked.headers["retry-after"]), 900)
             self.assertTrue(assert_error_envelope(self, blocked, "RATE_LIMITED")["retryable"])
@@ -1004,9 +1052,11 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(other_login.status_code, 200, other_login.text)
                 self.assertEqual((await other_client.get("/api/v1/me")).status_code, 200)
 
+            now[0] += 899.5
             still_blocked = await self.client.post("/api/v1/auth/login", json=credentials)
             self.assertEqual(still_blocked.status_code, 429)
-            now[0] += 900
+            self.assertEqual(still_blocked.headers["retry-after"], "1")
+            now[0] += 0.5
             recovered = await self.client.post("/api/v1/auth/login", json=credentials)
             self.assertEqual(recovered.status_code, 200, recovered.text)
             self.assertEqual((await self.client.get("/api/v1/me")).status_code, 200)
@@ -1018,6 +1068,31 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reset_probe.status_code, 401)
             after_success = await self.client.post("/api/v1/auth/login", json=credentials)
             self.assertEqual(after_success.status_code, 200)
+
+    async def test_login_only_charges_failed_verifications_and_resets_after_commit(self) -> None:
+        path = "/api/v1/auth/login"
+        credentials = {"email": "reset-check@example.com", "password": "local-test"}
+        wrong = {**credentials, "password": "incorrect"}
+        registered = await self.client.post("/api/v1/auth/register", json=credentials)
+        self.assertEqual(registered.status_code, 201)
+
+        def fail_commit(_session: Session) -> None:
+            raise OperationalError("commit", None, RuntimeError("offline"))
+
+        with patch("app.api.v1.auth.login_attempt_limiter", LoginAttemptLimiter(limit=2)):
+            self.assertEqual((await self.client.post(path, json=wrong)).status_code, 401)
+            event.listen(self.factory, "before_commit", fail_commit)
+            try:
+                failed = await self.client.post(path, json=credentials)
+            finally:
+                event.remove(self.factory, "before_commit", fail_commit)
+            self.assertEqual(failed.status_code, 503)
+            self.assertNotIn("set-cookie", failed.headers)
+            self.assertEqual((await self.client.post(path, json=credentials)).status_code, 200)
+            for _ in range(2):
+                self.assertEqual((await self.client.post(path, json=wrong)).status_code, 401)
+            self.assertEqual((await self.client.post(path, json=credentials)).status_code, 429)
+            self.assertEqual((await self.client.get("/api/v1/me")).status_code, 200)
 
     async def test_cookie_secure_always_policy_preserves_guest_buyer_and_admin_matrix(self) -> None:
         password = "BE011-ROLE-MATRIX-PASSWORD"

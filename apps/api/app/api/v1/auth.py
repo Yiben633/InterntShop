@@ -34,6 +34,17 @@ from app.models import User, UserSession
 from app.security import require_same_origin
 
 _ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
+_ORIGIN_DOC = {
+    "parameters": [
+        {
+            "in": "header",
+            "name": "Origin",
+            "required": True,
+            "schema": {"type": "string"},
+            "description": "One matching HTTP(S) origin. Missing or invalid values return 403.",
+        }
+    ]
+}
 profile_router = APIRouter(tags=["authentication"], responses={503: _ERROR})
 password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
@@ -148,10 +159,10 @@ class LoginRequest(_Credentials):
         return handler(value)
 
 
-def _login_attempt_key(payload: LoginRequest, request: Request) -> str:
+def _login_attempt_key(email: str, request: Request) -> str:
     """Hash normalized email and trusted client address before keeping limiter state."""
     client_host = request.client.host if request.client is not None else "unknown"
-    raw_key = f"{str(payload.email).lower()}\0{client_host}".encode("utf-8")
+    raw_key = f"{email}\0{client_host}".encode("utf-8")
     return sha256(raw_key).hexdigest()
 
 
@@ -230,6 +241,7 @@ def admin_access_check(response: Response) -> AdminAccessResponse:
 
 @router.post(
     "/register",
+    openapi_extra=_ORIGIN_DOC,
     response_model=RegistrationResponse,
     status_code=status.HTTP_201_CREATED,
     responses={
@@ -267,6 +279,7 @@ def register(
 
 @router.post(
     "/login",
+    openapi_extra=_ORIGIN_DOC,
     response_model=LoginResponse,
     responses={
         200: {"headers": _COOKIE_HEADERS},
@@ -282,7 +295,7 @@ def register(
             "headers": {
                 **REQUEST_ID_DOC,
                 "Retry-After": {
-                    "description": "Seconds until another attempt is accepted.",
+                    "description": "Seconds to wait before retrying.",
                     "schema": {"type": "integer", "minimum": 1},
                 },
             },
@@ -297,22 +310,30 @@ def login(
 ) -> LoginResponse:
     """Verify credentials and issue one database-backed session cookie."""
     cookie_secure = _session_cookie_secure(request)
-    attempt_key = _login_attempt_key(payload, request)
-    reservation, retry_after = login_attempt_limiter.reserve(attempt_key)
-    if reservation is None:
-        raise HTTPException(
-            status_code=429,
-            detail="RATE_LIMITED",
-            headers={"Retry-After": str(retry_after or 1)},
-        )
-
+    reservation = None
     try:
         with _auth_session() as session, session.begin():
-            # Use the same case conversion as the generated email_normalized key.
+            email = str(payload.email)
+            # Unicode lowercasing can differ from Python's (e.g. Greek final sigma).
+            # Keep the ASCII path free of SQL until a slot is available.
+            normalized = (
+                email.lower()
+                if email.isascii()
+                else session.execute(select(func.lower(email))).scalar_one()
+            )
+            attempt_key = _login_attempt_key(normalized, request)
+            reservation, retry_after = login_attempt_limiter.reserve(attempt_key)
+            if reservation is None:
+                raise HTTPException(
+                    status_code=429,
+                    detail="RATE_LIMITED",
+                    headers={"Retry-After": str(retry_after or 1)},
+                )
+
             db_time = func.statement_timestamp(type_=DateTime(timezone=True)).label("db_time")
             account = session.execute(
                 select(User.id, User.password_hash, db_time).where(
-                    User.email_normalized == func.lower(str(payload.email))
+                    User.email_normalized == func.lower(email)
                 )
             ).one_or_none()
             stored_hash = account.password_hash if account else None
@@ -333,14 +354,12 @@ def login(
                     id=session_id, user_id=account.id, expires_at=account.db_time + SESSION_LIFETIME
                 )
             )
-    except HTTPException as exception:
-        if exception.status_code == 401:
-            login_attempt_limiter.record_failure(attempt_key, reservation)
-        else:
-            login_attempt_limiter.release(attempt_key, reservation)
-        raise
-    except BaseException:
-        login_attempt_limiter.release(attempt_key, reservation)
+    except BaseException as exception:
+        if reservation is not None:
+            if isinstance(exception, HTTPException) and exception.status_code == 401:
+                login_attempt_limiter.record_failure(attempt_key, reservation)
+            else:
+                login_attempt_limiter.release(attempt_key, reservation)
         raise
 
     login_attempt_limiter.record_success(attempt_key, reservation)
@@ -362,7 +381,7 @@ def login(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     responses={204: {"headers": _COOKIE_HEADERS}},
-    openapi_extra={"security": [{}]},
+    openapi_extra={**_ORIGIN_DOC, "security": [{}]},
     summary="Revoke the current session and clear its cookie",
 )
 def logout(

@@ -606,6 +606,11 @@ class DatabaseReview(unittest.TestCase):
                     await no_origin.post(
                         "/api/v1/auth/register",
                         json=credentials,
+                        headers={"origin": "http://testserver?"},
+                    ),
+                    await no_origin.post(
+                        "/api/v1/auth/register",
+                        json=credentials,
                         headers={"origin": "https://attacker.example"},
                     ),
                 ):
@@ -622,6 +627,11 @@ class DatabaseReview(unittest.TestCase):
                 self.assertEqual(created.status_code, 201, created.text)
                 for response in (
                     await no_origin.post("/api/v1/auth/login", json=credentials),
+                    await no_origin.post(
+                        "/api/v1/auth/login",
+                        json=credentials,
+                        headers={"origin": "http://testserver#"},
+                    ),
                     await no_origin.post(
                         "/api/v1/auth/login",
                         json=credentials,
@@ -643,6 +653,9 @@ class DatabaseReview(unittest.TestCase):
                 cookie_header = {"cookie": f"{SESSION_COOKIE_NAME}={session_id}"}
                 denied_logouts = (
                     await no_origin.post("/api/v1/auth/logout", headers=cookie_header),
+                    await no_origin.post(
+                        "/api/v1/auth/logout", headers={**cookie_header, "origin": "http://testserver:"}
+                    ),
                     await no_origin.post(
                         "/api/v1/auth/logout",
                         headers={**cookie_header, "origin": "https://attacker.example"},
@@ -719,6 +732,36 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(credentials["email"], log.getvalue())
         self.assertNotIn(credentials["password"], log.getvalue())
 
+    def test_be013_limit_matches_database_email_normalization(self):
+        credentials = {"email": f"{uuid4().hex}AΣ@example.com", "password": "BE013-local-only"}
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            normalized = db.execute("SELECT lower(%s)", (credentials["email"],)).fetchone()[0]
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(StringIO()))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
+            ) as client:
+                created = await client.post("/api/v1/auth/register", json=credentials)
+                self.assertEqual(created.status_code, 201)
+                failed = await client.post(
+                    "/api/v1/auth/login", json={**credentials, "password": "wrong"}
+                )
+                self.assertEqual(failed.status_code, 401)
+                blocked = await client.post(
+                    "/api/v1/auth/login", json={**credentials, "email": normalized}
+                )
+                self.assertEqual(blocked.status_code, 429)
+                self.assertNotIn("set-cookie", blocked.headers)
+
+        with (
+            patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}),
+            patch("app.api.v1.auth.login_attempt_limiter", LoginAttemptLimiter(limit=1)),
+        ):
+            asyncio.run(exercise())
+
     def test_be014_admin_access_check_uses_database_role_on_postgres(self):
         password = "BE014-ROLE-MATRIX-PASSWORD"
         accounts = [
@@ -770,6 +813,17 @@ class DatabaseReview(unittest.TestCase):
                     if index == 2:
                         self.assertEqual(access.status_code, 200, access.text)
                         self.assertEqual(access.json(), {"authorized": True, "role": "admin"})
+                        with psycopg.connect(
+                            self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True
+                        ) as owner:
+                            owner.execute(
+                                "UPDATE users SET role = 'buyer' WHERE id = %s", (created[2]["id"],)
+                            )
+                        demoted = await client.get("/api/v1/admin/access-check", headers=headers)
+                        self.assertEqual(demoted.status_code, 403)
+                        self.assertEqual(demoted.json()["error"]["code"], "FORBIDDEN")
+                        current = await client.get("/api/v1/me", headers=headers)
+                        self.assertEqual(current.json()["role"], "buyer")
                     else:
                         self.assertEqual(access.status_code, 403)
                         self.assertEqual(access.json()["error"]["code"], "FORBIDDEN")
@@ -1134,6 +1188,7 @@ class DatabaseReview(unittest.TestCase):
                     await observe(503)
                     for failed in await asyncio.gather(
                         client.get("/api/v1/me"),
+                        client.get("/api/v1/admin/access-check"),
                         client.post("/api/v1/auth/logout"),
                         client.post("/api/v1/auth/login", json=credentials),
                         client.post("/api/v1/auth/register", json=credentials),
@@ -1151,6 +1206,7 @@ class DatabaseReview(unittest.TestCase):
                 await observe(200)
                 self.assertEqual(client.cookies[SESSION_COOKIE_NAME], session_id)
                 self.assertEqual((await client.get("/api/v1/me")).json()["id"], created.json()["id"])
+                self.assertEqual((await client.get("/api/v1/admin/access-check")).status_code, 403)
                 self.assertEqual((await client.post("/api/v1/auth/logout")).status_code, 204)
                 self.assertEqual((await client.get("/api/v1/me")).status_code, 401)
 

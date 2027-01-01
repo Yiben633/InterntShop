@@ -61,6 +61,34 @@ class LoginAttemptLimiterTests(unittest.TestCase):
             limiter.record_failure("concurrent-key", token)
         self.assertEqual(limiter.reserve("concurrent-key")[1], 60)
 
+    def test_capacity_preserves_live_limits_until_a_key_expires(self) -> None:
+        now = [0.0]
+        limiter = LoginAttemptLimiter(limit=1, max_keys=2, clock=lambda: now[0])
+        failed, _ = limiter.reserve("failed")
+        assert failed is not None
+        limiter.record_failure("failed", failed)
+        now[0] += 10
+        pending, _ = limiter.reserve("pending")
+        assert pending is not None
+        self.assertEqual(limiter.reserve("new"), (None, 890))
+        self.assertEqual(limiter.reserve("failed"), (None, 890))
+        self.assertIsNone(limiter.reserve("pending")[0])
+        now[0] += 890
+        self.assertIsNotNone(limiter.reserve("new")[0])
+        limiter.release("pending", pending)
+        self.assertIsNotNone(limiter.reserve("failed")[0])
+
+    def test_late_success_does_not_clear_a_new_window(self) -> None:
+        now = [0.0]
+        limiter = LoginAttemptLimiter(limit=1, window_seconds=60, clock=lambda: now[0])
+        stale, _ = limiter.reserve("buyer")
+        now[0] += 61
+        current, _ = limiter.reserve("buyer")
+        assert stale is not None and current is not None
+        limiter.record_failure("buyer", current)
+        limiter.record_success("buyer", stale)
+        self.assertEqual(limiter.reserve("buyer"), (None, 60))
+
 
 if __name__ == "__main__":
     unittest.main()
