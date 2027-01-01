@@ -110,7 +110,7 @@ class _Credentials(BaseModel):
 
 
 class RegistrationRequest(_Credentials):
-    """Registration input validated before account creation or password hashing."""
+    """Accept only public credentials; caller-selected role fields are forbidden."""
 
     @field_validator("password")
     @classmethod

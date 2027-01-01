@@ -470,6 +470,9 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             document["components"]["securitySchemes"]["SessionCookie"],
             {"type": "apiKey", "in": "cookie", "name": SESSION_COOKIE_NAME},
         )
+        registration_schema = document["components"]["schemas"]["RegistrationRequest"]
+        self.assertEqual(set(registration_schema["properties"]), {"email", "password"})
+        self.assertFalse(registration_schema["additionalProperties"])
         self.assertEqual(
             document["paths"]["/api/v1/me"]["get"]["security"], [{"SessionCookie": []}]
         )
@@ -672,6 +675,57 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
 
         with self.factory() as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+
+    async def test_be015_registration_cannot_assign_or_escalate_role(self) -> None:
+        email = "be015-role-override@example.com"
+        password = "BE015-REGISTRATION-SECRET"
+        attempted_fields = (
+            {"role": "admin"},
+            {"role": "buyer"},
+            {"is_admin": True},
+            {"permissions": ["admin"]},
+            {"ROLE": "admin"},
+        )
+        for extra in attempted_fields:
+            with self.subTest(extra=extra):
+                response = await self.client.post(
+                    "/api/v1/auth/register",
+                    json={"email": email, "password": password, **extra},
+                )
+                self.assertEqual(response.status_code, 422)
+                error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                self.assertEqual(error["fields"], [{"path": "/", "code": "INVALID_FIELD"}])
+                self.assertNotIn("set-cookie", response.headers)
+                for private in (email, password):
+                    self.assertNotIn(private, response.text + self.log_stream.getvalue())
+                with self.factory() as session:
+                    self.assertEqual(session.scalar(select(func.count()).select_from(User)), 0)
+                    self.assertEqual(
+                        session.scalar(select(func.count()).select_from(UserSession)), 0
+                    )
+
+        registered = await self.client.post(
+            "/api/v1/auth/register", json={"email": email, "password": password}
+        )
+        self.assertEqual(registered.status_code, 201, registered.text)
+        self.assertEqual(registered.json()["role"], "buyer")
+        with self.factory() as session:
+            user = session.scalar(select(User).where(User.id == UUID(registered.json()["id"])))
+            self.assertIsNotNone(user)
+            assert user is not None
+            self.assertEqual(user.role, "buyer")
+            self.assertEqual(session.scalar(select(func.count()).select_from(User)), 1)
+
+        login = await self.client.post(
+            "/api/v1/auth/login", json={"email": email, "password": password}
+        )
+        self.assertEqual(login.status_code, 200)
+        profile = await self.client.get("/api/v1/me")
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.json()["role"], "buyer")
+        admin_probe = await self.client.get("/api/v1/admin/access-check")
+        self.assertEqual(admin_probe.status_code, 403)
+        assert_error_envelope(self, admin_probe, "FORBIDDEN")
 
     async def test_auth_writes_require_one_exact_origin_before_database_changes(self) -> None:
         credentials = {"email": "csrf-check@example.com", "password": "csrf-password"}

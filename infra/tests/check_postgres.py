@@ -788,6 +788,69 @@ class DatabaseReview(unittest.TestCase):
             self.assertNotIn(account["email"], log.getvalue())
             self.assertNotIn(account["password"], log.getvalue())
 
+    def test_be015_registration_rejects_role_override_on_postgres(self):
+        credentials = {
+            "email": f"be015-{uuid4().hex}@example.com",
+            "password": "BE015-REGISTRATION-SECRET",
+        }
+        log = StringIO()
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(log))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
+            ) as client:
+                guest = await client.get("/api/v1/admin/access-check")
+                self.assertEqual(guest.status_code, 401)
+
+                attempted = await client.post(
+                    "/api/v1/auth/register", json={**credentials, "role": "admin"}
+                )
+                self.assertEqual(attempted.status_code, 422)
+                self.assertEqual(attempted.json()["error"]["code"], "VALIDATION_ERROR")
+                self.assertEqual(
+                    attempted.json()["error"]["fields"],
+                    [{"path": "/", "code": "INVALID_FIELD"}],
+                )
+                self.assertNotIn("set-cookie", attempted.headers)
+                with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT count(*) FROM users WHERE email_normalized = lower(%s)",
+                            (credentials["email"],),
+                        ).fetchone()[0],
+                        0,
+                    )
+
+                created = await client.post("/api/v1/auth/register", json=credentials)
+                self.assertEqual(created.status_code, 201, created.text)
+                self.assertEqual(created.json()["role"], "buyer")
+                login = await client.post("/api/v1/auth/login", json=credentials)
+                self.assertEqual(login.status_code, 200, login.text)
+                profile = await client.get("/api/v1/me")
+                self.assertEqual(profile.status_code, 200)
+                self.assertEqual(profile.json()["role"], "buyer")
+                denied = await client.get("/api/v1/admin/access-check")
+                self.assertEqual(denied.status_code, 403)
+                self.assertEqual(denied.json()["error"]["code"], "FORBIDDEN")
+            return UUID(created.json()["id"])
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            user_id = asyncio.run(exercise())
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            self.assertEqual(
+                db.execute("SELECT role FROM users WHERE id = %s", (user_id,)).fetchone()[0],
+                "buyer",
+            )
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM sessions WHERE user_id = %s", (user_id,)).fetchone()[0],
+                1,
+            )
+        self.assertNotIn(credentials["email"], log.getvalue())
+        self.assertNotIn(credentials["password"], log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")
