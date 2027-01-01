@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**69/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**70/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1316,13 +1316,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### UI-010 · Xóa trạng thái riêng tư khi đổi tài khoản
 
-**TODO** · M03 · Màn hình tài khoản · Điều kiện đầu vào · UI-009 DONE
+**DONE** · M03 · Người dùng nghiệm thu UI-010 ngày 2027-01-01 · Điều kiện đầu vào · UI-009 DONE
 
-- [ ] Xóa trạng thái riêng tư khi đổi tài khoản. Lưu minh chứng vào `docs/qa/S03/UI-010.md`.
-- [ ] **Đạt khi** · Đổi A sang B không hiện thoáng qua tên A.
-- [ ] **Hồi quy** · Thử quay lại trang riêng sau đăng xuất. Ghi kết quả quan sát được.
+- [x] Xóa trạng thái riêng tư khi đổi tài khoản. Lưu minh chứng vào `docs/qa/S03/UI-010.md`.
+- [x] **Đạt khi** · Đổi A sang B không hiện thoáng qua tên A.
+- [x] **Hồi quy** · Quay lại trang riêng sau đăng xuất; `/me` bị kiểm tra lại, hồ sơ B không hiện và trang yêu cầu đăng nhập.
+- [x] Người dùng đã nghiệm thu UI-010 ngày 2027-01-01.
 
-**Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Đổi A → B không hiện lại hồ sơ A; Back sau logout nhận 401; kiểm tra frontend 43/43, build và responsive đạt. PostgreSQL qua trình duyệt còn NOT RUN. Tiến độ 70/450. [UI-010](../docs/qa/S03/UI-010.md).
+**Bằng chứng** · [UI-010](../docs/qa/S03/UI-010.md) · Chromium hai tab, API fixture loopback, responsive 360/1440 px.
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.
 
 **Tích hợp tài khoản** · INT-001 đến INT-005

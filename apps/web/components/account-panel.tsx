@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { announceSessionChange, SESSION_CHANGE_STORAGE_KEY } from "@/lib/session-change";
 
 type Profile = { id: string; email: string; role: "buyer" | "admin" };
 
@@ -26,10 +27,14 @@ export function AccountPanel() {
   const [adminPending, setAdminPending] = useState(false);
   const [adminMessage, setAdminMessage] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
+  const adminRequest = useRef<AbortController | null>(null);
   const hadActiveSession = useRef(false);
 
   const showExpired = useCallback(
     (message = "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.") => {
+      adminRequest.current?.abort();
+      adminRequest.current = null;
+      setAdminPending(false);
       setProfile(null);
       setAdminMessage("");
       setMessage(message);
@@ -40,11 +45,14 @@ export function AccountPanel() {
 
   const refreshProfile = useCallback(async () => {
     activeRequest.current?.abort();
+    adminRequest.current?.abort();
+    adminRequest.current = null;
     const request = new AbortController();
     activeRequest.current = request;
     setProfile(null);
     setMessage("");
     setAdminMessage("");
+    setAdminPending(false);
     setView("checking");
     try {
       const response = await fetch("/api/v1/me", {
@@ -79,13 +87,19 @@ export function AccountPanel() {
 
   useEffect(() => {
     const revalidate = () => void refreshProfile();
+    const handleSessionChange = (event: StorageEvent) => {
+      if (event.key === SESSION_CHANGE_STORAGE_KEY) revalidate();
+    };
     void refreshProfile();
     window.addEventListener("pageshow", revalidate);
     window.addEventListener("popstate", revalidate);
+    window.addEventListener("storage", handleSessionChange);
     return () => {
       activeRequest.current?.abort();
+      adminRequest.current?.abort();
       window.removeEventListener("pageshow", revalidate);
       window.removeEventListener("popstate", revalidate);
+      window.removeEventListener("storage", handleSessionChange);
     };
   }, [refreshProfile]);
 
@@ -108,6 +122,7 @@ export function AccountPanel() {
         setMessage("Chưa thể đăng xuất. Hồ sơ vẫn được giữ; hãy thử lại.");
         return;
       }
+      announceSessionChange();
       setProfile(null);
       setView("checking");
       router.push("/login?next=%2Faccount");
@@ -119,11 +134,19 @@ export function AccountPanel() {
   }
 
   async function checkAdminAccess() {
+    adminRequest.current?.abort();
+    const request = new AbortController();
+    adminRequest.current = request;
     setAdminPending(true);
     setAdminMessage("");
     try {
-      const response = await fetch("/api/v1/admin/access-check", { cache: "no-store" });
+      const response = await fetch("/api/v1/admin/access-check", {
+        cache: "no-store",
+        signal: request.signal,
+      });
+      if (adminRequest.current !== request || request.signal.aborted) return;
       const payload: unknown = await response.json().catch(() => null);
+      if (adminRequest.current !== request || request.signal.aborted) return;
       if (
         response.status === 200 &&
         typeof payload === "object" &&
@@ -140,9 +163,14 @@ export function AccountPanel() {
         setAdminMessage("Quyền quản trị chưa được xác nhận.");
       }
     } catch {
-      setAdminMessage("Không kết nối được dịch vụ quản trị.");
+      if (adminRequest.current === request && !request.signal.aborted) {
+        setAdminMessage("Không kết nối được dịch vụ quản trị.");
+      }
     } finally {
-      setAdminPending(false);
+      if (adminRequest.current === request) {
+        adminRequest.current = null;
+        setAdminPending(false);
+      }
     }
   }
 

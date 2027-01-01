@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
+import { announceSessionChange } from "@/lib/session-change";
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -61,6 +62,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         setStatus("Phản hồi đăng nhập không hợp lệ. Hãy thử lại.");
         return;
       }
+      announceSessionChange();
       window.location.assign(redirectTo);
     } catch {
       setStatus("Không kết nối được dịch vụ. Email và mật khẩu vẫn được giữ để bạn thử lại.");
