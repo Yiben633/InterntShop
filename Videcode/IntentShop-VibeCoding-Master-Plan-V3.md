@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**73/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**74/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1380,13 +1380,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### INT-004 · Kiểm tra phiên bị thu hồi khi tab cũ còn mở
 
-**TODO** · M03 · Tích hợp tài khoản · Điều kiện đầu vào · INT-003 DONE
+**DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-003 DONE
 
-- [ ] Kiểm tra phiên bị thu hồi khi tab cũ còn mở. Lưu minh chứng vào `docs/qa/S03/INT-004.md`.
-- [ ] **Đạt khi** · Mở lại hồ sơ yêu cầu đăng nhập, không hiện dữ liệu cũ.
-- [ ] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Kiểm tra phiên bị thu hồi khi tab cũ còn mở. Lưu minh chứng vào `docs/qa/S03/INT-004.md`.
+- [x] **Đạt khi** · Mở lại hồ sơ yêu cầu đăng nhập, không hiện dữ liệu cũ.
+- [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu INT-004 ngày 2027-01-01.
 
-**Bằng chứng** · Dấu vết theo lượt thử và kết quả đối soát. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Tab cũ không khôi phục hồ sơ sau revoke; cookie cũ nhận 401; health và guest/buyer/admin đạt. Tiến độ 74/450. [INT-004](../docs/qa/S03/INT-004.md).
+**Bằng chứng** · [INT-004](../docs/qa/S03/INT-004.md) · Chromium tab cũ qua Next/API/PostgreSQL; `/me` 401 sau revoke.
 **Nếu lỗi** · Vô hiệu hóa đường vào tính năng lỗi, dọn tài khoản thử phát sinh.
 
 <a id="int-005"></a>
