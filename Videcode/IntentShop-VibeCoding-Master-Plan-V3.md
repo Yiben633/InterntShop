@@ -1408,10 +1408,12 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 ### NT-03 · Nghiệm thu M03
 
-- [ ] Đã đối chiếu 25 thẻ từ DB-006 đến INT-005, kể cả các ca từng hoãn.
-- [ ] A đăng xuất, B đăng nhập cùng trình duyệt. Không còn dữ liệu A. Người mua không thể thao tác quản trị.
-- [ ] Ghi lỗi, lần chạy lại và kết luận theo [13 chiều](#eval). Không còn lỗi chặn trong phạm vi.
-- [ ] Bản dựng hoặc tài liệu ______ · Minh chứng ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu NT-03 ngày 2027-01-01. [Biên bản NT-03](../docs/qa/S03/NT-03.md).
+
+- [x] Đã đối chiếu đủ 25 thẻ từ DB-006 đến INT-005, kể cả ca từng hoãn. Tất cả 25 thẻ DONE, mỗi thẻ có biên bản.
+- [x] A đăng xuất, B đăng nhập cùng trình duyệt. Hai tab và cookie A cũ không hiện/đọc được dữ liệu A; buyer B không có quyền quản trị.
+- [x] Đánh giá theo [13 chiều](#eval), ghi lỗi test order DB-010, sửa và chạy lại. Không còn lỗi L0/L1 mở trong phạm vi M03.
+- [x] Bản dựng và bằng chứng · [NT-03](../docs/qa/S03/NT-03.md) · Người nghiệm thu · Người dùng · 2027-01-01 · GO.
 
 ### G03 · Kết thúc giai đoạn 03
 

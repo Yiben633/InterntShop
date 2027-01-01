@@ -1639,17 +1639,42 @@ class DatabaseReview(unittest.TestCase):
             ) as app, psycopg.connect(self.env["DATABASE_URL_" + other], autocommit=True) as peer:
                 peer_before = snapshot(peer)
                 users_before, sessions_before = snapshot(app)
+                existing_roles = {row[0]: row[1] for row in users_before if row[0] in expected_roles}
+                self.assertEqual(
+                    existing_roles,
+                    {email: expected_roles[email] for email in existing_roles},
+                )
                 # Check conflicts at the first and last insert, including a case variant.
-                for address, role in (("buyer-a@intentshop.invalid", "admin"),
-                                      ("Admin@IntentShop.invalid", "buyer")):
-                    conflict = app.execute(
-                        "INSERT INTO users (email, role) VALUES (%s, %s) RETURNING id", (address, role)
-                    ).fetchone()[0]
+                for address, conflicting_role in (("buyer-a@intentshop.invalid", "admin"),
+                                                   ("Admin@IntentShop.invalid", "buyer")):
+                    existing = app.execute(
+                        "SELECT id, role FROM users WHERE email_normalized = %s", (address.lower(),)
+                    ).fetchone()
+                    if existing is None:
+                        conflict = app.execute(
+                            "INSERT INTO users (email, role) VALUES (%s, %s) RETURNING id",
+                            (address, conflicting_role),
+                        ).fetchone()[0]
+                    else:
+                        conflict = existing[0]
+                        with psycopg.connect(
+                            self.env["DATABASE_MIGRATION_URL_" + target], autocommit=True
+                        ) as owner:
+                            owner.execute(
+                                "UPDATE users SET role = %s WHERE id = %s",
+                                (conflicting_role, conflict),
+                            )
                     conflicted = snapshot(app)
                     failed = self.script("seed-identities", target.lower(), expected=1)
                     self.assertIn("role conflict or incomplete fixture", failed)
                     self.assertEqual(snapshot(app), conflicted)
-                    app.execute("DELETE FROM users WHERE id = %s", (conflict,))
+                    if existing is None:
+                        app.execute("DELETE FROM users WHERE id = %s", (conflict,))
+                    else:
+                        with psycopg.connect(
+                            self.env["DATABASE_MIGRATION_URL_" + target], autocommit=True
+                        ) as owner:
+                            owner.execute("UPDATE users SET role = %s WHERE id = %s", (existing[1], conflict))
 
                 with ThreadPoolExecutor(2) as pool:
                     runs = [pool.submit(self.script, "seed-identities", target.lower()) for _ in range(2)]
@@ -1658,11 +1683,18 @@ class DatabaseReview(unittest.TestCase):
 
                 users, sessions = snapshot(app)
                 self.assertEqual(sessions, sessions_before)
-                self.assertEqual(len(users), len(users_before) + 3)
+                missing_before = set(expected_roles) - set(existing_roles)
+                self.assertEqual(len(users), len(users_before) + len(missing_before))
                 self.assertTrue(set(users_before).issubset(users))
                 created = set(users) - set(users_before)
-                self.assertEqual({row[0]: row[1] for row in created}, expected_roles)
-                buyer_id = next(row[2] for row in created if row[0] == "buyer-a@intentshop.invalid")
+                self.assertEqual(
+                    {row[0]: row[1] for row in created},
+                    {email: expected_roles[email] for email in missing_before},
+                )
+                self.assertEqual(
+                    {row[0]: row[1] for row in users if row[0] in expected_roles}, expected_roles
+                )
+                buyer_id = next(row[2] for row in users if row[0] == "buyer-a@intentshop.invalid")
                 app.execute(
                     "INSERT INTO sessions (user_id, expires_at, revoked_at) VALUES "
                     "(%s, now() + interval '1 day', NULL), (%s, now(), NULL), "
@@ -1680,7 +1712,9 @@ class DatabaseReview(unittest.TestCase):
                 self.assertEqual(preserved_sessions, before_repeat[1])
                 self.assertEqual([row for row in refilled if row[0] != "buyer-b@intentshop.invalid"],
                                  [row for row in users if row[0] != "buyer-b@intentshop.invalid"])
-                self.assertEqual({row[0]: row[1] for row in set(refilled) - set(users_before)}, expected_roles)
+                self.assertEqual(
+                    {row[0]: row[1] for row in refilled if row[0] in expected_roles}, expected_roles
+                )
                 self.assertEqual(snapshot(peer), peer_before)
                 self.migrate(target, command.check)
 
