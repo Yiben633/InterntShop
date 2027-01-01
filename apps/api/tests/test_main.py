@@ -484,6 +484,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/auth/login",
                 "/api/v1/auth/logout",
                 "/api/v1/me",
+                "/api/v1/admin/access-check",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
@@ -505,6 +506,11 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("Set-Cookie", responses["204"]["headers"])
             elif path.endswith("/me"):
                 self.assertEqual(set(responses), {"200", "401", "500", "503"})
+            elif path.endswith("/admin/access-check"):
+                self.assertEqual(set(responses), {"200", "401", "403", "500", "503"})
+                self.assertEqual(
+                    document["paths"][path]["get"]["security"], [{"SessionCookie": []}]
+                )
             else:
                 self.assertEqual(
                     set(responses),
@@ -1146,6 +1152,86 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 "role": "admin",
             },
         )
+
+    async def test_admin_access_check_uses_active_database_role(self) -> None:
+        path = "/api/v1/admin/access-check"
+        guest = await self.client.get(path)
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, "not-a-session-uuid")
+        malformed = await self.client.get(path)
+        self.assertEqual(malformed.status_code, 401)
+        assert_error_envelope(self, malformed, "UNAUTHENTICATED")
+
+        now = datetime.now(timezone.utc)
+        accounts = [
+            (uuid4(), "be014-buyer-a@example.com", "buyer", uuid4()),
+            (uuid4(), "be014-buyer-b@example.com", "buyer", uuid4()),
+            (uuid4(), "be014-admin@example.com", "admin", uuid4()),
+        ]
+        expired_id = uuid4()
+        revoked_id = uuid4()
+        with self.factory() as session:
+            session.add_all(
+                [
+                    User(id=user_id, email=email, role=role)
+                    for user_id, email, role, _session_id in accounts
+                ]
+            )
+            session.add_all(
+                [
+                    UserSession(
+                        id=session_id,
+                        user_id=user_id,
+                        expires_at=now + timedelta(hours=1),
+                    )
+                    for user_id, _email, _role, session_id in accounts
+                ]
+                + [
+                    UserSession(
+                        id=expired_id,
+                        user_id=accounts[2][0],
+                        expires_at=now - timedelta(seconds=1),
+                    ),
+                    UserSession(
+                        id=revoked_id,
+                        user_id=accounts[2][0],
+                        expires_at=now + timedelta(hours=1),
+                        revoked_at=now,
+                    ),
+                ]
+            )
+            session.commit()
+
+        for session_id in (expired_id, revoked_id):
+            self.client.cookies.set(SESSION_COOKIE_NAME, str(session_id))
+            inactive = await self.client.get(path)
+            self.assertEqual(inactive.status_code, 401)
+            assert_error_envelope(self, inactive, "UNAUTHENTICATED")
+
+        for user_id, email, role, session_id in accounts:
+            with self.subTest(role=role, email=email):
+                headers = {
+                    "cookie": f"{SESSION_COOKIE_NAME}={session_id}",
+                    "x-user-role": "admin",
+                }
+                profile = await self.client.get("/api/v1/me", headers=headers)
+                self.assertEqual(profile.status_code, 200)
+                self.assertEqual(profile.json(), {"id": str(user_id), "email": email, "role": role})
+
+                access = await self.client.get(path, headers=headers)
+                if role == "admin":
+                    self.assertEqual(access.status_code, 200, access.text)
+                    self.assertEqual(access.json(), {"authorized": True, "role": "admin"})
+                    self.assertEqual(access.headers["cache-control"], "no-store")
+                else:
+                    self.assertEqual(access.status_code, 403)
+                    error = assert_error_envelope(self, access, "FORBIDDEN")
+                    self.assertFalse(error["retryable"])
+                    self.assertEqual(error["message"], "The request is not permitted.")
+
+        self.assertNotIn("be014-", self.log_stream.getvalue())
 
     async def test_logout_revokes_session_clears_cookie_and_is_idempotent(self) -> None:
         registration = await self.client.post(

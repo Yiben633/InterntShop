@@ -171,6 +171,63 @@ class ProfileResponse(BaseModel):
     role: Literal["buyer", "admin"]
 
 
+class AdminAccessResponse(BaseModel):
+    """Minimal response for the protected administration access check."""
+
+    authorized: Literal[True]
+    role: Literal["admin"]
+
+
+def _active_profile(
+    session_id: Annotated[UUID | None, Depends(_session_id)],
+) -> ProfileResponse:
+    """Load the caller's active database-backed identity from the session cookie."""
+    if session_id is None:
+        raise HTTPException(status_code=401)
+    with _auth_session() as session:
+        user = session.execute(
+            select(User.id, User.email, User.role)
+            .join(UserSession, UserSession.user_id == User.id)
+            .where(
+                UserSession.id == session_id,
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > func.statement_timestamp(),
+            )
+        ).one_or_none()
+    if user is None:
+        raise HTTPException(status_code=401) from None
+    return ProfileResponse.model_validate(user)
+
+
+def require_admin(
+    profile: Annotated[ProfileResponse, Depends(_active_profile)],
+) -> ProfileResponse:
+    """Require the active database identity to have the administrator role."""
+    if profile.role != "admin":
+        raise HTTPException(status_code=403)
+    return profile
+
+
+admin_router = APIRouter(
+    prefix="/admin",
+    tags=["administration"],
+    dependencies=[Depends(require_admin)],
+    responses={401: _ERROR, 403: _ERROR, 503: _ERROR},
+)
+
+
+@admin_router.get(
+    "/access-check",
+    response_model=AdminAccessResponse,
+    responses={200: {"headers": REQUEST_ID_DOC}},
+    summary="Confirm that the current session has administrator access",
+)
+def admin_access_check(response: Response) -> AdminAccessResponse:
+    """Expose a minimal protected probe for role checks until admin resources exist."""
+    response.headers["Cache-Control"] = "no-store"
+    return AdminAccessResponse(authorized=True, role="admin")
+
+
 @router.post(
     "/register",
     response_model=RegistrationResponse,
@@ -352,23 +409,8 @@ def logout(
 )
 def me(
     response: Response,
-    session_id: Annotated[UUID | None, Depends(_session_id)],
+    profile: Annotated[ProfileResponse, Depends(_active_profile)],
 ) -> ProfileResponse:
     """Return a minimal profile only when its cookie identifies an active session."""
-    if session_id is None:
-        raise HTTPException(status_code=401)
-    with _auth_session() as session:
-        user = session.execute(
-            select(User.id, User.email, User.role)
-            .join(UserSession, UserSession.user_id == User.id)
-            .where(
-                UserSession.id == session_id,
-                UserSession.revoked_at.is_(None),
-                UserSession.expires_at > func.statement_timestamp(),
-            )
-        ).one_or_none()
-    if user is None:
-        raise HTTPException(status_code=401) from None
-
     response.headers["Cache-Control"] = "no-store"
-    return ProfileResponse.model_validate(user)
+    return profile

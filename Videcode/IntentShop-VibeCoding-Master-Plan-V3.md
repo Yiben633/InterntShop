@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**63/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**64/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1215,13 +1215,16 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-014 · Tạo kiểm tra vai trò quản trị
 
-**TODO** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-013 DONE
+**DONE** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-013 DONE
 
-- [ ] Tạo kiểm tra vai trò quản trị. Lưu minh chứng vào `docs/qa/S03/BE-014.md`.
-- [ ] **Đạt khi** · Người mua đăng nhập vẫn nhận 403 tại API quản trị thử.
-- [ ] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Tạo kiểm tra vai trò quản trị. Lưu minh chứng vào [BE-014](../docs/qa/S03/BE-014.md).
+- [x] **Đạt khi** · Người mua đăng nhập vẫn nhận 403 tại API quản trị thử.
+- [x] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-014 ngày 2027-01-01.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · API 57/57; hạ tầng 21/21; demo ngoại tuyến 34/34; Phase 1 24/24; Uvicorn CLI 4/4 và app dựng sẵn 6/6; Ruff, mypy, traceability và split self-test đạt. PostgreSQL NOT RUN vì Docker Engine không có named pipe `dockerDesktopLinuxEngine`; ngoại lệ được ghi rõ. Tiến độ 64/450. [BE-014](../docs/qa/S03/BE-014.md).
+
 **Nếu lỗi** · Đưa chính sách về bản giới hạn quyền đã duyệt.
 
 <a id="be-015"></a>
@@ -6791,7 +6794,7 @@ Giữ thông tin giao nhận trong phạm vi đơn, chỉ cho vai trò cần x�
 | Công khai | POST /auth/register, POST /auth/login | 201 người mua mới hoặc 200 và cookie phiên |
 | Có phiên | GET /me, POST /auth/logout | 200 hồ sơ tối thiểu, 204 thu hồi |
 | Công khai | GET /products, GET /products/{sku} | Tìm từ khóa, bộ lọc, phân trang, chi tiết hàng đang bán |
-| Admin | GET /admin/products, POST /admin/products, PATCH /admin/products/{sku} | Danh sách, tạo nháp, sửa giá, thông số hoặc trạng thái theo version |
+| Admin | GET /admin/access-check, GET /admin/products, POST /admin/products, PATCH /admin/products/{sku} | Probe quyền admin, danh sách, tạo nháp, sửa giá, thông số hoặc trạng thái theo version |
 | Admin | GET /admin/inventory/{sku}, POST /admin/inventory/{sku}/adjustments | Số dư, lịch sử, dòng tăng giảm có lý do và khóa chống lặp |
 | Người mua | POST /conversations, GET /conversations, GET /conversations/{id} | Tạo, liệt kê và đọc phiên riêng |
 | Chủ phiên | POST /conversations/{id}/messages | client_message_id, text, expected_version. 200 kèm ý định hoặc 202 đang xử lý, đọc lại phiên để xem trạng thái |

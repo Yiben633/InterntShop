@@ -50,7 +50,10 @@ Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`; chính sách coo
 | `POST /auth/register` | 201 với `id`, `email`, `role=buyer`, `created_at` | 409 `EMAIL_EXISTS` khi trùng khóa email, 422 khi sai dữ liệu |
 | `POST /auth/login` | 200 với `{"authenticated":true}` và cookie phiên mới | 401 `INVALID_CREDENTIALS` cho email lạ, sai mật khẩu hoặc thiếu hash hợp lệ; 422 khi sai dữ liệu; 429 `RATE_LIMITED` sau ngưỡng thử sai |
 | `GET /me` | 200 với đúng `id`, `email`, `role` của chủ phiên | 401 `UNAUTHENTICATED` khi thiếu cookie, cookie sai định dạng hoặc phiên không còn hiệu lực |
+| `GET /admin/access-check` | 200 `{"authorized":true,"role":"admin"}` với session admin còn hiệu lực | 401 `UNAUTHENTICATED` nếu không có session hợp lệ; 403 `FORBIDDEN` với buyer |
 | `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
+
+Admin access check lấy role từ session đang hiệu lực trong DB. Header hoặc field role do client gửi không cấp quyền. Guest và session thiếu, sai định dạng, hết hạn hoặc bị thu hồi nhận 401; buyer nhận 403; admin nhận 200. Các route quản trị tiếp theo cần dùng `require_admin` hoặc `admin_router` trước khi đọc hay thay đổi dữ liệu quản trị.
 
 Đăng ký và đăng nhập chỉ nhận `email` và `password`. Gửi một địa chỉ email trực tiếp, bỏ tên hiển thị. Mật khẩu phải mã hóa được bằng UTF-8. Đăng ký từ chối chuỗi rỗng hoặc toàn khoảng trắng và giữ nguyên khoảng trắng trong mật khẩu hợp lệ. Server băm bằng Argon2id. Đăng nhập so khớp bằng `lower()` của DB, cùng quy tắc với `users.email_normalized`. Các danh tính mẫu DB-010 trên miền `intentshop.invalid` được nhận diện khi đăng nhập nhưng chưa có mật khẩu và không thể đăng ký trên miền này.
 

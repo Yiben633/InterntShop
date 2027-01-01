@@ -719,6 +719,75 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(credentials["email"], log.getvalue())
         self.assertNotIn(credentials["password"], log.getvalue())
 
+    def test_be014_admin_access_check_uses_database_role_on_postgres(self):
+        password = "BE014-ROLE-MATRIX-PASSWORD"
+        accounts = [
+            {"email": f"be014-buyer-a-{uuid4().hex}@example.com", "password": password},
+            {"email": f"be014-buyer-b-{uuid4().hex}@example.com", "password": password},
+            {"email": f"be014-admin-{uuid4().hex}@example.com", "password": password},
+        ]
+        log = StringIO()
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(log))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
+            ) as client:
+                guest = await client.get("/api/v1/admin/access-check")
+                self.assertEqual(guest.status_code, 401)
+                self.assertEqual(guest.json()["error"]["code"], "UNAUTHENTICATED")
+
+                created = []
+                for account in accounts:
+                    response = await client.post("/api/v1/auth/register", json=account)
+                    self.assertEqual(response.status_code, 201, response.text)
+                    created.append(response.json())
+
+                with psycopg.connect(
+                    self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True
+                ) as owner:
+                    owner.execute(
+                        "UPDATE users SET role = 'admin' WHERE id = %s", (created[2]["id"],)
+                    )
+
+                for index, (account, expected_role) in enumerate(
+                    zip(accounts, ("buyer", "buyer", "admin"), strict=True)
+                ):
+                    login = await client.post("/api/v1/auth/login", json=account)
+                    self.assertEqual(login.status_code, 200, login.text)
+                    session_id = login.cookies[SESSION_COOKIE_NAME]
+                    headers = {
+                        "cookie": f"{SESSION_COOKIE_NAME}={session_id}",
+                        "x-user-role": "admin",
+                    }
+                    profile = await client.get("/api/v1/me", headers=headers)
+                    self.assertEqual(profile.status_code, 200, profile.text)
+                    self.assertEqual(profile.json()["role"], expected_role)
+
+                    access = await client.get("/api/v1/admin/access-check", headers=headers)
+                    if index == 2:
+                        self.assertEqual(access.status_code, 200, access.text)
+                        self.assertEqual(access.json(), {"authorized": True, "role": "admin"})
+                    else:
+                        self.assertEqual(access.status_code, 403)
+                        self.assertEqual(access.json()["error"]["code"], "FORBIDDEN")
+            return [UUID(entry["id"]) for entry in created]
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            user_ids = asyncio.run(exercise())
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(*) FROM sessions WHERE user_id = ANY(%s)", (user_ids,)
+                ).fetchone()[0],
+                3,
+            )
+        for account in accounts:
+            self.assertNotIn(account["email"], log.getvalue())
+            self.assertNotIn(account["password"], log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")
