@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**71/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**72/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1350,13 +1350,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### INT-002 · Thử hai đăng ký cùng email đồng thời
 
-**TODO** · M03 · Tích hợp tài khoản · Điều kiện đầu vào · INT-001 DONE
+**DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-001 DONE
 
-- [ ] Thử hai đăng ký cùng email đồng thời. Lưu minh chứng vào `docs/qa/S03/INT-002.md`.
-- [ ] **Đạt khi** · Chỉ có một bản ghi người dùng.
-- [ ] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Thử hai đăng ký cùng email đồng thời. Lưu minh chứng vào `docs/qa/S03/INT-002.md`.
+- [x] **Đạt khi** · Chỉ có một bản ghi người dùng.
+- [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu INT-002 ngày 2027-01-01.
 
-**Bằng chứng** · Dấu vết theo lượt thử và kết quả đối soát. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Hai request đồng thời trả 201/409 và chỉ tạo một user; regression live/ready, guest/buyer/admin đạt. Tiến độ 72/450. [INT-002](../docs/qa/S03/INT-002.md).
+**Bằng chứng** · [INT-002](../docs/qa/S03/INT-002.md) · PostgreSQL 17.12 · 4/4 ca tích hợp đạt.
 **Nếu lỗi** · Vô hiệu hóa đường vào tính năng lỗi, dọn tài khoản thử phát sinh.
 
 <a id="int-003"></a>
