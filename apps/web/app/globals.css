@@ -350,6 +350,75 @@ h1 {
   background: #fff6f3;
 }
 
+.account-profile {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.profile-details {
+  display: grid;
+  margin: 0;
+}
+
+.profile-details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  padding: 0.8rem 0;
+}
+
+.profile-details dt {
+  color: var(--muted);
+}
+
+.profile-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.account-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+
+.account-menu-link,
+.account-menu-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.55rem 0.8rem;
+  color: var(--green-dark);
+  background: #f6faf7;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.account-menu-button {
+  cursor: pointer;
+}
+
+.account-menu-link:hover,
+.account-menu-button:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--mint);
+}
+
+.account-menu-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .db-readiness {
   margin-top: 0.9rem;
   overflow-wrap: anywhere;

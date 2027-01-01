@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**67/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**68/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1256,9 +1256,9 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 - [x] **Đạt khi** · Lỗi email không xóa các trường hợp lệ khác.
 - [x] **Hồi quy** · Phiên riêng: đăng nhập, GET `/me` trả 200, logout trả 204; GET `/me` và cookie cũ đều nhận 401 sau logout, không trả hồ sơ. Lưu kết quả vào `docs/qa/S03/UI-006.md`.
 
-**Giới hạn hồi quy giao diện** · NOT RUN · Chưa có màn đăng nhập, đăng xuất hoặc route hồ sơ trên web; lịch sử Back/BFCache của trang riêng cần chạy sau UI-007/UI-008.
+**Hồi quy bổ sung sau UI-008** · PASS · Chromium đăng nhập buyer, mở `/account`, đăng xuất rồi nhấn Back. `/me` được gọi lại, trả 401 và trang chuyển về login; email buyer không hiện lại. [Biên bản UI-008](../docs/qa/S03/UI-008.md).
 
-**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Hồi quy API phiên riêng đạt; giới hạn Back/BFCache trên giao diện được ghi rõ trong [UI-006](../docs/qa/S03/UI-006.md). Tiến độ 66/450.
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Hồi quy API và Back/BFCache trên giao diện đều đạt; kết quả bổ sung ghi trong [UI-008](../docs/qa/S03/UI-008.md). Tiến độ 66/450.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.
@@ -1273,9 +1273,9 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 - [x] **Đạt khi** · Địa chỉ chuyển hướng bên ngoài không được chấp nhận.
 - [x] **Hồi quy** · Login → GET `/me` 200 → logout → GET `/me` 401; cookie phiên cũ cũng nhận 401. Ghi kết quả vào `docs/qa/S03/UI-007.md`.
 
-**Giới hạn hồi quy giao diện** · NOT RUN · Web chưa có route hồ sơ riêng; Back/BFCache trên trang riêng cần chạy sau UI-008. API phiên và cookie cũ đã được kiểm tra.
+**Hồi quy bổ sung sau UI-008** · PASS · Chromium về lại `/account` sau logout; phiên bị kiểm tra lại, `/me` 401 và email cũ không hiện. [Biên bản UI-008](../docs/qa/S03/UI-008.md).
 
-**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Kiểm tra chuyển hướng ngoài và hồi quy phiên API đạt; Back/BFCache ghi NOT RUN đến khi UI-008 có route hồ sơ. Tiến độ 67/450.
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Chuyển hướng ngoài và hồi quy phiên API đạt; kiểm tra Back/BFCache bổ sung sau UI-008 cũng đạt. Tiến độ 67/450.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.
@@ -1284,11 +1284,13 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### UI-008 · Hiện hồ sơ và menu theo vai trò
 
-**TODO** · M03 · Màn hình tài khoản · Điều kiện đầu vào · UI-007 DONE
+**DONE** · M03 · Người dùng nghiệm thu UI-008 ngày 2027-01-01 · Điều kiện đầu vào · UI-007 DONE
 
-- [ ] Hiện hồ sơ và menu theo vai trò. Lưu minh chứng vào `docs/qa/S03/UI-008.md`.
-- [ ] **Đạt khi** · Người mua không có thao tác quản trị.
-- [ ] **Hồi quy** · Thử quay lại trang riêng sau đăng xuất. Ghi kết quả quan sát được.
+- [x] Hiện hồ sơ và menu theo vai trò. Lưu minh chứng vào `docs/qa/S03/UI-008.md`.
+- [x] **Đạt khi** · Người mua không có thao tác quản trị.
+- [x] **Hồi quy** · Đăng xuất rồi Back về `/account`; phiên được kiểm tra lại, 401 chuyển về login và hồ sơ buyer không hiện lại.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Buyer không có thao tác quản trị; admin được backend xác nhận. Back sau logout không khôi phục dữ liệu hồ sơ. PostgreSQL qua trình duyệt còn NOT RUN. Tiến độ 68/450.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.
