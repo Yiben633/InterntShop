@@ -1,7 +1,7 @@
-import { forwardRegistration } from "@/lib/registration-bridge";
+import { forwardAuthPost } from "@/lib/registration-bridge";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  return forwardRegistration(request);
+  return forwardAuthPost(request, "register");
 }

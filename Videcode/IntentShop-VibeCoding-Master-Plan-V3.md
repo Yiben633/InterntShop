@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**66/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**67/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1267,11 +1267,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### UI-007 · Làm màn đăng nhập và chuyển về trang vừa mở
 
-**TODO** · M03 · Màn hình tài khoản · Điều kiện đầu vào · UI-006 DONE
+**DONE** · M03 · Người dùng nghiệm thu UI-007 ngày 2027-01-01 · Điều kiện đầu vào · UI-006 DONE
 
-- [ ] Làm màn đăng nhập và chuyển về trang vừa mở. Lưu minh chứng vào `docs/qa/S03/UI-007.md`.
-- [ ] **Đạt khi** · Địa chỉ chuyển hướng bên ngoài không được chấp nhận.
-- [ ] **Hồi quy** · Thử quay lại trang riêng sau đăng xuất. Ghi kết quả quan sát được.
+- [x] Làm màn đăng nhập và chuyển về trang vừa mở. Lưu minh chứng vào `docs/qa/S03/UI-007.md`.
+- [x] **Đạt khi** · Địa chỉ chuyển hướng bên ngoài không được chấp nhận.
+- [x] **Hồi quy** · Login → GET `/me` 200 → logout → GET `/me` 401; cookie phiên cũ cũng nhận 401. Ghi kết quả vào `docs/qa/S03/UI-007.md`.
+
+**Giới hạn hồi quy giao diện** · NOT RUN · Web chưa có route hồ sơ riêng; Back/BFCache trên trang riêng cần chạy sau UI-008. API phiên và cookie cũ đã được kiểm tra.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Kiểm tra chuyển hướng ngoài và hồi quy phiên API đạt; Back/BFCache ghi NOT RUN đến khi UI-008 có route hồ sơ. Tiến độ 67/450.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.

@@ -1,16 +1,19 @@
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-type RegistrationBridgeOptions = {
+export type AuthBridgeOptions = {
   baseUrl?: string;
   fetcher?: typeof fetch;
 };
 
-function unavailable() {
+type AuthOperation = "login" | "register";
+
+function unavailable(operation: AuthOperation) {
+  const label = operation === "login" ? "Login" : "Registration";
   return Response.json(
     {
       error: {
         code: "SERVICE_UNAVAILABLE",
-        message: "Registration is temporarily unavailable.",
+        message: `${label} is temporarily unavailable.`,
         retryable: true,
       },
     },
@@ -18,9 +21,10 @@ function unavailable() {
   );
 }
 
-export async function forwardRegistration(
+export async function forwardAuthPost(
   request: Request,
-  options: RegistrationBridgeOptions = {},
+  operation: AuthOperation,
+  options: AuthBridgeOptions = {},
 ): Promise<Response> {
   const host = request.headers.get("host");
   if (
@@ -38,7 +42,7 @@ export async function forwardRegistration(
   let endpoint: URL;
   try {
     const configured = options.baseUrl ?? process.env.INTENTSHOP_API_BASE_URL;
-    if (!configured) return unavailable();
+    if (!configured) return unavailable(operation);
     const base = new URL(configured);
     if (
       base.protocol !== "http:" ||
@@ -46,11 +50,11 @@ export async function forwardRegistration(
       base.username ||
       base.password
     ) {
-      return unavailable();
+      return unavailable(operation);
     }
-    endpoint = new URL("/api/v1/auth/register", base);
+    endpoint = new URL(`/api/v1/auth/${operation}`, base);
   } catch {
-    return unavailable();
+    return unavailable(operation);
   }
 
   let body: string;
@@ -83,10 +87,20 @@ export async function forwardRegistration(
     const requestId = response.headers.get("x-request-id");
     if (contentType?.startsWith("application/json")) headers.set("content-type", contentType);
     if (requestId && /^[0-9a-f]{32}$/i.test(requestId)) headers.set("x-request-id", requestId);
+    const sessionCookie = response.headers.get("set-cookie");
+    if (operation === "login" && sessionCookie) headers.set("set-cookie", sessionCookie);
     return new Response(response.body, { status: response.status, headers });
   } catch {
-    return unavailable();
+    return unavailable(operation);
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function forwardRegistration(request: Request, options: AuthBridgeOptions = {}) {
+  return forwardAuthPost(request, "register", options);
+}
+
+export function forwardLogin(request: Request, options: AuthBridgeOptions = {}) {
+  return forwardAuthPost(request, "login", options);
 }
