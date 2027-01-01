@@ -1417,9 +1417,12 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 ### G03 · Kết thúc giai đoạn 03
 
-- [ ] NT-03 đã được xác nhận GO, gồm kiểm tra lại phần phụ thuộc bị ảnh hưởng.
-- [ ] Phân quyền được kiểm tra tại API, kể cả khi giao diện đã ẩn nút.
-- [ ] Tồn đọng và cách xử lý ______ · Người duyệt và ngày ______ · GO / NO-GO ______
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu G03 ngày 2027-01-01. [Biên bản G03](../docs/qa/S03/G03.md).
+
+- [x] NT-03 đã được xác nhận GO; kiểm tra phụ thuộc M03 gần nhất đạt web 51/51, API 62/62, PostgreSQL 30/30 và production build.
+- [x] Phân quyền được kiểm tra trực tiếp tại API dù UI ẩn nút: buyer nhận 403, admin 200; hạ quyền admin thì request kế tiếp nhận 403.
+- [x] Tồn đọng và cách xử lý ghi trong [G03](../docs/qa/S03/G03.md): T29 NOT RUN được chuyển tới M13; không còn lỗi L0/L1 mở trong phạm vi G03.
+- [x] Bằng chứng · [G03](../docs/qa/S03/G03.md) · Người nghiệm thu · Người dùng · 2027-01-01 · GO.
 
 ## Giai đoạn 04 · Danh mục và tìm kiếm cơ bản
 
