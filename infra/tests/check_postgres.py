@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
+from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
 from app.models import User, UserSession
 from app.structured_logging import create_access_logger
@@ -663,6 +664,58 @@ class DatabaseReview(unittest.TestCase):
 
         with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
             asyncio.run(exercise())
+        self.assertNotIn(credentials["email"], log.getvalue())
+        self.assertNotIn(credentials["password"], log.getvalue())
+
+    def test_be013_login_attempts_return_retry_after_and_recover_on_postgres(self):
+        credentials = {"email": f"be013-{uuid4().hex}@example.com", "password": "BE013-CORRECT-PASSWORD"}
+        now = [100.0]
+        limiter = LoginAttemptLimiter(clock=lambda: now[0])
+        log = StringIO()
+
+        async def exercise():
+            api = create_app(logger=create_access_logger(log))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
+            ) as client:
+                created = await client.post("/api/v1/auth/register", json=credentials)
+                self.assertEqual(created.status_code, 201, created.text)
+                user_id = created.json()["id"]
+
+                with patch("app.api.v1.auth.login_attempt_limiter", limiter):
+                    for _ in range(5):
+                        failed = await client.post(
+                            "/api/v1/auth/login",
+                            json={"email": credentials["email"], "password": "BE013-WRONG-PASSWORD"},
+                        )
+                        self.assertEqual(failed.status_code, 401)
+                    blocked = await client.post("/api/v1/auth/login", json=credentials)
+                    self.assertEqual(blocked.status_code, 429)
+                    self.assertEqual(blocked.headers["retry-after"], "900")
+                    self.assertEqual(blocked.json()["error"]["code"], "RATE_LIMITED")
+                    self.assertTrue(blocked.json()["error"]["retryable"])
+                    self.assertNotIn("set-cookie", blocked.headers)
+                    with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                        self.assertEqual(db.execute(
+                            "SELECT count(*) FROM sessions WHERE user_id = %s", (user_id,)
+                        ).fetchone()[0], 0)
+
+                    now[0] += 900
+                    recovered = await client.post("/api/v1/auth/login", json=credentials)
+                    self.assertEqual(recovered.status_code, 200, recovered.text)
+                    profile = await client.get("/api/v1/me")
+                    self.assertEqual(profile.status_code, 200)
+                    self.assertEqual(profile.json()["email"], credentials["email"])
+            return user_id
+
+        with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+            user_id = asyncio.run(exercise())
+        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM sessions WHERE user_id = %s", (user_id,)
+            ).fetchone()[0], 1)
         self.assertNotIn(credentials["email"], log.getvalue())
         self.assertNotIn(credentials["password"], log.getvalue())
 

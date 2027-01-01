@@ -48,7 +48,7 @@ Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`; chính sách coo
 | Yêu cầu | Thành công | Lỗi thường gặp |
 |---|---|---|
 | `POST /auth/register` | 201 với `id`, `email`, `role=buyer`, `created_at` | 409 `EMAIL_EXISTS` khi trùng khóa email, 422 khi sai dữ liệu |
-| `POST /auth/login` | 200 với `{"authenticated":true}` và cookie phiên mới | 401 `INVALID_CREDENTIALS` cho email lạ, sai mật khẩu hoặc thiếu hash hợp lệ, 422 khi sai dữ liệu |
+| `POST /auth/login` | 200 với `{"authenticated":true}` và cookie phiên mới | 401 `INVALID_CREDENTIALS` cho email lạ, sai mật khẩu hoặc thiếu hash hợp lệ; 422 khi sai dữ liệu; 429 `RATE_LIMITED` sau ngưỡng thử sai |
 | `GET /me` | 200 với đúng `id`, `email`, `role` của chủ phiên | 401 `UNAUTHENTICATED` khi thiếu cookie, cookie sai định dạng hoặc phiên không còn hiệu lực |
 | `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
 
@@ -57,6 +57,8 @@ Bốn tuyến BE-006 đến BE-010 dùng tiền tố `/api/v1`; chính sách coo
 Cookie `intentshop_session` chứa UUID chuẩn do server cấp, có Path `/`, HttpOnly, SameSite=Lax và Secure khi dùng HTTPS. `INTENTSHOP_SESSION_COOKIE_SECURE=auto` (mặc định) theo scheme API nhận được; đặt `always` để bật Secure cố định khi TLS kết thúc ở reverse proxy. Chỉ nhận hai giá trị này; giá trị sai chặn login/logout trước khi thay đổi session. Cookie xóa dùng cùng chính sách. Phiên có hạn 12 giờ theo giờ DB. Đăng xuất chỉ thu hồi phiên hiện tại. Gửi lại yêu cầu, thiếu cookie, cookie sai, phiên hết hạn hoặc đã bị thu hồi đều trả 204. Phiên khác của cùng người dùng vẫn dùng được.
 
 `POST /auth/register`, `/auth/login` và `/auth/logout` yêu cầu đúng một header `Origin` khớp origin mà API nhận. Thiếu header, `null`, origin sai định dạng, nhiều giá trị hoặc origin khác trả 403 `CSRF_VALIDATION_FAILED`; route chưa băm mật khẩu, truy vấn DB hay thay đổi session. Không dùng `Referer` thay thế. Client không chạy trong trình duyệt cần gửi `Origin` đúng bằng URL API. Các router mới có thao tác thay đổi trạng thái cũng cần gắn dependency `app.security.require_same_origin`.
+
+Login giữ tối đa 5 lần xác thực sai cho cùng email và địa chỉ client trong 15 phút. Lượt tiếp theo trả 429 cùng `Retry-After`; login thành công xóa lỗi trước đó của cặp này. Bộ đếm dùng bộ nhớ trong từng process, không chia sẻ giữa nhiều worker. Khi chạy sau proxy, chỉ tin địa chỉ client từ proxy được cấu hình trong Uvicorn.
 
 Khi phụ thuộc DB bị gián đoạn, các yêu cầu cần DB nhận 503 `DEPENDENCY_UNAVAILABLE`. Kiểm tra dữ liệu và định dạng cookie diễn ra trước khi mở phiên DB. Việc cấp hoặc xóa cookie cho giao dịch ghi chỉ diễn ra sau commit.
 

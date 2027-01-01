@@ -24,6 +24,7 @@ API_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(API_ROOT))
 
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV, RegistrationRequest
+from app.login_rate_limit import LoginAttemptLimiter
 from app.main import create_app
 from app.models import Base, User, UserSession
 from app.structured_logging import create_access_logger
@@ -493,8 +494,11 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
             if path.endswith("register"):
                 self.assertEqual(set(responses), {"201", "403", "409", "422", "500", "503"})
             elif path.endswith("login"):
-                self.assertEqual(set(responses), {"200", "401", "403", "422", "500", "503"})
+                self.assertEqual(
+                    set(responses), {"200", "401", "403", "422", "429", "500", "503"}
+                )
                 self.assertIn("Set-Cookie", responses["200"]["headers"])
+                self.assertIn("Retry-After", responses["429"]["headers"])
             elif path.endswith("logout"):
                 self.assertEqual(set(responses), {"204", "403", "500", "503"})
                 self.assertNotIn("content", responses["204"])
@@ -903,6 +907,57 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 if expiry.tzinfo is None:
                     expiry = expiry.replace(tzinfo=timezone.utc)
                 self.assertGreater(expiry, datetime.now(timezone.utc))
+
+    async def test_login_rate_limiter_blocks_then_recovers_and_scopes_by_client(self) -> None:
+        now = [1_000.0]
+        limiter = LoginAttemptLimiter(clock=lambda: now[0])
+        credentials = {"email": "be013-buyer@example.com", "password": "BE013-CORRECT-PASSWORD"}
+        created = await self.client.post("/api/v1/auth/register", json=credentials)
+        self.assertEqual(created.status_code, 201)
+
+        with patch("app.api.v1.auth.login_attempt_limiter", limiter):
+            for _ in range(5):
+                failed = await self.client.post(
+                    "/api/v1/auth/login",
+                    json={"email": credentials["email"], "password": "BE013-WRONG-PASSWORD"},
+                )
+                self.assertEqual(failed.status_code, 401)
+                self.assertEqual(failed.json()["error"]["code"], "INVALID_CREDENTIALS")
+                self.assertNotIn("set-cookie", failed.headers)
+
+            blocked = await self.client.post("/api/v1/auth/login", json=credentials)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(int(blocked.headers["retry-after"]), 900)
+            self.assertTrue(assert_error_envelope(self, blocked, "RATE_LIMITED")["retryable"])
+            self.assertNotIn("set-cookie", blocked.headers)
+            with self.factory() as session:
+                self.assertEqual(
+                    session.scalar(select(func.count()).select_from(UserSession)), 0
+                )
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=self.app, client=("203.0.113.25", 4400)),
+                base_url="http://testserver",
+                headers={"origin": "http://testserver"},
+            ) as other_client:
+                other_login = await other_client.post("/api/v1/auth/login", json=credentials)
+                self.assertEqual(other_login.status_code, 200, other_login.text)
+                self.assertEqual((await other_client.get("/api/v1/me")).status_code, 200)
+
+            still_blocked = await self.client.post("/api/v1/auth/login", json=credentials)
+            self.assertEqual(still_blocked.status_code, 429)
+            now[0] += 900
+            recovered = await self.client.post("/api/v1/auth/login", json=credentials)
+            self.assertEqual(recovered.status_code, 200, recovered.text)
+            self.assertEqual((await self.client.get("/api/v1/me")).status_code, 200)
+
+            reset_probe = await self.client.post(
+                "/api/v1/auth/login",
+                json={"email": credentials["email"], "password": "BE013-WRONG-PASSWORD"},
+            )
+            self.assertEqual(reset_probe.status_code, 401)
+            after_success = await self.client.post("/api/v1/auth/login", json=credentials)
+            self.assertEqual(after_success.status_code, 200)
 
     async def test_cookie_secure_always_policy_preserves_guest_buyer_and_admin_matrix(self) -> None:
         password = "BE011-ROLE-MATRIX-PASSWORD"

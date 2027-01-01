@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**62/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**63/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1199,13 +1199,16 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### BE-013 · Giới hạn số lần đăng nhập sai
 
-**TODO** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-012 DONE
+**DONE** · M03 · Kiểm soát quyền · Điều kiện đầu vào · BE-012 DONE
 
-- [ ] Giới hạn số lần đăng nhập sai. Lưu minh chứng vào `docs/qa/S03/BE-013.md`.
-- [ ] **Đạt khi** · Sau ngưỡng thử nhận 429 và có thể thử sau thời gian chờ.
-- [ ] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Giới hạn số lần đăng nhập sai. Lưu minh chứng vào [BE-013](../docs/qa/S03/BE-013.md).
+- [x] **Đạt khi** · Sau ngưỡng thử nhận 429 và có thể thử sau thời gian chờ.
+- [x] **Hồi quy** · Chạy lại ma trận khách, A, B và admin. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-013 ngày 2027-01-01.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · API 56/56; hạ tầng 21/21; demo ngoại tuyến 34/34; Phase 1 24/24; Uvicorn CLI 4/4 và app dựng sẵn 6/6; Ruff, mypy, traceability và split self-test đạt. PostgreSQL NOT RUN vì Docker Engine không có named pipe `dockerDesktopLinuxEngine`; ngoại lệ được ghi trong biên bản. Tiến độ 63/450. [BE-013](../docs/qa/S03/BE-013.md).
+
 **Nếu lỗi** · Đưa chính sách về bản giới hạn quyền đã duyệt.
 
 <a id="be-014"></a>

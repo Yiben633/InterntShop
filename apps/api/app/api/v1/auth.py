@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.database import DatabaseConfigurationError, get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
+from app.login_rate_limit import LoginAttemptLimiter
 from app.models import User, UserSession
 from app.security import require_same_origin
 
@@ -37,6 +39,7 @@ password_hasher = PasswordHasher()
 SESSION_COOKIE_NAME = "intentshop_session"
 SESSION_LIFETIME = timedelta(hours=12)
 SESSION_COOKIE_SECURE_ENV = "INTENTSHOP_SESSION_COOKIE_SECURE"
+login_attempt_limiter = LoginAttemptLimiter()
 _SESSION_COOKIE = APIKeyCookie(
     name=SESSION_COOKIE_NAME, scheme_name="SessionCookie", auto_error=False
 )
@@ -145,6 +148,13 @@ class LoginRequest(_Credentials):
         return handler(value)
 
 
+def _login_attempt_key(payload: LoginRequest, request: Request) -> str:
+    """Hash normalized email and trusted client address before keeping limiter state."""
+    client_host = request.client.host if request.client is not None else "unknown"
+    raw_key = f"{str(payload.email).lower()}\0{client_host}".encode("utf-8")
+    return sha256(raw_key).hexdigest()
+
+
 class LoginResponse(BaseModel):
     """Minimal response; the session identifier is only sent as an HTTP cookie."""
 
@@ -209,6 +219,17 @@ def register(
             "description": "The email or password is incorrect.",
             "headers": REQUEST_ID_DOC,
         },
+        429: {
+            "model": ErrorEnvelope,
+            "description": "Too many failed login attempts for this account and client.",
+            "headers": {
+                **REQUEST_ID_DOC,
+                "Retry-After": {
+                    "description": "Seconds until another attempt is accepted.",
+                    "schema": {"type": "integer", "minimum": 1},
+                },
+            },
+        },
     },
     summary="Verify credentials and start a session",
 )
@@ -219,31 +240,53 @@ def login(
 ) -> LoginResponse:
     """Verify credentials and issue one database-backed session cookie."""
     cookie_secure = _session_cookie_secure(request)
-    with _auth_session() as session, session.begin():
-        # Use the same case conversion as the generated email_normalized key.
-        db_time = func.statement_timestamp(type_=DateTime(timezone=True)).label("db_time")
-        account = session.execute(
-            select(User.id, User.password_hash, db_time).where(
-                User.email_normalized == func.lower(str(payload.email))
-            )
-        ).one_or_none()
-        stored_hash = account.password_hash if account else None
-        try:
-            password_matches: bool = password_hasher.verify(
-                stored_hash or _DUMMY_PASSWORD_HASH, payload.password.get_secret_value()
-            )
-        except (InvalidHashError, VerificationError, UnicodeEncodeError):
-            password_matches = False
-
-        if account is None or not stored_hash or not password_matches:
-            raise HTTPException(status_code=401, detail="INVALID_CREDENTIALS")
-
-        session_id = uuid4()
-        session.add(
-            UserSession(
-                id=session_id, user_id=account.id, expires_at=account.db_time + SESSION_LIFETIME
-            )
+    attempt_key = _login_attempt_key(payload, request)
+    reservation, retry_after = login_attempt_limiter.reserve(attempt_key)
+    if reservation is None:
+        raise HTTPException(
+            status_code=429,
+            detail="RATE_LIMITED",
+            headers={"Retry-After": str(retry_after or 1)},
         )
+
+    try:
+        with _auth_session() as session, session.begin():
+            # Use the same case conversion as the generated email_normalized key.
+            db_time = func.statement_timestamp(type_=DateTime(timezone=True)).label("db_time")
+            account = session.execute(
+                select(User.id, User.password_hash, db_time).where(
+                    User.email_normalized == func.lower(str(payload.email))
+                )
+            ).one_or_none()
+            stored_hash = account.password_hash if account else None
+            try:
+                password_matches: bool = password_hasher.verify(
+                    stored_hash or _DUMMY_PASSWORD_HASH,
+                    payload.password.get_secret_value(),
+                )
+            except (InvalidHashError, VerificationError, UnicodeEncodeError):
+                password_matches = False
+
+            if account is None or not stored_hash or not password_matches:
+                raise HTTPException(status_code=401, detail="INVALID_CREDENTIALS")
+
+            session_id = uuid4()
+            session.add(
+                UserSession(
+                    id=session_id, user_id=account.id, expires_at=account.db_time + SESSION_LIFETIME
+                )
+            )
+    except HTTPException as exception:
+        if exception.status_code == 401:
+            login_attempt_limiter.record_failure(attempt_key, reservation)
+        else:
+            login_attempt_limiter.release(attempt_key, reservation)
+        raise
+    except BaseException:
+        login_attempt_limiter.release(attempt_key, reservation)
+        raise
+
+    login_attempt_limiter.record_success(attempt_key, reservation)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=str(session_id),

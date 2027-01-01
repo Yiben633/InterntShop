@@ -87,6 +87,8 @@ Mở `infra/.env` và đặt mật khẩu riêng cho admin, app và migration. �
 
 Các thao tác xác thực POST yêu cầu header `Origin` khớp origin mà API nhận. Reverse proxy phải giữ Host bên ngoài và cung cấp scheme HTTPS qua cấu hình proxy được Uvicorn tin cậy; nếu không, API có thể từ chối Origin HTTPS hợp lệ. Kiểm tra cụ thể ở [BE-012](../docs/qa/S03/BE-012.md).
 
+Giới hạn đăng nhập sai hiện nằm trong bộ nhớ của từng tiến trình API, ngưỡng 5 lần trên cặp email/địa chỉ client trong 15 phút. Mỗi worker hoặc bản sao sẽ có bộ đếm riêng; cần bộ giới hạn chia sẻ trước khi mở rộng nhiều worker/bản sao.
+
 ~~~powershell
 docker compose --env-file infra/.env -f infra/compose.yaml config --quiet
 docker compose --env-file infra/.env -f infra/compose.yaml up -d --wait
