@@ -43,6 +43,26 @@ ALEMBIC_INI = str(ROOT / "IntentShop-Gemini/alembic.ini")
 (HEAD,) = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_heads()
 
 
+def revision_is_applied(revision_id: str) -> bool:
+    revisions = ScriptDirectory.from_config(Config(ALEMBIC_INI))
+    pending = [HEAD]
+    visited = set()
+    while pending:
+        current_id = pending.pop()
+        if current_id in visited:
+            continue
+        visited.add(current_id)
+        current = revisions.get_revision(current_id)
+        if current.revision == revision_id:
+            return True
+        parents = current.down_revision
+        if isinstance(parents, str):
+            pending.append(parents)
+        elif parents:
+            pending.extend(parents)
+    return False
+
+
 def free_host_port() -> int:
     # Docker's host port 0 is reassigned on restart. Fix the chosen port for this project.
     with socket.socket() as free:
@@ -1742,16 +1762,7 @@ class DatabaseReview(unittest.TestCase):
         self.assertIn("rows match", self.script("backup-restore-test"))
 
     def test_db011_categories_require_unique_codes_and_preserve_accounts(self):
-        revisions = ScriptDirectory.from_config(Config(ALEMBIC_INI))
-        revision = revisions.get_revision(HEAD)
-        products_in_head = False
-        while revision is not None:
-            if revision.revision == "db012_products":
-                products_in_head = True
-                break
-            if revision.down_revision is None:
-                break
-            revision = revisions.get_revision(revision.down_revision)
+        products_in_head = revision_is_applied("db012_products")
         for target in ("DEV", "TEST"):
             with self.subTest(target=target):
                 url = self.env["DATABASE_URL_" + target]
@@ -1861,7 +1872,7 @@ class DatabaseReview(unittest.TestCase):
                 self.assertEqual([column.name for column in model_constraint.columns], ["code"])
 
     def test_db012_products_require_category_and_unique_sku(self):
-        self.assertEqual(HEAD, "db012_products")
+        self.assertTrue(revision_is_applied("db012_products"))
         for target in ("DEV", "TEST"):
             with self.subTest(target=target):
                 url = self.env["DATABASE_URL_" + target]
@@ -1976,6 +1987,148 @@ class DatabaseReview(unittest.TestCase):
                 self.assertEqual(
                     [column.name for column in constraints["fk_products_category_id_categories"].columns],
                     ["category_id"],
+                )
+                self.migrate(target, command.check)
+
+    def test_db013_products_reject_negative_prices_and_block_zero_price_sales(self):
+        self.assertTrue(revision_is_applied("db013_product_price_active"))
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                token = uuid4().hex
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:3], (0, 0, 0))
+                    category_id = app_connection.execute(
+                        "INSERT INTO categories (code) VALUES (%s) RETURNING id",
+                        (f"db013-laptop-{token}",),
+                    ).fetchone()[0]
+                    product_ids = []
+                    try:
+                        draft = app_connection.execute(
+                            "INSERT INTO products (category_id, sku, name) "
+                            "VALUES (%s, %s, %s) RETURNING id, price_vnd, active",
+                            (category_id, f"DB013-draft-{token}", "Unpriced draft"),
+                        ).fetchone()
+                        product_ids.append(draft[0])
+                        self.assertEqual(draft[1:], (0, False))
+                        active = app_connection.execute(
+                            "INSERT INTO products (category_id, sku, name, price_vnd, active) "
+                            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                            (category_id, f"DB013-active-{token}", "Priced product", 125000, True),
+                        ).fetchone()[0]
+                        product_ids.append(active)
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "INSERT INTO products "
+                                "(category_id, sku, name, price_vnd, active) "
+                                "VALUES (%s, %s, %s, -1, false)",
+                                (category_id, f"DB013-negative-{token}", "Negative price"),
+                            )
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "INSERT INTO products "
+                                "(category_id, sku, name, price_vnd, active) "
+                                "VALUES (%s, %s, %s, 0, true)",
+                                (category_id, f"DB013-free-active-{token}", "Free listing"),
+                            )
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "UPDATE products SET price_vnd = -1 WHERE id = %s", (active,)
+                            )
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "UPDATE products SET price_vnd = 0 WHERE id = %s", (active,)
+                            )
+                        with self.assertRaises(psycopg.errors.NotNullViolation):
+                            app_connection.execute(
+                                "UPDATE products SET price_vnd = NULL WHERE id = %s", (active,)
+                            )
+                        with self.assertRaises(psycopg.errors.NotNullViolation):
+                            app_connection.execute(
+                                "UPDATE products SET active = NULL WHERE id = %s", (active,)
+                            )
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT price_vnd, active FROM products WHERE id = %s", (active,)
+                            ).fetchone(),
+                            (125000, True),
+                        )
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT count(*) FROM products "
+                                "WHERE active AND price_vnd > 0"
+                            ).fetchone()[0],
+                            1,
+                        )
+                    finally:
+                        if product_ids:
+                            app_connection.execute(
+                                "DELETE FROM products WHERE id = ANY(%s)", (product_ids,)
+                            )
+                        app_connection.execute(
+                            "DELETE FROM categories WHERE id = %s", (category_id,)
+                        )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                    data_types = dict(
+                        app_connection.execute(
+                            "SELECT column_name, data_type FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'products' "
+                            "AND column_name IN ('price_vnd', 'active')"
+                        ).fetchall()
+                    )
+                    self.assertEqual(data_types, {"price_vnd": "bigint", "active": "boolean"})
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'products'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    checks = dict(
+                        owner.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.products'::regclass"
+                        ).fetchall()
+                    )
+                    self.assertEqual(checks["ck_products_price_vnd_nonnegative"], "c")
+                    self.assertEqual(checks["ck_products_active_requires_positive_price"], "c")
+
+                model_constraints = {
+                    constraint.name: constraint for constraint in Product.__table__.constraints
+                }
+                self.assertEqual(
+                    " ".join(
+                        str(model_constraints["ck_products_price_vnd_nonnegative"].sqltext)
+                        .lower()
+                        .split()
+                    ),
+                    "price_vnd >= 0",
+                )
+                self.assertEqual(
+                    " ".join(
+                        str(model_constraints["ck_products_active_requires_positive_price"].sqltext)
+                        .lower()
+                        .split()
+                    ),
+                    "not active or price_vnd > 0",
                 )
                 self.migrate(target, command.check)
 

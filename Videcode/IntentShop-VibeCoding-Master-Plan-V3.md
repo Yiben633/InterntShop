@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**77/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**78/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1484,13 +1484,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-013 · Thêm giá nguyên VND và dấu đang bán
 
-**TODO** · M04 · Danh mục và sản phẩm · Điều kiện đầu vào · DB-012 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-013 ngày 2027-01-01 · Điều kiện đầu vào · DB-012 DONE
 
-- [ ] Thêm giá nguyên VND và dấu đang bán. Lưu minh chứng vào `docs/qa/S04/DB-013.md`.
-- [ ] **Đạt khi** · Giá âm bị từ chối, giá 0 không được xuất bản trong P0.
-- [ ] **Hồi quy** · Đối chiếu FK và số SKU trước khi chạy seed. Ghi kết quả quan sát được.
+- [x] Thêm giá nguyên VND và dấu đang bán. Lưu minh chứng vào [DB-013](../docs/qa/S04/DB-013.md).
+- [x] **Đạt khi** · Giá âm bị từ chối; giá 0 không thể đặt đang bán trong P0.
+- [x] **Hồi quy** · FK, SKU và số dữ liệu trước/sau fixture đã đối chiếu trên DB dev và test thử; không chạy seed.
+- [x] Người dùng nghiệm thu DB-013 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db013_product_price_active`. PostgreSQL DB dev và test thử; DB-011–DB-013 3/3, toàn suite 33/33; API 63/63; Phase 1 28/28; hạ tầng 21/21; demo ngoại tuyến 34/34. Tiến độ 78/450. [DB-013](../docs/qa/S04/DB-013.md).
+**Bằng chứng** · Schema và kết quả truy vấn trước/sau trong biên bản DB-013.
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 <a id="db-014"></a>

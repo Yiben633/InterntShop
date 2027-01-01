@@ -395,6 +395,29 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('ForeignKey("categories.id", name="fk_products_category_id_categories")', model)
         self.assertIn("test_db012_products_require_category_and_unique_sku", runtime)
 
+    def test_db013_price_and_active_constraints_keep_zero_price_unpublished(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (
+            project / "migrations" / "versions" / "0009_product_price_active.py"
+        ).read_text(encoding="utf-8")
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-013.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db013_product_price_active"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db012_products"', migration)
+        self.assertIn('sa.Column("price_vnd", sa.BigInteger()', migration)
+        self.assertIn('sa.Column("active", sa.Boolean()', migration)
+        self.assertIn('"ck_products_price_vnd_nonnegative"', migration)
+        self.assertIn('"ck_products_active_requires_positive_price"', migration)
+        self.assertIn("price_vnd: Mapped[int]", model)
+        self.assertIn("active: Mapped[bool]", model)
+        self.assertIn("test_db013_products_reject_negative_prices_and_block_zero_price_sales", runtime)
+        self.assertIn("SẴN SÀNG NGHIỆM THU", evidence)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

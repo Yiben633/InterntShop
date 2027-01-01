@@ -6,6 +6,8 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     CheckConstraint,
     Computed,
     DateTime,
@@ -65,10 +67,17 @@ class Category(Base):
 
 
 class Product(Base):
-    """A catalog item identified by a unique SKU and its category."""
+    """A catalog item with an unpublished zero-price draft state."""
 
     __tablename__ = "products"
-    __table_args__ = (UniqueConstraint("sku", name="uq_products_sku"),)
+    __table_args__ = (
+        UniqueConstraint("sku", name="uq_products_sku"),
+        CheckConstraint("price_vnd >= 0", name="ck_products_price_vnd_nonnegative"),
+        CheckConstraint(
+            "NOT active OR price_vnd > 0",
+            name="ck_products_active_requires_positive_price",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
@@ -80,6 +89,12 @@ class Product(Base):
     )
     sku: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    price_vnd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
 
 class UserSession(Base):
