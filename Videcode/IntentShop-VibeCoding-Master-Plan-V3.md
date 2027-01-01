@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**72/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**73/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1365,13 +1365,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### INT-003 · Thử hai thiết bị của cùng tài khoản
 
-**TODO** · M03 · Tích hợp tài khoản · Điều kiện đầu vào · INT-002 DONE
+**DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-002 DONE
 
-- [ ] Thử hai thiết bị của cùng tài khoản. Lưu minh chứng vào `docs/qa/S03/INT-003.md`.
-- [ ] **Đạt khi** · Đăng xuất thiết bị thứ nhất giữ phiên thứ hai theo thiết kế.
-- [ ] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Thử hai thiết bị của cùng tài khoản. Lưu minh chứng vào `docs/qa/S03/INT-003.md`.
+- [x] **Đạt khi** · Đăng xuất thiết bị thứ nhất giữ phiên thứ hai theo thiết kế.
+- [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu INT-003 ngày 2027-01-01.
 
-**Bằng chứng** · Dấu vết theo lượt thử và kết quả đối soát. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Logout phiên thiết bị 1 giữ thiết bị 2; đổi phiên A → B không rò dữ liệu; health và ba vai trò đạt. Tiến độ 73/450. [INT-003](../docs/qa/S03/INT-003.md).
+**Bằng chứng** · [INT-003](../docs/qa/S03/INT-003.md) · Hai client PostgreSQL độc lập; logout một session giữ session kia.
 **Nếu lỗi** · Vô hiệu hóa đường vào tính năng lỗi, dọn tài khoản thử phát sinh.
 
 <a id="int-004"></a>
