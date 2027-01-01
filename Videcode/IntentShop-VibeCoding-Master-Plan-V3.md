@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**65/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**66/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1250,11 +1250,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### UI-006 · Tạo biểu mẫu đăng ký và lỗi theo trường
 
-**TODO** · M03 · Màn hình tài khoản · Điều kiện đầu vào · BE-015 DONE
+**DONE** · M03 · Người dùng nghiệm thu UI-006 ngày 2027-01-01 · Điều kiện đầu vào · BE-015 DONE
 
-- [ ] Tạo biểu mẫu đăng ký và lỗi theo trường. Lưu minh chứng vào `docs/qa/S03/UI-006.md`.
-- [ ] **Đạt khi** · Lỗi email không xóa các trường hợp lệ khác.
-- [ ] **Hồi quy** · Thử quay lại trang riêng sau đăng xuất. Ghi kết quả quan sát được.
+- [x] Tạo biểu mẫu đăng ký và lỗi theo trường. Lưu minh chứng vào `docs/qa/S03/UI-006.md`.
+- [x] **Đạt khi** · Lỗi email không xóa các trường hợp lệ khác.
+- [x] **Hồi quy** · Phiên riêng: đăng nhập, GET `/me` trả 200, logout trả 204; GET `/me` và cookie cũ đều nhận 401 sau logout, không trả hồ sơ. Lưu kết quả vào `docs/qa/S03/UI-006.md`.
+
+**Giới hạn hồi quy giao diện** · NOT RUN · Chưa có màn đăng nhập, đăng xuất hoặc route hồ sơ trên web; lịch sử Back/BFCache của trang riêng cần chạy sau UI-007/UI-008.
+
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Hồi quy API phiên riêng đạt; giới hạn Back/BFCache trên giao diện được ghi rõ trong [UI-006](../docs/qa/S03/UI-006.md). Tiến độ 66/450.
 
 **Bằng chứng** · Ảnh trạng thái hoặc bản ghi thao tác trên trình duyệt. Ghi người duyệt, ngày và kết luận.  
 **Nếu lỗi** · Khôi phục màn tài khoản cũ, xóa phiên thử trên thiết bị kiểm tra.

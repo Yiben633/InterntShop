@@ -31,8 +31,9 @@ export default function RootLayout({
               Intent<span>Shop</span>
             </a>
             <nav className="main-nav" aria-label="Điều hướng chính">
-              <a href="#catalog">Danh mục</a>
-              <a href="#how-it-works">Cách hoạt động</a>
+              <a href="/#catalog">Danh mục</a>
+              <a href="/#how-it-works">Cách hoạt động</a>
+              <a href="/register">Tạo tài khoản</a>
             </nav>
           </div>
         </header>
