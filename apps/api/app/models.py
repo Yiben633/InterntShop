@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Select,
     String,
+    UniqueConstraint,
     Uuid,
     func,
     select,
@@ -49,6 +50,18 @@ class User(Base):
     role: Mapped[str] = mapped_column(
         String(16), nullable=False, default="buyer", server_default=text("'buyer'")
     )
+
+
+class Category(Base):
+    """A product classification with one stable, unique code."""
+
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("code", name="uq_categories_code"),)
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class UserSession(Base):

@@ -355,6 +355,29 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("role conflict or incomplete fixture", seed)
         self.assertIn("test_db010_identity_seed_is_idempotent_and_preserves_roles_and_sessions", runtime)
 
+    def test_db011_categories_have_a_unique_revision_and_postgres_regression(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0007_categories.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(encoding="utf-8")
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-011.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db011_categories"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db010_user_password_hash"', migration)
+        self.assertIn('"categories"', migration)
+        self.assertIn('sa.UniqueConstraint("code", name="uq_categories_code")', migration)
+        self.assertIn("class Category(Base):", model)
+        self.assertIn('UniqueConstraint("code", name="uq_categories_code")', model)
+        self.assertIn(
+            "test_db011_categories_require_unique_codes_and_preserve_accounts", runtime
+        )
+        self.assertIn("uq_categories_code", evidence)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-011", evidence)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

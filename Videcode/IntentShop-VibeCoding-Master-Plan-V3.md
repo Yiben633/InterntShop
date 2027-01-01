@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**75/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**76/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1454,13 +1454,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-011 · Tạo categories với mã loại duy nhất
 
-**TODO** · M04 · Danh mục và sản phẩm · Điều kiện đầu vào · INT-005 DONE + NT-03 GO + G03 GO
+**DONE** · M04 · Người dùng đã nghiệm thu DB-011 ngày 2027-01-01 · Điều kiện đầu vào · INT-005 DONE + NT-03 GO + G03 GO
 
-- [ ] Tạo categories với mã loại duy nhất. Lưu minh chứng vào `docs/qa/S04/DB-011.md`.
-- [ ] **Đạt khi** · Hai mã loại giống nhau bị chặn.
-- [ ] **Hồi quy** · Đối chiếu FK và số SKU trước khi chạy seed. Ghi kết quả quan sát được.
+- [x] Tạo categories với mã loại duy nhất. Lưu minh chứng vào [DB-011](../docs/qa/S04/DB-011.md).
+- [x] **Đạt khi** · Hai mã loại giống nhau bị chặn, kể cả hai lệnh cùng ghi.
+- [x] **Hồi quy** · FK user/session và tổng dữ liệu không đổi; products chưa tạo tới DB-012. PostgreSQL suite 31/31.
+- [x] Người dùng nghiệm thu DB-011 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db011_categories`. PostgreSQL DB dev và test thử, ca DB-011 1/1, toàn suite 31/31. API 63/63. Ruff và mypy đạt. Tiến độ 76/450. [DB-011](../docs/qa/S04/DB-011.md).
+**Bằng chứng** · Schema và truy vấn trước/sau trong biên bản DB-011.
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 <a id="db-012"></a>

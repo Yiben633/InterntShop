@@ -34,7 +34,7 @@ from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
-from app.models import User, UserSession
+from app.models import Category, User, UserSession
 from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
@@ -1739,8 +1739,117 @@ class DatabaseReview(unittest.TestCase):
                 self.assertEqual(snapshot(app), before_repeat)
                 self.assertEqual(snapshot(peer), peer_before)
                 self.migrate(target, command.check)
-
         self.assertIn("rows match", self.script("backup-restore-test"))
+
+    def test_db011_categories_require_unique_codes_and_preserve_accounts(self):
+        self.assertEqual(HEAD, "db011_categories")
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                suffix = uuid4().hex
+                codes = (f"db011-laptop-{suffix}", f"db011-accessory-{suffix}")
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    counts_before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions), "
+                        "to_regclass('public.products') IS NOT NULL"
+                    ).fetchone()
+                    self.assertFalse(counts_before[3], "DB-011 must not create products ahead of DB-012")
+                    self.assertEqual(counts_before[0], 0)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM pg_constraint "
+                            "WHERE conrelid = 'public.sessions'::regclass AND contype = 'f'"
+                        ).fetchone()[0],
+                        1,
+                    )
+                    created = []
+                    try:
+                        for code in codes:
+                            row = app_connection.execute(
+                                "INSERT INTO categories (code) VALUES (%s) RETURNING id, code",
+                                (code,),
+                            ).fetchone()
+                            self.assertIsInstance(row[0], UUID)
+                            self.assertEqual(row[1], code)
+                            created.append(row[0])
+                        with self.assertRaises(psycopg.errors.UniqueViolation):
+                            app_connection.execute(
+                                "INSERT INTO categories (code) VALUES (%s)", (codes[0],)
+                            )
+                        with self.assertRaises(psycopg.errors.NotNullViolation):
+                            app_connection.execute("INSERT INTO categories (code) VALUES (NULL)")
+                        start_together = Barrier(2)
+
+                        def insert_same_code():
+                            with psycopg.connect(url, autocommit=True) as connection:
+                                start_together.wait(timeout=10)
+                                try:
+                                    return connection.execute(
+                                        "INSERT INTO categories (code) VALUES (%s) RETURNING id",
+                                        (f"db011-race-{suffix}",),
+                                    ).fetchone()[0]
+                                except psycopg.errors.UniqueViolation:
+                                    return None
+
+                        with ThreadPoolExecutor(2) as pool:
+                            concurrent_ids = list(pool.map(lambda _: insert_same_code(), range(2)))
+                        self.assertEqual(sum(value is not None for value in concurrent_ids), 1)
+                        created.extend(value for value in concurrent_ids if value is not None)
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT code FROM categories WHERE id = ANY(%s) ORDER BY code",
+                                (created,),
+                            ).fetchall(),
+                            [(codes[1],), (codes[0],), (f"db011-race-{suffix}",)],
+                        )
+                    finally:
+                        if created:
+                            app_connection.execute(
+                                "DELETE FROM categories WHERE id = ANY(%s)", (created,)
+                            )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions), "
+                            "to_regclass('public.products') IS NOT NULL"
+                        ).fetchone(),
+                        counts_before,
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM pg_constraint "
+                            "WHERE conrelid = 'public.sessions'::regclass AND contype = 'f'"
+                        ).fetchone()[0],
+                        1,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'categories'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    unique_constraint = owner.execute(
+                        "SELECT contype FROM pg_constraint "
+                        "WHERE conrelid = 'public.categories'::regclass "
+                        "AND conname = 'uq_categories_code'"
+                    ).fetchone()
+                    self.assertEqual(unique_constraint, ("u",))
+
+                model_constraint = next(
+                    constraint
+                    for constraint in Category.__table__.constraints
+                    if constraint.name == "uq_categories_code"
+                )
+                self.assertEqual([column.name for column in model_constraint.columns], ["code"])
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
