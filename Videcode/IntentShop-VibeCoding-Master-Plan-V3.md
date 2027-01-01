@@ -1523,6 +1523,7 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db015_product_provenance`; seeder kiểm dữ liệu và không ghi đè SKU lệch. PostgreSQL DB dev/test thử, seed 1/1, toàn suite 35/35; API 63/63; Phase 1 30/30; hạ tầng 21/21; demo ngoại tuyến 34/34. Tiến độ 80/450. [DB-015](../docs/qa/S04/DB-015.md).
 **Bằng chứng** · Seed hai lượt cho 12 SKU, provenance và nhãn tổng hợp trong biên bản DB-015.
+**Rà soát liên thẻ** · Người dùng nghiệm thu bản sửa DB-011–DB-015 ngày 2027-01-01. [Biên bản rà soát](../docs/qa/S04/REVIEW-DB-011-015.md).
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 **Thông số và tồn** · DB-016 đến DB-020

@@ -2336,6 +2336,10 @@ class DatabaseReview(unittest.TestCase):
                             "WHERE sku = %s AND source = %s",
                             (sku, SOURCE_PROVENANCE),
                         )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE products SET source = '   ' WHERE sku = %s", (sku,)
+                        )
                     original_name = next(product.name for product in products if product.sku == sku)
                     app_connection.execute(
                         "UPDATE products SET name = 'conflicting manual edit' WHERE sku = %s",

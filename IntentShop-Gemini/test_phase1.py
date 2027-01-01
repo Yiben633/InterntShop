@@ -468,7 +468,8 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("test_db015_seed_catalog_is_idempotent_and_keeps_synthetic_provenance", runtime)
         self.assertEqual(len(catalog), 12)
         self.assertTrue(all(row["source"] == "synthetic" for row in catalog))
-        self.assertIn("SẴN SÀNG NGHIỆM THU", evidence)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-015", evidence)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
