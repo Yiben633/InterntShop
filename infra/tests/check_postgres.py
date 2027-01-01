@@ -27,6 +27,7 @@ from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
@@ -2130,6 +2131,137 @@ class DatabaseReview(unittest.TestCase):
                     ),
                     "not active or price_vnd > 0",
                 )
+                self.migrate(target, command.check)
+
+    def test_db014_product_version_increments_once_and_rejects_stale_updates(self):
+        self.assertTrue(revision_is_applied("db014_product_versioning"))
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                token = uuid4().hex
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:3], (0, 0, 0))
+                    category_id = app_connection.execute(
+                        "INSERT INTO categories (code) VALUES (%s) RETURNING id",
+                        (f"db014-laptop-{token}",),
+                    ).fetchone()[0]
+                    product_id = app_connection.execute(
+                        "INSERT INTO products (category_id, sku, name, price_vnd, active) "
+                        "VALUES (%s, %s, %s, 125000, true) RETURNING id",
+                        (category_id, f"DB014-{token}", "Versioned product"),
+                    ).fetchone()[0]
+                    try:
+                        initial = app_connection.execute(
+                            "SELECT version, updated_at FROM products WHERE id = %s",
+                            (product_id,),
+                        ).fetchone()
+                        self.assertEqual(initial[0], 1)
+                        self.assertIsNotNone(initial[1].tzinfo)
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "UPDATE products SET version = 0 WHERE id = %s", (product_id,)
+                            )
+
+                        with patch.dict(
+                            os.environ,
+                            {**self.env, "INTENTSHOP_DB_TARGET": target.lower()},
+                        ), get_session_factory()() as db:
+                            product = db.get(Product, product_id)
+                            self.assertIsNotNone(product)
+                            assert product is not None
+                            self.assertEqual(product.version, 1)
+                            initial_updated_at = product.updated_at
+                            product.name = "Updated once"
+                            db.commit()
+                            db.refresh(product)
+                            self.assertEqual(product.version, 2)
+                            self.assertGreater(product.updated_at, initial_updated_at)
+                            after_single_update = product.updated_at
+
+                        with patch.dict(
+                            os.environ,
+                            {**self.env, "INTENTSHOP_DB_TARGET": target.lower()},
+                        ):
+                            factory = get_session_factory()
+                            with factory() as winner, factory() as stale:
+                                winning_product = winner.get(Product, product_id)
+                                stale_product = stale.get(Product, product_id)
+                                self.assertIsNotNone(winning_product)
+                                self.assertIsNotNone(stale_product)
+                                assert winning_product is not None and stale_product is not None
+                                self.assertEqual(
+                                    (winning_product.version, stale_product.version), (2, 2)
+                                )
+                                winning_product.price_vnd = 150000
+                                winner.commit()
+                                winner.refresh(winning_product)
+                                self.assertEqual(winning_product.version, 3)
+                                self.assertGreater(winning_product.updated_at, after_single_update)
+                                stale_product.name = "Stale overwrite"
+                                with self.assertRaises(StaleDataError):
+                                    stale.commit()
+                                stale.rollback()
+
+                        final = app_connection.execute(
+                            "SELECT name, price_vnd, version FROM products WHERE id = %s",
+                            (product_id,),
+                        ).fetchone()
+                        self.assertEqual(final, ("Updated once", 150000, 3))
+                        data_types = dict(
+                            app_connection.execute(
+                                "SELECT column_name, data_type "
+                                "FROM information_schema.columns "
+                                "WHERE table_schema = 'public' AND table_name = 'products' "
+                                "AND column_name IN ('version', 'updated_at')"
+                            ).fetchall()
+                        )
+                        self.assertEqual(
+                            data_types,
+                            {
+                                "version": "integer",
+                                "updated_at": "timestamp with time zone",
+                            },
+                        )
+                    finally:
+                        app_connection.execute(
+                            "DELETE FROM products WHERE id = %s", (product_id,)
+                        )
+                        app_connection.execute(
+                            "DELETE FROM categories WHERE id = %s", (category_id,)
+                        )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'products'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    version_check = owner.execute(
+                        "SELECT contype FROM pg_constraint "
+                        "WHERE conrelid = 'public.products'::regclass "
+                        "AND conname = 'ck_products_version_positive'"
+                    ).fetchone()
+                    self.assertEqual(version_check, ("c",))
+
+                self.assertIs(Product.__mapper__.version_id_col, Product.__table__.c.version)
                 self.migrate(target, command.check)
 
     def test_ops005_busy_port_and_recreate(self):

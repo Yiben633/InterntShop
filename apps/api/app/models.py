@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Select,
     String,
     UniqueConstraint,
@@ -77,6 +78,7 @@ class Product(Base):
             "NOT active OR price_vnd > 0",
             name="ck_products_active_requires_positive_price",
         ),
+        CheckConstraint("version >= 1", name="ck_products_version_positive"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -95,6 +97,17 @@ class Product(Base):
     active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.statement_timestamp(),
+    )
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class UserSession(Base):

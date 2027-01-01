@@ -416,6 +416,29 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("price_vnd: Mapped[int]", model)
         self.assertIn("active: Mapped[bool]", model)
         self.assertIn("test_db013_products_reject_negative_prices_and_block_zero_price_sales", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-013", evidence)
+
+    def test_db014_products_use_optimistic_versions_and_update_timestamps(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0010_product_versioning.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-014.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db014_product_versioning"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db013_product_price_active"', migration)
+        self.assertIn('sa.Column("version", sa.Integer()', migration)
+        self.assertIn('sa.Column("updated_at", sa.DateTime(timezone=True)', migration)
+        self.assertIn('CheckConstraint("version >= 1", name="ck_products_version_positive")', model)
+        self.assertIn('onupdate=func.statement_timestamp()', model)
+        self.assertIn('__mapper_args__ = {"version_id_col": version}', model)
+        self.assertIn("test_db014_product_version_increments_once_and_rejects_stale_updates", runtime)
         self.assertIn("SẴN SÀNG NGHIỆM THU", evidence)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):

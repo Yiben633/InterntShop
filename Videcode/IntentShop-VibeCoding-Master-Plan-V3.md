@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**78/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**79/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1499,13 +1499,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-014 · Thêm phiên bản dòng và thời điểm cập nhật
 
-**TODO** · M04 · Danh mục và sản phẩm · Điều kiện đầu vào · DB-013 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-014 ngày 2027-01-01 · Điều kiện đầu vào · DB-013 DONE
 
-- [ ] Thêm phiên bản dòng và thời điểm cập nhật. Lưu minh chứng vào `docs/qa/S04/DB-014.md`.
-- [ ] **Đạt khi** · Một thay đổi hợp lệ tăng phiên bản đúng một lần.
-- [ ] **Hồi quy** · Đối chiếu FK và số SKU trước khi chạy seed. Ghi kết quả quan sát được.
+- [x] Thêm phiên bản dòng và thời điểm cập nhật. Lưu minh chứng vào [DB-014](../docs/qa/S04/DB-014.md).
+- [x] **Đạt khi** · Một thay đổi hợp lệ tăng phiên bản đúng một lần; ghi stale bị từ chối.
+- [x] **Hồi quy** · FK, SKU và số dữ liệu trước/sau fixture đã đối chiếu trên DB dev và test thử; không chạy seed.
+- [x] Người dùng nghiệm thu DB-014 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db014_product_versioning`. PostgreSQL DB dev và test thử; DB-014 1/1, toàn suite 34/34; API 63/63; Phase 1 29/29; hạ tầng 21/21; demo ngoại tuyến 34/34. Tiến độ 79/450. [DB-014](../docs/qa/S04/DB-014.md).
+**Bằng chứng** · Schema và kết quả truy vấn trước/sau trong biên bản DB-014.
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 <a id="db-015"></a>
