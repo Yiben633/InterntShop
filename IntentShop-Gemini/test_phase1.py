@@ -471,6 +471,33 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-015", evidence)
 
+    def test_db016_laptop_specs_are_optional_one_to_one_product_rows(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0012_laptop_specs.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-016.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db016_laptop_specs"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db015_product_provenance"', migration)
+        self.assertIn('"laptop_specs"', migration)
+        self.assertIn('sa.PrimaryKeyConstraint("product_id", name="pk_laptop_specs")', migration)
+        self.assertIn(
+            'name="fk_laptop_specs_product_id_products"', migration
+        )
+        self.assertIn('class LaptopSpec(Base):', model)
+        self.assertIn('ForeignKey("products.id", name="fk_laptop_specs_product_id_products")', model)
+        self.assertIn("test_db016_laptop_specs_are_one_to_one_and_keep_catalog_skus", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-016", evidence)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

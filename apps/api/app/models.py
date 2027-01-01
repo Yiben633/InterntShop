@@ -121,6 +121,18 @@ class Product(Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class LaptopSpec(Base):
+    """The optional one-to-one specifications row attached to a product."""
+
+    __tablename__ = "laptop_specs"
+
+    product_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("products.id", name="fk_laptop_specs_product_id_products"),
+        primary_key=True,
+    )
+
+
 class UserSession(Base):
     """A time-limited session record attached to one existing user."""
 

@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**80/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**81/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1532,13 +1532,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-016 · Tạo laptop_specs liên kết một một với sản phẩm
 
-**TODO** · M04 · Thông số và tồn · Điều kiện đầu vào · DB-015 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-016 ngày 2027-01-01 · Điều kiện đầu vào · DB-015 DONE
 
-- [ ] Tạo laptop_specs liên kết một một với sản phẩm. Lưu minh chứng vào `docs/qa/S04/DB-016.md`.
-- [ ] **Đạt khi** · Không tạo hai bộ thông số cho một laptop.
-- [ ] **Hồi quy** · So từng SKU với nguồn trước khi bật bán. Ghi kết quả quan sát được.
+- [x] Tạo laptop_specs liên kết một một với sản phẩm. Lưu minh chứng vào [DB-016](../docs/qa/S04/DB-016.md).
+- [x] **Đạt khi** · Khóa chính product_id chặn hàng thông số thứ hai cho cùng sản phẩm; FK chặn product không tồn tại.
+- [x] **Hồi quy** · Đối chiếu 12 SKU với catalog trước khi liên kết; xác nhận 8 laptop, giữ nguyên catalog và users/sessions. PostgreSQL DEV/TEST, ca DB-016 1/1 và suite 36/36.
+- [x] Người dùng nghiệm thu DB-016 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db016_laptop_specs`. PostgreSQL DEV/TEST; ca DB-016 1/1, toàn suite 36/36; API 63/63; Phase 1 31/31; hạ tầng 21/21; demo ngoại tuyến 34/34. Ruff, mypy, traceability đạt. Tiến độ 81/450. [DB-016](../docs/qa/S04/DB-016.md).
+**Bằng chứng** · PK/FK, insert trùng, UUID không có product, đối chiếu catalog và dọn fixture trong biên bản DB-016.
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 <a id="db-017"></a>

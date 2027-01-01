@@ -37,7 +37,7 @@ from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
-from app.models import Category, Product, User, UserSession
+from app.models import Category, LaptopSpec, Product, User, UserSession
 from app.structured_logging import create_access_logger
 from seed_catalog import CATALOG_PATH, SOURCE_PROVENANCE, read_catalog, seed_catalog
 
@@ -2405,6 +2405,164 @@ class DatabaseReview(unittest.TestCase):
                             "ck_products_source_nonblank": "c",
                             "ck_products_synthetic_source_label": "c",
                         },
+                    )
+                self.migrate(target, command.check)
+
+    def test_db016_laptop_specs_are_one_to_one_and_keep_catalog_skus(self):
+        self.assertTrue(revision_is_applied("db016_laptop_specs"))
+        products = read_catalog()
+        laptops = [product for product in products if product.category == "laptop"]
+        self.assertEqual(len(laptops), 8)
+        self.assertEqual(len(products), 12)
+        self.assertEqual(
+            list(LaptopSpec.__table__.primary_key.columns.keys()), ["product_id"]
+        )
+        foreign_keys = list(LaptopSpec.__table__.foreign_keys)
+        self.assertEqual(len(foreign_keys), 1)
+        self.assertEqual(foreign_keys[0].name, "fk_laptop_specs_product_id_products")
+        self.assertEqual(foreign_keys[0].target_fullname, "products.id")
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM laptop_specs), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    # Earlier database regressions leave auth fixtures behind;
+                    # DB-016 must preserve that baseline while starting with an
+                    # empty catalog and no laptop-spec rows.
+                    self.assertEqual(before[:4], (0, 0, 0, 0))
+
+                    constraints_before = dict(
+                        app_connection.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.laptop_specs'::regclass "
+                            "AND conname IN ('pk_laptop_specs', "
+                            "'fk_laptop_specs_product_id_products')"
+                        ).fetchall()
+                    )
+                    self.assertEqual(
+                        constraints_before,
+                        {
+                            "pk_laptop_specs": "p",
+                            "fk_laptop_specs_product_id_products": "f",
+                        },
+                    )
+
+                    # Compare every persisted SKU and its core fields against the
+                    # checked source before attaching temporary spec rows.
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    stored = app_connection.execute(
+                        "SELECT products.sku, categories.code, products.name, "
+                        "products.price_vnd, products.active, products.source, "
+                        "products.is_synthetic FROM products "
+                        "JOIN categories ON categories.id = products.category_id "
+                        "ORDER BY products.sku"
+                    ).fetchall()
+                    expected = sorted(
+                        (
+                            product.sku,
+                            product.category,
+                            product.name,
+                            product.price_vnd,
+                            product.active,
+                            SOURCE_PROVENANCE,
+                            True,
+                        )
+                        for product in products
+                    )
+                    self.assertEqual(stored, expected)
+
+                    laptop_rows = app_connection.execute(
+                        "SELECT products.id, products.sku FROM products "
+                        "JOIN categories ON categories.id = products.category_id "
+                        "WHERE categories.code = 'laptop' ORDER BY products.sku"
+                    ).fetchall()
+                    self.assertEqual([row[1] for row in laptop_rows], [p.sku for p in laptops])
+                    first_id, first_sku = laptop_rows[0]
+                    second_id, _ = laptop_rows[1]
+                    app_connection.execute(
+                        "INSERT INTO laptop_specs (product_id) VALUES (%s)", (first_id,)
+                    )
+                    app_connection.execute(
+                        "INSERT INTO laptop_specs (product_id) VALUES (%s)", (second_id,)
+                    )
+                    with self.assertRaises(psycopg.errors.UniqueViolation):
+                        app_connection.execute(
+                            "INSERT INTO laptop_specs (product_id) VALUES (%s)", (first_id,)
+                        )
+                    with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                        app_connection.execute(
+                            "INSERT INTO laptop_specs (product_id) VALUES (%s)", (uuid4(),)
+                        )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM laptop_specs"
+                        ).fetchone()[0],
+                        2,
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*), count(DISTINCT sku) FROM products"
+                        ).fetchone(),
+                        (12, 12),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT products.sku FROM laptop_specs "
+                            "JOIN products ON products.id = laptop_specs.product_id "
+                            "ORDER BY products.sku"
+                        ).fetchall(),
+                        [(laptops[0].sku,), (laptops[1].sku,)],
+                    )
+
+                    app_connection.execute("DELETE FROM laptop_specs")
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM laptop_specs), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'laptop_specs'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    self.assertEqual(
+                        dict(
+                            owner.execute(
+                                "SELECT conname, contype FROM pg_constraint "
+                                "WHERE conrelid = 'public.laptop_specs'::regclass"
+                            ).fetchall()
+                        ),
+                        constraints_before,
                     )
                 self.migrate(target, command.check)
 
