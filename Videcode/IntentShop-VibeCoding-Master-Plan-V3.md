@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**76/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**77/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1469,13 +1469,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-012 · Tạo products với SKU, tên và loại
 
-**TODO** · M04 · Danh mục và sản phẩm · Điều kiện đầu vào · DB-011 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-012 ngày 2027-01-01 · Điều kiện đầu vào · DB-011 DONE
 
-- [ ] Tạo products với SKU, tên và loại. Lưu minh chứng vào `docs/qa/S04/DB-012.md`.
-- [ ] **Đạt khi** · SKU trùng không ghi đè sản phẩm cũ.
-- [ ] **Hồi quy** · Đối chiếu FK và số SKU trước khi chạy seed. Ghi kết quả quan sát được.
+- [x] Tạo products với SKU, tên và loại. Lưu minh chứng vào [DB-012](../docs/qa/S04/DB-012.md).
+- [x] **Đạt khi** · SKU trùng không ghi đè sản phẩm cũ; PostgreSQL từ chối ghi trùng và dữ liệu cũ giữ nguyên.
+- [x] **Hồi quy** · FK hợp lệ/bất hợp lệ và số SKU trước/sau fixture đã đối chiếu trên DB dev và test tạm; không chạy seed.
+- [x] Người dùng nghiệm thu DB-012 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db012_products`. PostgreSQL DB dev và test thử; DB-012 1/1, toàn suite 32/32; API 63/63; kiểm tra Phase 1 27/27; hạ tầng 21/21; API demo ngoại tuyến 34/34; Ruff, mypy, plan và traceability đạt. Tiến độ 77/450. [DB-012](../docs/qa/S04/DB-012.md).
+**Bằng chứng** · Schema và kết quả truy vấn trước/sau trong biên bản DB-012.
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 <a id="db-013"></a>

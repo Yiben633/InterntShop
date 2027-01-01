@@ -64,6 +64,24 @@ class Category(Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class Product(Base):
+    """A catalog item identified by a unique SKU and its category."""
+
+    __tablename__ = "products"
+    __table_args__ = (UniqueConstraint("sku", name="uq_products_sku"),)
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    category_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("categories.id", name="fk_products_category_id_categories"),
+        nullable=False,
+    )
+    sku: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class UserSession(Base):
     """A time-limited session record attached to one existing user."""
 

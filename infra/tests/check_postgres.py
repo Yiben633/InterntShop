@@ -34,7 +34,7 @@ from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
-from app.models import Category, User, UserSession
+from app.models import Category, Product, User, UserSession
 from app.structured_logging import create_access_logger
 
 EXAMPLE = ROOT / "infra/.env.example"
@@ -1742,7 +1742,16 @@ class DatabaseReview(unittest.TestCase):
         self.assertIn("rows match", self.script("backup-restore-test"))
 
     def test_db011_categories_require_unique_codes_and_preserve_accounts(self):
-        self.assertEqual(HEAD, "db011_categories")
+        revisions = ScriptDirectory.from_config(Config(ALEMBIC_INI))
+        revision = revisions.get_revision(HEAD)
+        products_in_head = False
+        while revision is not None:
+            if revision.revision == "db012_products":
+                products_in_head = True
+                break
+            if revision.down_revision is None:
+                break
+            revision = revisions.get_revision(revision.down_revision)
         for target in ("DEV", "TEST"):
             with self.subTest(target=target):
                 url = self.env["DATABASE_URL_" + target]
@@ -1759,7 +1768,7 @@ class DatabaseReview(unittest.TestCase):
                         "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions), "
                         "to_regclass('public.products') IS NOT NULL"
                     ).fetchone()
-                    self.assertFalse(counts_before[3], "DB-011 must not create products ahead of DB-012")
+                    self.assertEqual(counts_before[3], products_in_head)
                     self.assertEqual(counts_before[0], 0)
                     self.assertEqual(
                         app_connection.execute(
@@ -1850,6 +1859,125 @@ class DatabaseReview(unittest.TestCase):
                     if constraint.name == "uq_categories_code"
                 )
                 self.assertEqual([column.name for column in model_constraint.columns], ["code"])
+
+    def test_db012_products_require_category_and_unique_sku(self):
+        self.assertEqual(HEAD, "db012_products")
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                token = uuid4().hex
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), (SELECT count(*) FROM users), "
+                        "(SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[0:2], (0, 0))
+                    categories = []
+                    product_ids = []
+                    try:
+                        for code in (f"db012-laptop-{token}", f"db012-accessory-{token}"):
+                            categories.append(
+                                app_connection.execute(
+                                    "INSERT INTO categories (code) VALUES (%s) RETURNING id",
+                                    (code,),
+                                ).fetchone()[0]
+                            )
+                        first = app_connection.execute(
+                            "INSERT INTO products (category_id, sku, name) "
+                            "VALUES (%s, %s, %s) RETURNING id",
+                            (categories[0], f"DB012-{token}", "Original product"),
+                        ).fetchone()[0]
+                        product_ids.append(first)
+                        with self.assertRaises(psycopg.errors.UniqueViolation):
+                            app_connection.execute(
+                                "INSERT INTO products (category_id, sku, name) VALUES (%s, %s, %s)",
+                                (categories[1], f"DB012-{token}", "Replacement product"),
+                            )
+                        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                            app_connection.execute(
+                                "INSERT INTO products (category_id, sku, name) "
+                                "VALUES (%s, %s, %s)",
+                                (uuid4(), f"DB012-unknown-{token}", "Unknown category"),
+                            )
+                        stored = app_connection.execute(
+                            "SELECT category_id, sku, name FROM products WHERE id = %s", (first,)
+                        ).fetchone()
+                        self.assertEqual(
+                            stored, (categories[0], f"DB012-{token}", "Original product")
+                        )
+                        start_together = Barrier(2)
+
+                        def insert_same_sku():
+                            with psycopg.connect(url, autocommit=True) as connection:
+                                start_together.wait(timeout=10)
+                                try:
+                                    return connection.execute(
+                                        "INSERT INTO products (category_id, sku, name) "
+                                        "VALUES (%s, %s, %s) RETURNING id",
+                                        (categories[0], f"DB012-race-{token}", "Concurrent item"),
+                                    ).fetchone()[0]
+                                except psycopg.errors.UniqueViolation:
+                                    return None
+
+                        with ThreadPoolExecutor(2) as pool:
+                            concurrent_ids = list(pool.map(lambda _: insert_same_sku(), range(2)))
+                        self.assertEqual(sum(value is not None for value in concurrent_ids), 1)
+                        product_ids.extend(value for value in concurrent_ids if value is not None)
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT count(*) FROM products WHERE sku IN (%s, %s)",
+                                (f"DB012-{token}", f"DB012-race-{token}"),
+                            ).fetchone()[0],
+                            2,
+                        )
+                    finally:
+                        if product_ids:
+                            app_connection.execute(
+                                "DELETE FROM products WHERE id = ANY(%s)", (product_ids,)
+                            )
+                        if categories:
+                            app_connection.execute(
+                                "DELETE FROM categories WHERE id = ANY(%s)", (categories,)
+                            )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), (SELECT count(*) FROM users), "
+                            "(SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'products'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    constraints = dict(
+                        owner.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.products'::regclass"
+                        ).fetchall()
+                    )
+                    self.assertEqual(constraints["uq_products_sku"], "u")
+                    self.assertEqual(constraints["fk_products_category_id_categories"], "f")
+
+                constraints = {constraint.name: constraint for constraint in Product.__table__.constraints}
+                self.assertEqual([column.name for column in constraints["uq_products_sku"].columns], ["sku"])
+                self.assertEqual(
+                    [column.name for column in constraints["fk_products_category_id_categories"].columns],
+                    ["category_id"],
+                )
+                self.migrate(target, command.check)
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
