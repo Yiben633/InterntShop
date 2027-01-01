@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**74/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**75/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1395,13 +1395,15 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 #### INT-005 · Kiểm tra bàn phím và giao diện tài khoản 360 px
 
-**TODO** · M03 · Tích hợp tài khoản · Điều kiện đầu vào · INT-004 DONE
+**DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-004 DONE
 
-- [ ] Kiểm tra bàn phím và giao diện tài khoản 360 px. Lưu minh chứng vào `docs/qa/S03/INT-005.md`.
-- [ ] **Đạt khi** · Thấy thông báo lỗi và đến được nút gửi không cần chuột.
-- [ ] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Kiểm tra bàn phím và giao diện tài khoản 360 px. Lưu minh chứng vào `docs/qa/S03/INT-005.md`.
+- [x] **Đạt khi** · Thấy thông báo lỗi và đến được nút gửi không cần chuột.
+- [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
+- [x] Người dùng đã nghiệm thu INT-005 ngày 2027-01-01.
 
-**Bằng chứng** · Dấu vết theo lượt thử và kết quả đối soát. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng đã nghiệm thu ngày 2027-01-01 · DONE · Gửi form bằng Tab/Enter, thông báo lỗi hiển thị ở 360 px, không tràn ngang; readiness và guest/buyer/admin đạt. Tiến độ 75/450. [INT-005](../docs/qa/S03/INT-005.md).
+**Bằng chứng** · [INT-005](../docs/qa/S03/INT-005.md) · Chromium bàn phím ở viewport 360 px; hồi quy PostgreSQL readiness và phân quyền 2/2 PASS.
 **Nếu lỗi** · Vô hiệu hóa đường vào tính năng lỗi, dọn tài khoản thử phát sinh.
 
 ### NT-03 · Nghiệm thu M03
