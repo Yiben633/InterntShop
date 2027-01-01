@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
@@ -31,12 +32,14 @@ from sqlalchemy.orm.exc import StaleDataError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps/api"))
+sys.path.insert(0, str(ROOT / "infra/scripts"))
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
 from app.models import Category, Product, User, UserSession
 from app.structured_logging import create_access_logger
+from seed_catalog import CATALOG_PATH, SOURCE_PROVENANCE, read_catalog, seed_catalog
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
@@ -2262,6 +2265,143 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(version_check, ("c",))
 
                 self.assertIs(Product.__mapper__.version_id_col, Product.__table__.c.version)
+                self.migrate(target, command.check)
+
+    def test_db015_seed_catalog_is_idempotent_and_keeps_synthetic_provenance(self):
+        self.assertTrue(revision_is_applied("db015_product_provenance"))
+        products = read_catalog()
+        self.assertEqual(len(products), 12)
+        with tempfile.TemporaryDirectory() as directory:
+            invalid_catalog = Path(directory) / "catalog.csv"
+            invalid_catalog.write_text(
+                CATALOG_PATH.read_text(encoding="utf-8-sig").replace(
+                    ",synthetic", ",unverified", 1
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "not labelled synthetic"):
+                read_catalog(invalid_catalog)
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:3], (0, 0, 0))
+                    constraints_before = dict(
+                        app_connection.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.products'::regclass "
+                            "AND conname IN ('fk_products_category_id_categories', 'uq_products_sku')"
+                        ).fetchall()
+                    )
+                    self.assertEqual(
+                        constraints_before,
+                        {
+                            "fk_products_category_id_categories": "f",
+                            "uq_products_sku": "u",
+                        },
+                    )
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    after_seed = app_connection.execute(
+                        "SELECT count(*), count(DISTINCT sku), "
+                        "count(*) FILTER (WHERE source = %s AND is_synthetic), "
+                        "count(*) FILTER (WHERE NOT is_synthetic), "
+                        "count(*) FILTER (WHERE categories.id IS NULL) "
+                        "FROM products LEFT JOIN categories ON categories.id = products.category_id",
+                        (SOURCE_PROVENANCE,),
+                    ).fetchone()
+                    self.assertEqual(after_seed, (12, 12, 12, 0, 0))
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(DISTINCT code) FROM categories"
+                        ).fetchone()[0],
+                        3,
+                    )
+                    sku = products[0].sku
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE products SET is_synthetic = false "
+                            "WHERE sku = %s AND source = %s",
+                            (sku, SOURCE_PROVENANCE),
+                        )
+                    original_name = next(product.name for product in products if product.sku == sku)
+                    app_connection.execute(
+                        "UPDATE products SET name = 'conflicting manual edit' WHERE sku = %s",
+                        (sku,),
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                        seed_catalog(app_connection)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT name, source, is_synthetic FROM products WHERE sku = %s",
+                            (sku,),
+                        ).fetchone(),
+                        ("conflicting manual edit", SOURCE_PROVENANCE, True),
+                    )
+                    app_connection.execute(
+                        "UPDATE products SET name = %s WHERE sku = %s", (original_name, sku)
+                    )
+                    constraints_after = dict(
+                        app_connection.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.products'::regclass "
+                            "AND conname IN ('fk_products_category_id_categories', 'uq_products_sku')"
+                        ).fetchall()
+                    )
+                    self.assertEqual(constraints_after, constraints_before)
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'products'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    provenance_checks = dict(
+                        owner.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.products'::regclass "
+                            "AND conname IN ('ck_products_source_nonblank', "
+                            "'ck_products_synthetic_source_label')"
+                        ).fetchall()
+                    )
+                    self.assertEqual(
+                        provenance_checks,
+                        {
+                            "ck_products_source_nonblank": "c",
+                            "ck_products_synthetic_source_label": "c",
+                        },
+                    )
                 self.migrate(target, command.check)
 
     def test_ops005_busy_port_and_recreate(self):

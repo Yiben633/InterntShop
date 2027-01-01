@@ -439,6 +439,35 @@ class PhaseOne(unittest.TestCase):
         self.assertIn('onupdate=func.statement_timestamp()', model)
         self.assertIn('__mapper_args__ = {"version_id_col": version}', model)
         self.assertIn("test_db014_product_version_increments_once_and_rejects_stale_updates", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-014", evidence)
+
+    def test_db015_catalog_seed_keeps_source_and_synthetic_label_separate(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0011_product_provenance.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(encoding="utf-8")
+        seed = (trace.ROOT / "infra" / "scripts" / "seed_catalog.py").read_text(encoding="utf-8")
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-015.md").read_text(
+            encoding="utf-8"
+        )
+        catalog = trace.rows(trace.ROOT / "IntentShop-Gemini" / "catalog.csv")
+        self.assertIn('revision: str = "db015_product_provenance"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db014_product_versioning"', migration)
+        self.assertIn('"source",', migration)
+        self.assertIn('sa.Column("is_synthetic", sa.Boolean()', migration)
+        self.assertIn("source: Mapped[str]", model)
+        self.assertIn("is_synthetic: Mapped[bool]", model)
+        self.assertIn('row.get("source") != "synthetic"', seed)
+        self.assertIn('SOURCE_PROVENANCE = "V3 Appendix C"', seed)
+        self.assertIn("ON CONFLICT (sku) DO NOTHING", seed)
+        self.assertIn("test_db015_seed_catalog_is_idempotent_and_keeps_synthetic_provenance", runtime)
+        self.assertEqual(len(catalog), 12)
+        self.assertTrue(all(row["source"] == "synthetic" for row in catalog))
         self.assertIn("SẴN SÀNG NGHIỆM THU", evidence)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):

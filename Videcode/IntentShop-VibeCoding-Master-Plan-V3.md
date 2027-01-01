@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**79/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**80/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1514,13 +1514,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-015 · Tách nguồn dữ liệu và nhãn sản phẩm mô phỏng
 
-**TODO** · M04 · Danh mục và sản phẩm · Điều kiện đầu vào · DB-014 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-015 ngày 2027-01-01 · Điều kiện đầu vào · DB-014 DONE
 
-- [ ] Tách nguồn dữ liệu và nhãn sản phẩm mô phỏng. Lưu minh chứng vào `docs/qa/S04/DB-015.md`.
-- [ ] **Đạt khi** · Không có hàng tổng hợp bị trình bày như hàng thật.
-- [ ] **Hồi quy** · Đối chiếu FK và số SKU trước khi chạy seed. Ghi kết quả quan sát được.
+- [x] Tách nguồn dữ liệu và nhãn sản phẩm mô phỏng. Lưu minh chứng vào [DB-015](../docs/qa/S04/DB-015.md).
+- [x] **Đạt khi** · Mọi SKU từ V3 Appendix C được gắn `is_synthetic=true`; DB chặn gắn nguồn tổng hợp này là hàng thật.
+- [x] **Hồi quy** · Đối chiếu FK, số SKU, seed lặp và dữ liệu trước/sau trên DB dev/test thử; không seed database người dùng.
+- [x] Người dùng nghiệm thu DB-015 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db015_product_provenance`; seeder kiểm dữ liệu và không ghi đè SKU lệch. PostgreSQL DB dev/test thử, seed 1/1, toàn suite 35/35; API 63/63; Phase 1 30/30; hạ tầng 21/21; demo ngoại tuyến 34/34. Tiến độ 80/450. [DB-015](../docs/qa/S04/DB-015.md).
+**Bằng chứng** · Seed hai lượt cho 12 SKU, provenance và nhãn tổng hợp trong biên bản DB-015.
 **Nếu lỗi** · Khôi phục schema danh mục trên bản sao.
 
 **Thông số và tồn** · DB-016 đến DB-020

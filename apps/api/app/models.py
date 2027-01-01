@@ -79,6 +79,11 @@ class Product(Base):
             name="ck_products_active_requires_positive_price",
         ),
         CheckConstraint("version >= 1", name="ck_products_version_positive"),
+        CheckConstraint("length(trim(source)) > 0", name="ck_products_source_nonblank"),
+        CheckConstraint(
+            "is_synthetic OR source <> 'V3 Appendix C'",
+            name="ck_products_synthetic_source_label",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -105,6 +110,12 @@ class Product(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.statement_timestamp(),
+    )
+    source: Mapped[str] = mapped_column(
+        String(128), nullable=False, server_default=text("'V3 Appendix C'")
+    )
+    is_synthetic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
     )
 
     __mapper_args__ = {"version_id_col": version}
