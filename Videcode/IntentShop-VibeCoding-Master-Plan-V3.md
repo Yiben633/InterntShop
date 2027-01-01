@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**81/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**82/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1547,13 +1547,16 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-017 · Chuẩn hóa RAM, ổ đĩa, khối lượng và VRAM
 
-**TODO** · M04 · Thông số và tồn · Điều kiện đầu vào · DB-016 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-017 ngày 2027-01-01 · Điều kiện đầu vào · DB-016 DONE
 
-- [ ] Chuẩn hóa RAM, ổ đĩa, khối lượng và VRAM. Lưu minh chứng vào `docs/qa/S04/DB-017.md`.
-- [ ] **Đạt khi** · Chưa biết để null, không đổi thành số 0.
-- [ ] **Hồi quy** · So từng SKU với nguồn trước khi bật bán. Ghi kết quả quan sát được.
+- [x] Chuẩn hóa RAM, ổ đĩa, khối lượng và VRAM. Lưu minh chứng vào [DB-017](../docs/qa/S04/DB-017.md).
+- [x] **Đạt khi** · Dữ liệu chưa biết lưu `NULL`; nguồn ghi VRAM 0 vẫn giữ 0; cân nặng 0 bị từ chối.
+- [x] **Hồi quy** · Đối chiếu 8 laptop với catalog, giữ trạng thái bán, thử seed lặp/xung đột và downgrade/upgrade trên PostgreSQL DEV/TEST.
+- [x] Người dùng nghiệm thu DB-017 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db017_laptop_spec_values`. PostgreSQL DEV/TEST; DB-017 1/1, suite 37/37; API 63/63; Phase 1 32/32; hạ tầng 21/21; demo ngoại tuyến 34/34. Ruff, mypy và traceability đạt. Tiến độ 82/450. [DB-017](../docs/qa/S04/DB-017.md).
+**Bằng chứng** · L08 cân nặng NULL, VRAM 0 giữ nguyên theo nguồn; constraint, source comparison và migration downgrade/upgrade trong biên bản DB-017.
+
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 <a id="db-018"></a>

@@ -39,7 +39,13 @@ from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
 from app.models import Category, LaptopSpec, Product, User, UserSession
 from app.structured_logging import create_access_logger
-from seed_catalog import CATALOG_PATH, SOURCE_PROVENANCE, read_catalog, seed_catalog
+from seed_catalog import (
+    CATALOG_PATH,
+    SOURCE_PROVENANCE,
+    read_catalog,
+    seed_catalog,
+    seed_laptop_specs,
+)
 
 EXAMPLE = ROOT / "infra/.env.example"
 SCRIPTS = "/opt/intentshop-scripts/"
@@ -2559,11 +2565,204 @@ class DatabaseReview(unittest.TestCase):
                         dict(
                             owner.execute(
                                 "SELECT conname, contype FROM pg_constraint "
-                                "WHERE conrelid = 'public.laptop_specs'::regclass"
+                                "WHERE conrelid = 'public.laptop_specs'::regclass "
+                                "AND conname IN ('pk_laptop_specs', "
+                                "'fk_laptop_specs_product_id_products')"
                             ).fetchall()
                         ),
                         constraints_before,
                     )
+                self.migrate(target, command.check)
+
+    def test_db017_laptop_spec_values_preserve_unknowns_and_catalog_source(self):
+        self.assertTrue(revision_is_applied("db017_laptop_spec_values"))
+        products = read_catalog()
+        laptops = [product for product in products if product.category == "laptop"]
+        self.assertEqual(len(laptops), 8)
+        unknown_weight = next(product for product in laptops if product.sku == "L08")
+        self.assertIsNone(unknown_weight.weight_g)
+        self.assertEqual(
+            (unknown_weight.ram_gb, unknown_weight.ssd_gb, unknown_weight.vram_gb),
+            (16, 512, 0),
+        )
+        self.assertTrue(LaptopSpec.__table__.c.weight_g.nullable)
+        self.assertTrue(LaptopSpec.__table__.c.ram_gb.nullable)
+        expected_checks = {
+            "ck_laptop_specs_ram_positive",
+            "ck_laptop_specs_ssd_positive",
+            "ck_laptop_specs_weight_positive_when_known",
+            "ck_laptop_specs_vram_nonnegative",
+            "ck_laptop_specs_gpu_type",
+        }
+        self.assertTrue(expected_checks.issubset({c.name for c in LaptopSpec.__table__.constraints}))
+
+        with tempfile.TemporaryDirectory() as directory:
+            invalid_catalog = Path(directory) / "catalog.csv"
+            source = CATALOG_PATH.read_text(encoding="utf-8-sig")
+            invalid_catalog.write_text(
+                source.replace(
+                    "L08,Tán Lá 14,laptop,17490000,4,1,16,512,,integrated,0",
+                    "L08,Tán Lá 14,laptop,17490000,4,1,16,512,0,integrated,0",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "weight_g to be positive or blank"):
+                read_catalog(invalid_catalog)
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM laptop_specs), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:4], (0, 0, 0, 0))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    active_before_specs = app_connection.execute(
+                        "SELECT sku, active FROM products ORDER BY sku"
+                    ).fetchall()
+                    self.assertEqual(seed_laptop_specs(app_connection), 8)
+                    self.assertEqual(seed_laptop_specs(app_connection), 8)
+
+                    stored_specs = app_connection.execute(
+                        "SELECT products.sku, laptop_specs.ram_gb, laptop_specs.ssd_gb, "
+                        "laptop_specs.gpu_type, laptop_specs.weight_g, laptop_specs.vram_gb "
+                        "FROM laptop_specs JOIN products ON products.id = laptop_specs.product_id "
+                        "ORDER BY products.sku"
+                    ).fetchall()
+                    expected_specs = sorted(
+                        (
+                            product.sku,
+                            product.ram_gb,
+                            product.ssd_gb,
+                            product.gpu_type,
+                            product.weight_g,
+                            product.vram_gb,
+                        )
+                        for product in laptops
+                    )
+                    self.assertEqual(stored_specs, expected_specs)
+                    self.assertEqual(len(stored_specs), 8)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT weight_g FROM laptop_specs "
+                            "JOIN products ON products.id = laptop_specs.product_id "
+                            "WHERE products.sku = 'L08'"
+                        ).fetchone(),
+                        (None,),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT vram_gb FROM laptop_specs "
+                            "JOIN products ON products.id = laptop_specs.product_id "
+                            "WHERE products.sku = 'L08'"
+                        ).fetchone(),
+                        (0,),
+                    )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE laptop_specs SET weight_g = 0 "
+                            "WHERE product_id = (SELECT id FROM products WHERE sku = 'L08')"
+                        )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE laptop_specs SET ram_gb = 0 "
+                            "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                        )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE laptop_specs SET gpu_type = 'unknown' "
+                            "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                        )
+
+                    app_connection.execute(
+                        "UPDATE laptop_specs SET weight_g = 1499 "
+                        "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                        seed_laptop_specs(app_connection)
+                    app_connection.execute(
+                        "UPDATE laptop_specs SET weight_g = 1420 "
+                        "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT sku, active FROM products ORDER BY sku"
+                        ).fetchall(),
+                        active_before_specs,
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM laptop_specs "
+                            "JOIN products ON products.id = laptop_specs.product_id "
+                            "JOIN categories ON categories.id = products.category_id "
+                            "WHERE categories.code <> 'laptop'"
+                        ).fetchone()[0],
+                        0,
+                    )
+
+                    app_connection.execute("DELETE FROM laptop_specs")
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM laptop_specs), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'laptop_specs'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    checks = dict(
+                        owner.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.laptop_specs'::regclass"
+                        ).fetchall()
+                    )
+                    self.assertEqual(
+                        checks,
+                        {
+                            "pk_laptop_specs": "p",
+                            "fk_laptop_specs_product_id_products": "f",
+                            **{name: "c" for name in expected_checks},
+                        },
+                    )
+
+                self.migrate(target, command.downgrade, "db016_laptop_specs")
+                with psycopg.connect(url) as app_connection:
+                    remaining_columns = app_connection.execute(
+                        "SELECT count(*) FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = 'laptop_specs' "
+                        "AND column_name IN ('ram_gb', 'ssd_gb', 'gpu_type', 'weight_g', 'vram_gb')"
+                    ).fetchone()[0]
+                    self.assertEqual(remaining_columns, 0)
+                self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
 
     def test_ops005_busy_port_and_recreate(self):

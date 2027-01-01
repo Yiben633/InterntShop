@@ -125,12 +125,37 @@ class LaptopSpec(Base):
     """The optional one-to-one specifications row attached to a product."""
 
     __tablename__ = "laptop_specs"
+    __table_args__ = (
+        CheckConstraint(
+            "ram_gb IS NULL OR ram_gb > 0", name="ck_laptop_specs_ram_positive"
+        ),
+        CheckConstraint(
+            "ssd_gb IS NULL OR ssd_gb > 0", name="ck_laptop_specs_ssd_positive"
+        ),
+        CheckConstraint(
+            "weight_g IS NULL OR weight_g > 0",
+            name="ck_laptop_specs_weight_positive_when_known",
+        ),
+        CheckConstraint(
+            "vram_gb IS NULL OR vram_gb >= 0",
+            name="ck_laptop_specs_vram_nonnegative",
+        ),
+        CheckConstraint(
+            "gpu_type IS NULL OR gpu_type IN ('integrated', 'discrete')",
+            name="ck_laptop_specs_gpu_type",
+        ),
+    )
 
     product_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("products.id", name="fk_laptop_specs_product_id_products"),
         primary_key=True,
     )
+    ram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ssd_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gpu_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    weight_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class UserSession(Base):

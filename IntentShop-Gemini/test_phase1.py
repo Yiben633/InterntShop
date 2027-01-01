@@ -498,6 +498,39 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-016", evidence)
 
+    def test_db017_laptop_spec_values_keep_unknowns_null(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0013_laptop_spec_values.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(
+            encoding="utf-8"
+        )
+        seed = (trace.ROOT / "infra" / "scripts" / "seed_catalog.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-017.md").read_text(
+            encoding="utf-8"
+        )
+        catalog = trace.rows(project / "catalog.csv")
+        l08 = next(row for row in catalog if row["sku"] == "L08")
+        self.assertEqual(l08["weight_g"], "")
+        self.assertIn('revision: str = "db017_laptop_spec_values"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db016_laptop_specs"', migration)
+        for field in ("ram_gb", "ssd_gb", "gpu_type", "weight_g", "vram_gb"):
+            self.assertIn(f'"{field}"', migration)
+            self.assertIn(f"{field}: Mapped[", model)
+            self.assertIn(f'"{field}"', seed)
+        self.assertIn('"ck_laptop_specs_weight_positive_when_known"', migration)
+        self.assertIn("def seed_laptop_specs(", seed)
+        self.assertIn('"--include-laptop-specs"', seed)
+        self.assertIn("test_db017_laptop_spec_values_preserve_unknowns_and_catalog_source", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-017", evidence)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

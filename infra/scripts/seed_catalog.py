@@ -14,7 +14,19 @@ from psycopg import Connection
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "IntentShop-Gemini" / "catalog.csv"
 SOURCE_PROVENANCE = "V3 Appendix C"
-REQUIRED_FIELDS = {"sku", "name", "category", "price_vnd", "active", "source"}
+REQUIRED_FIELDS = {
+    "sku",
+    "name",
+    "category",
+    "price_vnd",
+    "active",
+    "ram_gb",
+    "ssd_gb",
+    "gpu_type",
+    "weight_g",
+    "vram_gb",
+    "source",
+}
 
 
 @dataclass(frozen=True)
@@ -24,6 +36,27 @@ class SeedProduct:
     category: str
     price_vnd: int
     active: bool
+    ram_gb: int | None
+    ssd_gb: int | None
+    gpu_type: str | None
+    weight_g: int | None
+    vram_gb: int | None
+
+
+def optional_integer(
+    row: dict[str, str], field: str, sku: str, *, allow_zero: bool = False
+) -> int | None:
+    raw = row.get(field) or ""
+    if raw == "":
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"Catalog SKU {sku} has an invalid {field} value.") from None
+    if value < 0 or (value == 0 and not allow_zero):
+        qualifier = "nonnegative" if allow_zero else "positive"
+        raise ValueError(f"Catalog SKU {sku} requires {field} to be {qualifier} or blank.")
+    return value
 
 
 def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
@@ -52,6 +85,25 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 raise ValueError(f"Catalog row {line} has an invalid VND price.") from None
             if price_vnd < 0 or active not in {"0", "1"}:
                 raise ValueError(f"Catalog row {line} has an invalid price or active flag.")
+            if category == "laptop":
+                ram_gb = optional_integer(row, "ram_gb", sku)
+                ssd_gb = optional_integer(row, "ssd_gb", sku)
+                weight_g = optional_integer(row, "weight_g", sku)
+                vram_gb = optional_integer(row, "vram_gb", sku, allow_zero=True)
+                gpu_type = (row.get("gpu_type") or "").strip() or None
+                if gpu_type is not None and gpu_type not in {"integrated", "discrete"}:
+                    raise ValueError(f"Catalog SKU {sku} has an unsupported gpu_type.")
+            else:
+                spec_values = (
+                    row.get("ram_gb"),
+                    row.get("ssd_gb"),
+                    row.get("gpu_type"),
+                    row.get("weight_g"),
+                    row.get("vram_gb"),
+                )
+                if any(value not in {None, ""} for value in spec_values):
+                    raise ValueError(f"Non-laptop SKU {sku} cannot have laptop specifications.")
+                ram_gb = ssd_gb = gpu_type = weight_g = vram_gb = None
             products.append(
                 SeedProduct(
                     sku=sku,
@@ -59,6 +111,11 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                     category=category,
                     price_vnd=price_vnd,
                     active=active == "1",
+                    ram_gb=ram_gb,
+                    ssd_gb=ssd_gb,
+                    gpu_type=gpu_type,
+                    weight_g=weight_g,
+                    vram_gb=vram_gb,
                 )
             )
             seen_skus.add(sku)
@@ -126,6 +183,58 @@ def seed_catalog(
     return len(categories), len(products)
 
 
+def seed_laptop_specs(
+    connection: Connection,
+    path: Path = CATALOG_PATH,
+) -> int:
+    """Insert checked laptop attributes without changing product sale state."""
+    laptops = [product for product in read_catalog(path) if product.category == "laptop"]
+    if not laptops:
+        raise ValueError("Catalog contains no laptop rows to seed.")
+
+    with connection.transaction():
+        for laptop in laptops:
+            product_row = connection.execute(
+                "SELECT id FROM products WHERE sku = %s", (laptop.sku,)
+            ).fetchone()
+            if product_row is None:
+                raise RuntimeError(
+                    f"Laptop SKU {laptop.sku} must exist before its specifications are seeded."
+                )
+            connection.execute(
+                "INSERT INTO laptop_specs "
+                "(product_id, ram_gb, ssd_gb, gpu_type, weight_g, vram_gb) "
+                "VALUES (%s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (product_id) DO NOTHING",
+                (
+                    product_row[0],
+                    laptop.ram_gb,
+                    laptop.ssd_gb,
+                    laptop.gpu_type,
+                    laptop.weight_g,
+                    laptop.vram_gb,
+                ),
+            )
+            stored = connection.execute(
+                "SELECT ram_gb, ssd_gb, gpu_type, weight_g, vram_gb "
+                "FROM laptop_specs WHERE product_id = %s",
+                (product_row[0],),
+            ).fetchone()
+            expected = (
+                laptop.ram_gb,
+                laptop.ssd_gb,
+                laptop.gpu_type,
+                laptop.weight_g,
+                laptop.vram_gb,
+            )
+            if stored != expected:
+                raise RuntimeError(
+                    f"Existing specifications for SKU {laptop.sku} differ from the checked "
+                    "synthetic catalog; refusing to overwrite them."
+                )
+    return len(laptops)
+
+
 def main() -> None:
     sys.path.insert(0, str(ROOT / "apps" / "api"))
     from app.database import load_database_settings, resolve_database_url
@@ -138,14 +247,22 @@ def main() -> None:
         default=settings.get("INTENTSHOP_DB_TARGET", "dev").lower(),
         help="database target from infra/.env (default: dev)",
     )
-    target = parser.parse_args().target
+    parser.add_argument(
+        "--include-laptop-specs",
+        action="store_true",
+        help="also seed checked laptop_specs values after product verification",
+    )
+    args = parser.parse_args()
+    target = args.target
     settings["INTENTSHOP_DB_TARGET"] = target
     url = resolve_database_url(settings)
     with psycopg.connect(url.render_as_string(hide_password=False)) as connection:
         category_count, product_count = seed_catalog(connection)
+        spec_count = seed_laptop_specs(connection) if args.include_laptop_specs else None
+    spec_summary = f" and {spec_count} laptop specs" if spec_count is not None else ""
     print(
         f"PASS · seeded and verified {product_count} synthetic products "
-        f"from {SOURCE_PROVENANCE} in {category_count} categories · target={target}"
+        f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary} · target={target}"
     )
 
 
