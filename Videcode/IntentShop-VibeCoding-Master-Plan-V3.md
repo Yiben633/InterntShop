@@ -1002,6 +1002,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **Rà soát sau nghiệm thu trong M03**
 
+- [x] **Nghiệm thu bản sửa toàn Phase 3** · DONE · Người dùng đã nghiệm thu ngày 2027-01-01 · [Đối chiếu 25 thẻ, 13 chiều và T02](../docs/qa/S03/REVIEW-PHASE-03.md) · Giữ 75/450 thẻ DONE.
 - [x] **Nghiệm thu bản sửa DB-006 đến DB-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-DB-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. PostgreSQL hai cấu hình 18/18. Tiến độ giữ 55/450 vì đây là nghiệm thu bản sửa của năm thẻ đã DONE.
 - [x] **Nghiệm thu bản sửa BE-006 đến BE-010** · [Rà soát 13 chiều](../docs/qa/S03/REVIEW-BE-006-010.md) · DONE · Người dùng đã nghiệm thu ngày 2026-12-31. Giữ 60/450 thẻ DONE.
 - [x] **Nghiệm thu bản sửa BE-011 đến BE-015** · [Đối chiếu từng thẻ và 13 chiều](../docs/qa/S03/REVIEW-BE-011-015.md) · DONE · Người dùng nghiệm thu ngày 2027-01-01. 62 API, 30 PostgreSQL, 30 pgvector, 21 hạ tầng, 34 demo, 24 Phase 1, 14 Uvicorn đều đạt. Chromium qua HTTPS 52 yêu cầu đạt. UI-006 đến UI-010, T02 và INT-001 còn NOT RUN. Năm thẻ gốc giữ DONE, tiến độ giữ 65/450.
@@ -1014,7 +1015,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu DB-006 ngày 2026-12-31 · Điều kiện đầu vào · QA-005 DONE + NT-02 GO + G02 GO
 
-- [x] Tạo users và email chuẩn hóa duy nhất. Lưu minh chứng vào `docs/qa/S03/DB-006.md`.
+- [x] Tạo users và email chuẩn hóa duy nhất. Lưu minh chứng vào [DB-006](../docs/qa/S03/DB-006.md).
 - [x] **Đạt khi** · Hai email chỉ khác hoa thường bị chặn trùng.
 - [x] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
 - [x] Người dùng nghiệm thu DB-006 ngày 2026-12-31.
@@ -1028,7 +1029,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu DB-007 ngày 2026-12-31 · Điều kiện đầu vào · DB-006 DONE
 
-- [x] Giới hạn vai trò buyer và admin. Lưu minh chứng vào `docs/qa/S03/DB-007.md`.
+- [x] Giới hạn vai trò buyer và admin. Lưu minh chứng vào [DB-007](../docs/qa/S03/DB-007.md).
 - [x] **Đạt khi** · Vai trò lạ bị từ chối tại DB.
 - [x] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
 - [x] Người dùng nghiệm thu DB-007 ngày 2026-12-31.
@@ -1042,7 +1043,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu DB-008 ngày 2026-12-31 · Điều kiện đầu vào · DB-007 DONE
 
-- [x] Tạo sessions gắn người dùng và hạn dùng. Lưu minh chứng vào `docs/qa/S03/DB-008.md`.
+- [x] Tạo sessions gắn người dùng và hạn dùng. Lưu minh chứng vào [DB-008](../docs/qa/S03/DB-008.md).
 - [x] **Đạt khi** · Phiên tham chiếu người dùng không tồn tại bị từ chối.
 - [x] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
 - [x] Người dùng nghiệm thu DB-008 ngày 2026-12-31.
@@ -1056,7 +1057,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu DB-009 ngày 2026-12-31 · Điều kiện đầu vào · DB-008 DONE
 
-- [x] Lưu dấu thu hồi và chỉ mục tra phiên. Lưu minh chứng vào `docs/qa/S03/DB-009.md`.
+- [x] Lưu dấu thu hồi và chỉ mục tra phiên. Lưu minh chứng vào [DB-009](../docs/qa/S03/DB-009.md).
 - [x] **Đạt khi** · Phiên đã thu hồi không nằm trong tập còn hoạt động.
 - [x] **Hồi quy** · Đối chiếu số tài khoản và phiên còn hiệu lực. Ghi kết quả quan sát được.
 - [x] Người dùng nghiệm thu DB-009 ngày 2026-12-31.
@@ -1254,9 +1255,10 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng nghiệm thu UI-006 ngày 2027-01-01 · Điều kiện đầu vào · BE-015 DONE
 
-- [x] Tạo biểu mẫu đăng ký và lỗi theo trường. Lưu minh chứng vào `docs/qa/S03/UI-006.md`.
+- [x] Tạo biểu mẫu đăng ký và lỗi theo trường. Lưu minh chứng vào [UI-006](../docs/qa/S03/UI-006.md).
 - [x] **Đạt khi** · Lỗi email không xóa các trường hợp lệ khác.
 - [x] **Hồi quy** · Phiên riêng: đăng nhập, GET `/me` trả 200, logout trả 204; GET `/me` và cookie cũ đều nhận 401 sau logout, không trả hồ sơ. Lưu kết quả vào `docs/qa/S03/UI-006.md`.
+- [x] Người dùng đã nghiệm thu UI-006 ngày 2027-01-01.
 
 **Hồi quy bổ sung sau UI-008** · PASS · Chromium đăng nhập buyer, mở `/account`, đăng xuất rồi nhấn Back. `/me` được gọi lại, trả 401 và trang chuyển về login; email buyer không hiện lại. [Biên bản UI-008](../docs/qa/S03/UI-008.md).
 
@@ -1271,9 +1273,10 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng nghiệm thu UI-007 ngày 2027-01-01 · Điều kiện đầu vào · UI-006 DONE
 
-- [x] Làm màn đăng nhập và chuyển về trang vừa mở. Lưu minh chứng vào `docs/qa/S03/UI-007.md`.
+- [x] Làm màn đăng nhập và chuyển về trang vừa mở. Lưu minh chứng vào [UI-007](../docs/qa/S03/UI-007.md).
 - [x] **Đạt khi** · Địa chỉ chuyển hướng bên ngoài không được chấp nhận.
 - [x] **Hồi quy** · Login → GET `/me` 200 → logout → GET `/me` 401; cookie phiên cũ cũng nhận 401. Ghi kết quả vào `docs/qa/S03/UI-007.md`.
+- [x] Người dùng đã nghiệm thu UI-007 ngày 2027-01-01.
 
 **Hồi quy bổ sung sau UI-008** · PASS · Chromium về lại `/account` sau logout; phiên bị kiểm tra lại, `/me` 401 và email cũ không hiện. [Biên bản UI-008](../docs/qa/S03/UI-008.md).
 
@@ -1288,9 +1291,10 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng nghiệm thu UI-008 ngày 2027-01-01 · Điều kiện đầu vào · UI-007 DONE
 
-- [x] Hiện hồ sơ và menu theo vai trò. Lưu minh chứng vào `docs/qa/S03/UI-008.md`.
+- [x] Hiện hồ sơ và menu theo vai trò. Lưu minh chứng vào [UI-008](../docs/qa/S03/UI-008.md).
 - [x] **Đạt khi** · Người mua không có thao tác quản trị.
 - [x] **Hồi quy** · Đăng xuất rồi Back về `/account`; phiên được kiểm tra lại, 401 chuyển về login và hồ sơ buyer không hiện lại.
+- [x] Người dùng đã nghiệm thu UI-008 ngày 2027-01-01.
 
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Buyer không có thao tác quản trị; admin được backend xác nhận. Back sau logout không khôi phục dữ liệu hồ sơ. PostgreSQL qua trình duyệt còn NOT RUN. Tiến độ 68/450.
 
@@ -1303,7 +1307,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng nghiệm thu UI-009 ngày 2027-01-01 · Điều kiện đầu vào · UI-008 DONE
 
-- [x] Xử lý hết phiên khi đang thao tác. Lưu minh chứng vào `docs/qa/S03/UI-009.md`.
+- [x] Xử lý hết phiên khi đang thao tác. Lưu minh chứng vào [UI-009](../docs/qa/S03/UI-009.md).
 - [x] **Đạt khi** · Có đường đăng nhập lại, không gửi lại lệnh ghi tự động.
 - [x] **Hồi quy** · Sau logout nhấn Back về `/account`; `/me` trả 401, hồ sơ cũ không hiện và có đường đăng nhập lại.
 - [x] Người dùng đã nghiệm thu UI-009 ngày 2027-01-01.
@@ -1320,7 +1324,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng nghiệm thu UI-010 ngày 2027-01-01 · Điều kiện đầu vào · UI-009 DONE
 
-- [x] Xóa trạng thái riêng tư khi đổi tài khoản. Lưu minh chứng vào `docs/qa/S03/UI-010.md`.
+- [x] Xóa trạng thái riêng tư khi đổi tài khoản. Lưu minh chứng vào [UI-010](../docs/qa/S03/UI-010.md).
 - [x] **Đạt khi** · Đổi A sang B không hiện thoáng qua tên A.
 - [x] **Hồi quy** · Quay lại trang riêng sau đăng xuất; `/me` bị kiểm tra lại, hồ sơ B không hiện và trang yêu cầu đăng nhập.
 - [x] Người dùng đã nghiệm thu UI-010 ngày 2027-01-01.
@@ -1337,7 +1341,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · UI-010 DONE
 
-- [x] Chạy đăng ký tới đăng xuất qua trình duyệt. Lưu minh chứng vào `docs/qa/S03/INT-001.md`.
+- [x] Chạy đăng ký tới đăng xuất qua trình duyệt. Lưu minh chứng vào [INT-001](../docs/qa/S03/INT-001.md).
 - [x] **Đạt khi** · Phiên cũ bị từ chối ở API ngay sau đăng xuất.
 - [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
 - [x] Người dùng đã nghiệm thu INT-001 ngày 2027-01-01.
@@ -1352,7 +1356,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-001 DONE
 
-- [x] Thử hai đăng ký cùng email đồng thời. Lưu minh chứng vào `docs/qa/S03/INT-002.md`.
+- [x] Thử hai đăng ký cùng email đồng thời. Lưu minh chứng vào [INT-002](../docs/qa/S03/INT-002.md).
 - [x] **Đạt khi** · Chỉ có một bản ghi người dùng.
 - [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
 - [x] Người dùng đã nghiệm thu INT-002 ngày 2027-01-01.
@@ -1367,7 +1371,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-002 DONE
 
-- [x] Thử hai thiết bị của cùng tài khoản. Lưu minh chứng vào `docs/qa/S03/INT-003.md`.
+- [x] Thử hai thiết bị của cùng tài khoản. Lưu minh chứng vào [INT-003](../docs/qa/S03/INT-003.md).
 - [x] **Đạt khi** · Đăng xuất thiết bị thứ nhất giữ phiên thứ hai theo thiết kế.
 - [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
 - [x] Người dùng đã nghiệm thu INT-003 ngày 2027-01-01.
@@ -1382,7 +1386,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-003 DONE
 
-- [x] Kiểm tra phiên bị thu hồi khi tab cũ còn mở. Lưu minh chứng vào `docs/qa/S03/INT-004.md`.
+- [x] Kiểm tra phiên bị thu hồi khi tab cũ còn mở. Lưu minh chứng vào [INT-004](../docs/qa/S03/INT-004.md).
 - [x] **Đạt khi** · Mở lại hồ sơ yêu cầu đăng nhập, không hiện dữ liệu cũ.
 - [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
 - [x] Người dùng đã nghiệm thu INT-004 ngày 2027-01-01.
@@ -1397,7 +1401,7 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 **DONE** · M03 · Người dùng đã nghiệm thu ngày 2027-01-01 · Điều kiện đầu vào · INT-004 DONE
 
-- [x] Kiểm tra bàn phím và giao diện tài khoản 360 px. Lưu minh chứng vào `docs/qa/S03/INT-005.md`.
+- [x] Kiểm tra bàn phím và giao diện tài khoản 360 px. Lưu minh chứng vào [INT-005](../docs/qa/S03/INT-005.md).
 - [x] **Đạt khi** · Thấy thông báo lỗi và đến được nút gửi không cần chuột.
 - [x] **Hồi quy** · Chạy lại kiểm tra trạng thái nền và ba vai trò. Ghi kết quả quan sát được.
 - [x] Người dùng đã nghiệm thu INT-005 ngày 2027-01-01.
@@ -1408,7 +1412,11 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 ### NT-03 · Nghiệm thu M03
 
-**Trạng thái cổng** · GO · Người dùng đã nghiệm thu NT-03 ngày 2027-01-01. [Biên bản NT-03](../docs/qa/S03/NT-03.md).
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu lại NT-03 ngày 2027-01-01 sau [rà soát Phase 3](../docs/qa/S03/REVIEW-PHASE-03.md).
+
+- [x] Nghiệm thu lại NT-03 · 25/25 thẻ DONE, T02 đạt trên PostgreSQL và Chrome, 11 PASS / 1 N/A / 1 NOT RUN theo 13 chiều · [Kết quả và giới hạn](../docs/qa/S03/NT-03.md).
+
+**Lần nghiệm thu trước**
 
 - [x] Đã đối chiếu đủ 25 thẻ từ DB-006 đến INT-005, kể cả ca từng hoãn. Tất cả 25 thẻ DONE, mỗi thẻ có biên bản.
 - [x] A đăng xuất, B đăng nhập cùng trình duyệt. Hai tab và cookie A cũ không hiện/đọc được dữ liệu A; buyer B không có quyền quản trị.
@@ -1417,7 +1425,11 @@ Dùng danh tính thử A, B và quản trị viên để kiểm tra phiên và q
 
 ### G03 · Kết thúc giai đoạn 03
 
-**Trạng thái cổng** · GO · Người dùng đã nghiệm thu G03 ngày 2027-01-01. [Biên bản G03](../docs/qa/S03/G03.md).
+**Trạng thái cổng** · GO · Người dùng đã nghiệm thu lại G03 ngày 2027-01-01 sau NT-03 và [kiểm tra quyền trên bản sửa](../docs/qa/S03/REVIEW-PHASE-03.md#t02).
+
+- [x] Nghiệm thu lại G03 · NT-03 GO; khách 401, buyer 403, admin 200, hạ quyền 403; T29 còn NOT RUN tại M13 · [Điều kiện cổng và bằng chứng](../docs/qa/S03/G03.md).
+
+**Lần nghiệm thu trước**
 
 - [x] NT-03 đã được xác nhận GO; kiểm tra phụ thuộc M03 gần nhất đạt web 51/51, API 62/62, PostgreSQL 30/30 và production build.
 - [x] Phân quyền được kiểm tra trực tiếp tại API dù UI ẩn nút: buyer nhận 403, admin 200; hạ quyền admin thì request kế tiếp nhận 403.

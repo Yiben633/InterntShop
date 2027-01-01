@@ -65,6 +65,38 @@ class PhaseOne(unittest.TestCase):
             t01 = next(row for row in trace.rows(trace.CASES) if row["case_id"] == "T01")
             self.assertEqual(t01["status"], "PASS")
 
+    def test_phase_three_handoff_matches_cards_gates_and_t02(self):
+        folder = self.qa.parent / "S03"
+        with redirect_stdout(io.StringIO()):
+            cards = [row for row in check.plan_check() if row[3] == "M03"]
+        groups = (("DB", 6, 10), ("BE", 6, 15), ("UI", 6, 10), ("INT", 1, 5))
+        expected = [f"{g}-{i:03}" for g, start, end in groups for i in range(start, end + 1)]
+        self.assertEqual([row[0] for row in cards], expected)
+        review = (folder / "REVIEW-PHASE-03.md").read_text(encoding="utf-8")
+        blocks = dict(re.findall(
+            r"^#### ([A-Z]+-\d{3}) · (.*?)(?=^#{2,4} |\Z)", self.doc, re.M | re.S
+        ))
+        for code, _, state, _, _ in cards:
+            with self.subTest(code=code):
+                self.assertEqual(state, "DONE")
+                self.assertIn(f"[{code}](../docs/qa/S03/{code}.md)", blocks[code])
+                self.assertRegex(blocks[code], r"(?mi)^- \[x\] .*nghiệm thu")
+                record = (folder / (code + ".md")).read_text(encoding="utf-8")
+                self.assertIn(code, record)
+                self.assertIn("DONE", record)
+                self.assertIn(f"[{code}]({code}.md)", review)
+        for gate in ("NT-03", "G03"):
+            status = check.gate_status(self.doc, gate)
+            self.assertEqual(status, "GO")
+            record = (folder / (gate + ".md")).read_text(encoding="utf-8")
+            self.assertIn(f"**Trạng thái cổng** · {status} ·", record)
+        t02 = next(row for row in trace.rows(trace.CASES) if row["case_id"] == "T02")
+        self.assertEqual(check.gate_status(self.doc, "G03"), "GO")
+        self.assertEqual(check.gate_status(self.doc, "NT-03"), "GO")
+        self.assertEqual(t02["status"], "PASS")
+        self.assertIn('id="t02"', review)
+        self.assertEqual(t02["evidence"], "docs/qa/S03/REVIEW-PHASE-03.md#t02")
+
     def test_case_cannot_point_to_missing_review(self):
         data = {p: trace.rows(p) for p in (trace.MATRIX, trace.CASES)}
         data[trace.CASES][0].update(status="PASS", actual="200/503/200", evidence="docs/missing-review.md")

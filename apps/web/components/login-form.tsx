@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useCredentials } from "@/components/use-credentials";
+import { isAuthUnavailable, useCredentials } from "@/components/use-credentials";
 import { announceSessionChange } from "@/lib/session-change";
 
 type FieldErrors = { email?: string; password?: string };
@@ -27,7 +27,7 @@ function readError(payload: unknown): { fields: FieldErrors; message: string } {
   if (error?.code === "RATE_LIMITED") {
     return { fields, message: "Bạn đã thử đăng nhập nhiều lần. Hãy đợi rồi thử lại." };
   }
-  if (error?.code === "DATABASE_UNAVAILABLE" || error?.code === "SERVICE_UNAVAILABLE") {
+  if (isAuthUnavailable(error?.code)) {
     return { fields, message: "Dịch vụ đăng nhập đang tạm thời không khả dụng. Hãy thử lại sau." };
   }
   return { fields, message: "Chưa thể đăng nhập. Hãy kiểm tra thông tin rồi thử lại." };

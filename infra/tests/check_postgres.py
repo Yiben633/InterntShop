@@ -1664,17 +1664,21 @@ class DatabaseReview(unittest.TestCase):
                                 "UPDATE users SET role = %s WHERE id = %s",
                                 (conflicting_role, conflict),
                             )
-                    conflicted = snapshot(app)
-                    failed = self.script("seed-identities", target.lower(), expected=1)
-                    self.assertIn("role conflict or incomplete fixture", failed)
-                    self.assertEqual(snapshot(app), conflicted)
-                    if existing is None:
-                        app.execute("DELETE FROM users WHERE id = %s", (conflict,))
-                    else:
-                        with psycopg.connect(
-                            self.env["DATABASE_MIGRATION_URL_" + target], autocommit=True
-                        ) as owner:
-                            owner.execute("UPDATE users SET role = %s WHERE id = %s", (existing[1], conflict))
+                    try:
+                        conflicted = snapshot(app)
+                        failed = self.script("seed-identities", target.lower(), expected=1)
+                        self.assertIn("role conflict or incomplete fixture", failed)
+                        self.assertEqual(snapshot(app), conflicted)
+                    finally:
+                        if existing is None:
+                            app.execute("DELETE FROM users WHERE id = %s", (conflict,))
+                        else:
+                            with psycopg.connect(
+                                self.env["DATABASE_MIGRATION_URL_" + target], autocommit=True
+                            ) as owner:
+                                owner.execute(
+                                    "UPDATE users SET role = %s WHERE id = %s", (existing[1], conflict)
+                                )
 
                 with ThreadPoolExecutor(2) as pool:
                     runs = [pool.submit(self.script, "seed-identities", target.lower()) for _ in range(2)]
@@ -1695,26 +1699,44 @@ class DatabaseReview(unittest.TestCase):
                     {row[0]: row[1] for row in users if row[0] in expected_roles}, expected_roles
                 )
                 buyer_id = next(row[2] for row in users if row[0] == "buyer-a@intentshop.invalid")
-                app.execute(
+                added = app.execute(
                     "INSERT INTO sessions (user_id, expires_at, revoked_at) VALUES "
                     "(%s, now() + interval '1 day', NULL), (%s, now(), NULL), "
-                    "(%s, now() + interval '1 day', now())",
+                    "(%s, now() + interval '1 day', now()) RETURNING id",
                     (buyer_id, buyer_id, buyer_id),
-                )
+                ).fetchall()
+                new_ids = {row[0] for row in added}
                 before_repeat = snapshot(app)
-                self.assertEqual(sum(row[-1] for row in before_repeat[1] if row[1] == buyer_id), 1)
+                self.assertEqual(len(new_ids), 3)
+                self.assertEqual([row for row in before_repeat[1] if row[0] not in new_ids], sessions)
+                self.assertCountEqual(
+                    [row[-1] for row in before_repeat[1] if row[0] in new_ids and row[1] == buyer_id],
+                    [True, False, False],
+                )
                 self.assertIn("three identity fixtures verified", self.script("seed-identities", target.lower()))
                 self.assertEqual(snapshot(app), before_repeat)
-                # Refill a partial set without replacing buyer A or touching their sessions.
-                app.execute("DELETE FROM users WHERE email = 'buyer-b@intentshop.invalid'")
-                self.script("seed-identities", target.lower())
-                refilled, preserved_sessions = snapshot(app)
-                self.assertEqual(preserved_sessions, before_repeat[1])
-                self.assertEqual([row for row in refilled if row[0] != "buyer-b@intentshop.invalid"],
-                                 [row for row in users if row[0] != "buyer-b@intentshop.invalid"])
-                self.assertEqual(
-                    {row[0]: row[1] for row in refilled if row[0] in expected_roles}, expected_roles
+                # Free the fixture name without deleting B or breaking existing session FKs.
+                buyer_b = next(row for row in users if row[0] == "buyer-b@intentshop.invalid")
+                app.execute(
+                    "UPDATE users SET email = %s WHERE id = %s",
+                    (f"db010-{uuid4().hex}@example.com", buyer_b[2]),
                 )
+                partial, _ = snapshot(app)
+                try:
+                    self.script("seed-identities", target.lower())
+                    refilled, preserved_sessions = snapshot(app)
+                    self.assertEqual(preserved_sessions, before_repeat[1])
+                    self.assertEqual([row for row in refilled if row[0] != buyer_b[0]], partial)
+                    self.assertEqual(
+                        {row[0]: row[1] for row in refilled if row[0] in expected_roles}, expected_roles
+                    )
+                finally:
+                    original_ids = {row[2] for row in partial}
+                    for row in snapshot(app)[0]:
+                        if row[0] == buyer_b[0] and row[2] not in original_ids:
+                            app.execute("DELETE FROM users WHERE id = %s", (row[2],))
+                    app.execute("UPDATE users SET email = %s WHERE id = %s", (buyer_b[3], buyer_b[2]))
+                self.assertEqual(snapshot(app), before_repeat)
                 self.assertEqual(snapshot(peer), peer_before)
                 self.migrate(target, command.check)
 

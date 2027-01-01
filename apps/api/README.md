@@ -43,7 +43,7 @@ Lỗi kiểm tra dữ liệu 422 có thể thêm tối đa 20 mục `fields`. M�
 
 ## Tài khoản và phiên
 
-Các tuyến dưới đây dùng tiền tố `/api/v1`. Phản hồi thành công đặt `Cache-Control: no-store`. Xem [hợp đồng ARC-004](../../docs/design/ARC-004.md), [kiểm thử tài khoản và phiên](../../docs/qa/S03/REVIEW-BE-006-010.md) và [kiểm thử quyền truy cập](../../docs/qa/S03/REVIEW-BE-011-015.md).
+Các tuyến dưới đây dùng tiền tố `/api/v1`. Cả phản hồi thành công và phản hồi lỗi đều đặt `Cache-Control: no-store`. Xem [hợp đồng ARC-004](../../docs/design/ARC-004.md), [kiểm thử tài khoản và phiên](../../docs/qa/S03/REVIEW-BE-006-010.md) và [kiểm thử quyền truy cập](../../docs/qa/S03/REVIEW-BE-011-015.md).
 
 | Yêu cầu | Thành công | Lỗi thường gặp |
 |---|---|---|
@@ -66,6 +66,8 @@ Cookie `intentshop_session` chứa UUID chuẩn do server cấp, có Path `/`, H
 Trong 15 phút, mỗi cặp email và địa chỉ client có tối đa 5 lượt xác thực sai. Lượt đang xử lý tạm giữ một chỗ. Với email ngoài ASCII, API dùng `lower()` của DB để tính khóa như khi tra cứu tài khoản. Hết chỗ trả 429 `RATE_LIMITED` cùng `Retry-After` tính bằng giây. Đăng nhập thành công xóa các lần sai của cặp này sau khi lưu phiên. Lỗi phụ thuộc trả lại chỗ.
 
 Bộ đếm lưu tối đa 10.000 cặp trong mỗi tiến trình. Khi đầy, cặp mới nhận 429 cho đến khi có chỗ. Khởi động lại tiến trình sẽ mất các bộ đếm. Các worker có bộ đếm riêng. Khi chạy sau proxy, chỉ tin địa chỉ client từ proxy được cấu hình trong Uvicorn.
+
+API và web chỉ nhận một cookie `intentshop_session` đúng định dạng. Nếu tên cookie này lặp lại, kể cả trên nhiều dòng, yêu cầu đọc trả 401 và đăng xuất trả 204 để xóa cookie phía trình duyệt mà không thu hồi nhầm phiên trong DB.
 
 Khi phụ thuộc DB bị gián đoạn, các yêu cầu cần DB nhận 503 `DEPENDENCY_UNAVAILABLE`. Kiểm tra dữ liệu và định dạng cookie diễn ra trước khi mở phiên DB. Việc cấp hoặc xóa cookie cho giao dịch ghi chỉ diễn ra sau commit.
 

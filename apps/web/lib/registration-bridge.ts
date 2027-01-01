@@ -12,12 +12,14 @@ function loginCookie(headers: Headers) {
   if (cookies.length !== 1) return null;
   const [pair, ...attributes] = cookies[0].split(";").map((part) => part.trim());
   const flags = attributes.map((part) => part.toLowerCase());
+  const required = ["httponly", "path=/", "samesite=lax"];
   if (
     !/^intentshop_session=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pair) ||
-    !flags.includes("httponly") ||
-    !flags.includes("path=/") ||
-    !flags.includes("samesite=lax") ||
-    flags.some((flag) => flag.startsWith("domain="))
+    !required.every((flag) => flags.includes(flag)) ||
+    new Set(flags.map((flag) => flag.split("=", 1)[0])).size !== flags.length ||
+    flags.some(
+      (flag) => !required.includes(flag) && flag !== "secure" && !/^max-age=[1-9]\d*$/.test(flag),
+    )
   ) {
     return null;
   }

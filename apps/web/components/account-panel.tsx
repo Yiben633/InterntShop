@@ -31,7 +31,14 @@ export function AccountPanel() {
   const activeRequest = useRef<AbortController | null>(null);
   const adminRequest = useRef<AbortController | null>(null);
   const logoutRequest = useRef<AbortController | null>(null);
-  const hadActiveSession = useRef(false);
+  const lastSession = useRef<Profile["role"] | "invalidated" | null>(null);
+
+  const invalidateSession = useCallback(() => {
+    if (lastSession.current === "admin" || lastSession.current === "buyer") {
+      announceSessionChange();
+    }
+    lastSession.current = "invalidated";
+  }, []);
 
   const clearProfile = useCallback(() => {
     activeRequest.current?.abort();
@@ -47,15 +54,19 @@ export function AccountPanel() {
   const showExpired = useCallback(
     (message = "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.") => {
       clearProfile();
+      invalidateSession();
       setMessage(message);
       setView("expired");
     },
-    [clearProfile],
+    [clearProfile, invalidateSession],
   );
 
   const refreshProfile = useCallback(async () => {
     if (logoutRequest.current) return;
     clearProfile();
+    // A background tab may receive session changes after visibilitychange cleared it.
+    // Wait for the foreground event before reading any private data again.
+    if (document.hidden) return;
     const request = new AbortController();
     activeRequest.current = request;
     try {
@@ -65,7 +76,7 @@ export function AccountPanel() {
       });
       if (activeRequest.current !== request || request.signal.aborted) return;
       if (response.status === 401) {
-        if (hadActiveSession.current) {
+        if (lastSession.current !== null) {
           showExpired();
         } else {
           router.replace("/login?next=%2Faccount");
@@ -79,7 +90,8 @@ export function AccountPanel() {
         setView("error");
         return;
       }
-      hadActiveSession.current = true;
+      if (lastSession.current !== payload.role) invalidateSession();
+      lastSession.current = payload.role;
       setProfile(payload);
       setView("ready");
     } catch {
@@ -87,7 +99,7 @@ export function AccountPanel() {
       setMessage("Không kết nối được dịch vụ tài khoản. Hãy thử lại.");
       setView("error");
     }
-  }, [clearProfile, router, showExpired]);
+  }, [clearProfile, invalidateSession, router, showExpired]);
 
   useEffect(() => {
     const revalidate = () => flushSync(() => void refreshProfile());
@@ -102,6 +114,8 @@ export function AccountPanel() {
     const unsubscribe = onSessionChange(() => {
       logoutRequest.current?.abort();
       logoutRequest.current = null;
+      // Remember the signal even if this tab defers its read until it becomes visible.
+      if (lastSession.current !== null) lastSession.current = "invalidated";
       revalidate();
     });
     void refreshProfile();
@@ -147,7 +161,7 @@ export function AccountPanel() {
         return;
       }
       announceSessionChange();
-      hadActiveSession.current = false;
+      lastSession.current = null;
       router.push("/login?next=%2Faccount");
     } catch {
       if (request.signal.aborted) return;
@@ -185,6 +199,7 @@ export function AccountPanel() {
       } else if (response.status === 401) {
         showExpired();
       } else if (response.status === 403) {
+        invalidateSession();
         void refreshProfile();
       } else {
         setAdminMessage("Quyền quản trị chưa được xác nhận.");

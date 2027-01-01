@@ -1,6 +1,6 @@
 # Rà soát UI-006 đến UI-010 · M03
 
-**REVIEW · 2027-01-01** · Codex rà soát từ `7d3c73b`. Người dùng đã nghiệm thu năm thẻ gốc. Bản sửa đã được người dùng nghiệm thu ngày 2027-01-01. Tiến độ giữ 70/450.
+**DONE · 2027-01-01** · Codex rà soát từ `7d3c73b`. Người dùng đã nghiệm thu năm thẻ gốc. Bản sửa đã được người dùng nghiệm thu ngày 2027-01-01. Tiến độ giữ 70/450.
 
 **Nghiệm thu bản sửa · DONE.** Không còn lỗi L0 hoặc L1 đã phát hiện chưa xử lý trong năm thẻ. Chưa mở NT-03 hay G03. Kết quả T02 áp dụng cho hồ sơ, phiên và quyền hiện có của M03.
 

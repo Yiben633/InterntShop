@@ -78,6 +78,8 @@ def _error_response(
         and value.isascii()
         and value.isprintable()
     }
+    # Error envelopes carry a per-request trace and can depend on the current session.
+    response_headers["Cache-Control"] = "no-store"
     return JSONResponse(
         status_code=status_code,
         content=payload.model_dump(mode="json", exclude_none=True),

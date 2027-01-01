@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { components } from "@/lib/api.generated";
 import {
   ApiResponseError,
@@ -9,6 +10,7 @@ import {
   InvalidApiResponse,
   watchDatabaseReadiness,
 } from "@/lib/api-client";
+import { onSessionChange } from "@/lib/session-change";
 
 type IntentResponse = components["schemas"]["IntentResponse"];
 
@@ -71,15 +73,20 @@ export function IntentRequestPanel() {
   useEffect(() => watchDatabaseReadiness(setDatabaseReadiness), []);
 
   useEffect(() => {
-    function leavePage() {
-      if (!activeController.current) return;
-      activeController.current.abort();
+    function clearIntent() {
+      activeController.current?.abort();
       activeController.current = null;
-      setState({ status: "empty" });
+      // Do not retain a draft or a response in a previous user's history entry.
+      flushSync(() => {
+        setText("");
+        setState({ status: "empty" });
+      });
     }
-    window.addEventListener("pagehide", leavePage);
+    const unsubscribe = onSessionChange(clearIntent);
+    window.addEventListener("pagehide", clearIntent);
     return () => {
-      window.removeEventListener("pagehide", leavePage);
+      unsubscribe();
+      window.removeEventListener("pagehide", clearIntent);
       activeController.current?.abort();
     };
   }, []);

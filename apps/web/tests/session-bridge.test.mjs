@@ -47,6 +47,8 @@ test("malformed and duplicate session cookies are not forwarded", async () => {
   for (const cookie of [
     "intentshop_session=bad",
     `intentshop_session=${sessionId}; intentshop_session=${sessionId}`,
+    `intentshop_session =bad; intentshop_session=${sessionId}`,
+    `intentshop_session="${sessionId}"`,
   ]) {
     let forwarded;
     await forwardPrivateRead(request({ cookie }), "me", {
@@ -58,6 +60,46 @@ test("malformed and duplicate session cookies are not forwarded", async () => {
     });
     assert.equal(forwarded, null);
   }
+});
+
+test("logout only forwards a single cookie that clears the current session", async () => {
+  const clear = 'intentshop_session=""; Max-Age=0; Path=/; HttpOnly; SameSite=Lax';
+  for (const cookies of [
+    [],
+    [`intentshop_session=${sessionId}; Path=/; HttpOnly; SameSite=Lax`],
+    [clear, "extra=unexpected"],
+    [clear.replace("Max-Age=0", "Max-Age=60")],
+    [clear.replace("Path=/", "Path=/account")],
+    [`${clear}; Domain=localhost`],
+  ]) {
+    const headers = new Headers();
+    for (const cookie of cookies) headers.append("set-cookie", cookie);
+    const result = await forwardLogout(request({ method: "POST" }), {
+      baseUrl: "http://127.0.0.1:8000",
+      fetcher: async () => new Response(null, { status: 204, headers }),
+    });
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get("set-cookie"), null);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("logout normalizes the quoted deletion cookie and preserves Secure", async () => {
+  const result = await forwardLogout(request({ method: "POST" }), {
+    baseUrl: "http://127.0.0.1:8000",
+    fetcher: async () =>
+      new Response(null, {
+        status: 204,
+        headers: {
+          "set-cookie":
+            'intentshop_session=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure',
+        },
+      }),
+  });
+  assert.equal(result.status, 204);
+  assert.deepEqual(result.headers.getSetCookie(), [
+    "intentshop_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure",
+  ]);
 });
 
 test("logout validates browser Origin and forwards only its session cookie", async () => {

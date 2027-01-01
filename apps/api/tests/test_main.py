@@ -894,6 +894,45 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(valid.status_code, 200)
 
+    async def test_ambiguous_session_cookies_never_select_or_revoke_a_user(self) -> None:
+        pairs = []
+        for role in ("buyer", "admin"):
+            user_id, session_id = uuid4(), uuid4()
+            with self.factory() as db:
+                db.add(User(id=user_id, email=f"{role}@example.com", role=role))
+                db.add(
+                    UserSession(
+                        id=session_id,
+                        user_id=user_id,
+                        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                    )
+                )
+                db.commit()
+            pairs.append(f"{SESSION_COOKIE_NAME}={session_id}")
+        buyer, admin = pairs
+        for cookies in (
+            [f"{buyer}; {admin}"],
+            [f"{admin}; {buyer}"],
+            [f"{buyer}; {buyer}"],
+            [buyer, admin],
+            [admin, buyer],
+            [buyer.replace("=", '="') + '"'],
+            [f"{SESSION_COOKIE_NAME} =bad; {buyer}"],
+        ):
+            headers = [("cookie", value) for value in cookies]
+            with patch("app.api.v1.auth.get_db") as database:
+                for path in ("/api/v1/me", "/api/v1/admin/access-check"):
+                    response = await self.client.get(path, headers=headers)
+                    self.assertEqual(response.status_code, 401)
+                    self.assertEqual(response.headers["cache-control"], "no-store")
+                    assert_error_envelope(self, response, "UNAUTHENTICATED")
+                logout = await self.client.post("/api/v1/auth/logout", headers=headers)
+                self.assertEqual(logout.status_code, 204)
+                database.assert_not_called()
+        for pair, role in zip(pairs, ("buyer", "admin"), strict=True):
+            profile = await self.client.get("/api/v1/me", headers={"cookie": f"other=ok; {pair}"})
+            self.assertEqual(profile.json()["role"], role)
+
     async def test_login_failures_share_one_safe_401_message(self) -> None:
         await self.client.post(
             "/api/v1/auth/register",
@@ -1356,6 +1395,7 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(access.headers["cache-control"], "no-store")
                 else:
                     self.assertEqual(access.status_code, 403)
+                    self.assertEqual(access.headers["cache-control"], "no-store")
                     error = assert_error_envelope(self, access, "FORBIDDEN")
                     self.assertFalse(error["retryable"])
                     self.assertEqual(error["message"], "The request is not permitted.")

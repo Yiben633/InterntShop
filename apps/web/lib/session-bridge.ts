@@ -35,15 +35,14 @@ function backendBase(configured: string | undefined) {
 }
 
 function sessionId(request: Request) {
-  const values = (request.headers.get("cookie") ?? "")
+  const pairs = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`))
-    .map((part) => part.slice(SESSION_COOKIE_NAME.length + 1));
-  if (values.length !== 1) return undefined;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(values[0])
-    ? values[0]
-    : undefined;
+    .filter((part) => part.split("=", 1)[0].trim() === SESSION_COOKIE_NAME);
+  const prefix = `${SESSION_COOKIE_NAME}=`;
+  if (pairs.length !== 1 || !pairs[0].startsWith(prefix)) return undefined;
+  const value = pairs[0].slice(prefix.length);
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : undefined;
 }
 
 function unavailable() {
@@ -59,14 +58,35 @@ function unavailable() {
   );
 }
 
-function safeResponse(response: Response, allowCookie = false) {
+function logoutCookie(headers: Headers) {
+  const cookies = headers.getSetCookie();
+  if (cookies.length !== 1) return null;
+  const [pair, ...attributes] = cookies[0].split(";").map((part) => part.trim());
+  if (pair !== `${SESSION_COOKIE_NAME}=` && pair !== `${SESSION_COOKIE_NAME}=""`) return null;
+  const flags = attributes.map((part) => part.toLowerCase());
+  const required = ["path=/", "max-age=0", "httponly", "samesite=lax"];
+  if (!required.every((flag) => flags.includes(flag))) return null;
+  if (
+    flags.some(
+      (flag) => !required.includes(flag) && flag !== "secure" && !flag.startsWith("expires="),
+    )
+  ) {
+    return null;
+  }
+  // Max-Age=0 suffices. Do not echo any other upstream cookie data.
+  const secure = flags.includes("secure") ? "; Secure" : "";
+  return `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`;
+}
+
+function safeResponse(response: Response, clearSession: boolean) {
   const headers = new Headers({ "cache-control": "no-store" });
   const contentType = response.headers.get("content-type");
   const requestId = response.headers.get("x-request-id");
   if (contentType?.startsWith("application/json")) headers.set("content-type", contentType);
   if (requestId && /^[0-9a-f]{32}$/i.test(requestId)) headers.set("x-request-id", requestId);
-  const cookie = response.headers.get("set-cookie");
-  if (allowCookie && cookie?.startsWith(`${SESSION_COOKIE_NAME}=`)) {
+  if (clearSession) {
+    const cookie = logoutCookie(response.headers);
+    if (!cookie) return unavailable();
     headers.set("set-cookie", cookie);
   }
   return new Response(response.body, { status: response.status, headers });

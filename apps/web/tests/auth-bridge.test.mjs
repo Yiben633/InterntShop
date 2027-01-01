@@ -109,6 +109,23 @@ test("login preserves the rate limit delay", async () => {
   assert.equal(result.headers.get("retry-after"), "90");
 });
 
+test("login cannot claim success with an expired or conflicting session cookie", async () => {
+  const cookie =
+    "intentshop_session=123e4567-e89b-12d3-a456-426614174000; Path=/; HttpOnly; SameSite=Lax";
+  for (const extra of ["Max-Age=0", "Path=/other", "SameSite=None", "Domain =localhost"]) {
+    const result = await forwardAuthPost(request(), "login", {
+      baseUrl: "http://127.0.0.1:8000",
+      fetcher: async () =>
+        Response.json(
+          { authenticated: true },
+          { headers: { "set-cookie": `${cookie}; ${extra}` } },
+        ),
+    });
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get("set-cookie"), null);
+  }
+});
+
 test("invalid login JSON cannot change the browser session", async () => {
   const cookie =
     "intentshop_session=123e4567-e89b-12d3-a456-426614174000; HttpOnly; Path=/; SameSite=Lax";

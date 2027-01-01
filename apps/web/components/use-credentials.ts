@@ -6,6 +6,14 @@ import { onSessionChange } from "@/lib/session-change";
 
 type FieldErrors = { email?: string; password?: string };
 
+export function isAuthUnavailable(code: unknown) {
+  return (
+    code === "DEPENDENCY_UNAVAILABLE" ||
+    code === "DATABASE_UNAVAILABLE" ||
+    code === "SERVICE_UNAVAILABLE"
+  );
+}
+
 export function useCredentials() {
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");

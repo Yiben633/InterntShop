@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useCredentials } from "@/components/use-credentials";
+import { isAuthUnavailable, useCredentials } from "@/components/use-credentials";
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -39,10 +39,9 @@ function readApiError(payload: unknown): { fields: FieldErrors; message: string 
   if (error?.code === "EMAIL_EXISTS") {
     fields.email = "Email này đã được đăng ký. Hãy dùng email khác.";
   }
-  const message =
-    error?.code === "DATABASE_UNAVAILABLE" || error?.code === "SERVICE_UNAVAILABLE"
-      ? "Dịch vụ đăng ký đang tạm thời không khả dụng. Hãy thử lại sau."
-      : "Chưa thể tạo tài khoản. Hãy kiểm tra thông tin rồi thử lại.";
+  const message = isAuthUnavailable(error?.code)
+    ? "Dịch vụ đăng ký đang tạm thời không khả dụng. Hãy thử lại sau."
+    : "Chưa thể tạo tài khoản. Hãy kiểm tra thông tin rồi thử lại.";
   return { fields, message };
 }
 

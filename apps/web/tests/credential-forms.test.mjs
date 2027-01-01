@@ -28,6 +28,16 @@ imports.set("@/lib/session-change", await compile("lib/session-change.ts"));
 imports.set("@/components/use-credentials", await compile("components/use-credentials.ts"));
 const { LoginForm } = await import(await compile("components/login-form.tsx"));
 const { RegistrationForm } = await import(await compile("components/registration-form.tsx"));
+const { isAuthUnavailable } = await import(imports.get("@/components/use-credentials"));
+
+test("both credential forms distinguish dependency outages from rejected input", () => {
+  for (const code of ["DEPENDENCY_UNAVAILABLE", "DATABASE_UNAVAILABLE", "SERVICE_UNAVAILABLE"]) {
+    assert.equal(isAuthUnavailable(code), true);
+  }
+  for (const code of ["INVALID_CREDENTIALS", "VALIDATION_ERROR", null, undefined]) {
+    assert.equal(isAuthUnavailable(code), false);
+  }
+});
 
 for (const Form of [LoginForm, RegistrationForm]) {
   test(`${Form.name} cannot send credentials in the URL before hydration`, () => {

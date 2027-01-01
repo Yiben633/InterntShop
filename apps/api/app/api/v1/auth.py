@@ -85,9 +85,21 @@ def _auth_session() -> Iterator[Session]:
         raise HTTPException(status_code=503) from None
 
 
-def _session_id(raw: Annotated[str | None, Depends(_SESSION_COOKIE)]) -> UUID | None:
+def _session_id(
+    request: Request, raw: Annotated[str | None, Depends(_SESSION_COOKIE)]
+) -> UUID | None:
     """Accept only the canonical cookie format issued by login."""
     if not raw or len(raw) != 36:
+        return None
+    # A cookie dictionary loses duplicate names and strips quotes. Match the web bridge
+    # before choosing a profile or revoking a session, including split Cookie headers.
+    pairs = [
+        part.strip()
+        for header in request.headers.getlist("cookie")
+        for part in header.split(";")
+        if part.partition("=")[0].strip() == SESSION_COOKIE_NAME
+    ]
+    if pairs != [f"{SESSION_COOKIE_NAME}={raw}"]:
         return None
     try:
         value = UUID(raw)
