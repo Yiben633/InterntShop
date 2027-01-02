@@ -2429,7 +2429,10 @@ class DatabaseReview(unittest.TestCase):
     def test_db016_laptop_specs_are_one_to_one_and_keep_catalog_skus(self):
         self.assertTrue(revision_is_applied("db016_laptop_specs"))
         products = read_catalog()
-        laptops = [product for product in products if product.category == "laptop"]
+        laptops = sorted(
+            (product for product in products if product.category == "laptop"),
+            key=lambda product: product.sku,
+        )
         self.assertEqual(len(laptops), 8)
         self.assertEqual(len(products), 12)
         self.assertEqual(
@@ -2524,6 +2527,15 @@ class DatabaseReview(unittest.TestCase):
                         app_connection.execute(
                             "INSERT INTO laptop_specs (product_id) VALUES (%s)", (uuid4(),)
                         )
+                    for statement in (
+                        "INSERT INTO laptop_specs(product_id) SELECT id FROM products WHERE sku='A01'",
+                        "UPDATE products SET category_id=(SELECT id FROM categories WHERE code='mouse') "
+                        "WHERE sku='L01'",
+                        "UPDATE categories SET code='notebook' WHERE code='laptop'",
+                        "UPDATE products SET requires_port='USB-C' WHERE sku='L01'",
+                    ):
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(statement)
                     self.assertEqual(
                         app_connection.execute(
                             "SELECT count(*) FROM laptop_specs"
@@ -2696,6 +2708,22 @@ class DatabaseReview(unittest.TestCase):
                             "UPDATE laptop_specs SET gpu_type = 'unknown' "
                             "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
                         )
+                    for sku, vram in (("L01", 1), ("L02", 0), ("L02", -1)):
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "UPDATE laptop_specs SET vram_gb = %s "
+                                "WHERE product_id = (SELECT id FROM products WHERE sku = %s)",
+                                (vram, sku),
+                            )
+                    with app_connection.transaction(force_rollback=True):
+                        self.assertEqual(
+                            app_connection.execute(
+                                "UPDATE laptop_specs SET vram_gb = NULL, ssd_gb = NULL "
+                                "WHERE product_id = (SELECT id FROM products WHERE sku='L02') "
+                                "RETURNING vram_gb, ssd_gb"
+                            ).fetchone(),
+                            (None, None),
+                        )
 
                     app_connection.execute(
                         "UPDATE laptop_specs SET weight_g = 1499 "
@@ -2784,7 +2812,7 @@ class DatabaseReview(unittest.TestCase):
 
     def test_db018_ports_match_source_without_name_inference(self):
         self.assertTrue(revision_is_applied("db018_explicit_ports"))
-        products = read_catalog()
+        products = sorted(read_catalog(), key=lambda product: product.sku)
         laptops = [product for product in products if product.category == "laptop"]
         accessories = [product for product in products if product.category != "laptop"]
         self.assertEqual((len(laptops), len(accessories)), (8, 4))
@@ -2836,7 +2864,17 @@ class DatabaseReview(unittest.TestCase):
                         "SELECT sku, active FROM products ORDER BY sku"
                     ).fetchall()
                     self.assertEqual(seed_connectivity(app_connection), (8, 4))
+                    first_versions = app_connection.execute(
+                        "SELECT sku, version, updated_at FROM products ORDER BY sku"
+                    ).fetchall()
+                    self.assertEqual(
+                        [(sku, version) for sku, version, _ in first_versions],
+                        [(p.sku, 2 if p.requires_port else 1) for p in products],
+                    )
                     self.assertEqual(seed_connectivity(app_connection), (8, 4))
+                    self.assertEqual(app_connection.execute(
+                        "SELECT sku, version, updated_at FROM products ORDER BY sku"
+                    ).fetchall(), first_versions)
 
                     laptop_rows = app_connection.execute(
                         "SELECT products.sku, laptop_specs.ports FROM laptop_specs "
@@ -2882,6 +2920,26 @@ class DatabaseReview(unittest.TestCase):
                             "UPDATE laptop_specs SET ports = '{\"USB-A\": true}'::json "
                             "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
                         )
+                    l01_id = app_connection.execute(
+                        "SELECT id FROM products WHERE sku='L01'"
+                    ).fetchone()[0]
+                    for bad_ports in (["USB-D"], ["USB-A", "USB-A"], [None], [1], [["USB-C"]]):
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            app_connection.execute(
+                                "UPDATE laptop_specs SET ports = %s::json WHERE product_id = %s",
+                                (json.dumps(bad_ports), l01_id),
+                            )
+                    with patch.dict(
+                        os.environ, {**self.env, "INTENTSHOP_DB_TARGET": target.lower()}
+                    ), get_session_factory().begin() as db:
+                        laptop = db.get(LaptopSpec, l01_id)
+                        laptop.ports = None
+                        db.flush()
+                        self.assertTrue(db.scalar(text(
+                            "SELECT ports IS NULL FROM laptop_specs WHERE product_id = :id"
+                        ), {"id": l01_id}))
+                        laptop.ports = ["USB-C", "USB-A"]
+                    self.assertEqual(seed_connectivity(app_connection), (8, 4))
 
                     app_connection.execute(
                         "UPDATE laptop_specs SET ports = '[\"USB-C\"]'::json "
@@ -3058,14 +3116,16 @@ class DatabaseReview(unittest.TestCase):
                             (l02_id,),
                         )
 
-                    app_connection.execute(
-                        "UPDATE inventory SET stock = 2 WHERE product_id = %s", (l02_id,)
-                    )
-                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
-                        seed_inventory(app_connection)
-                    app_connection.execute(
-                        "UPDATE inventory SET stock = 1 WHERE product_id = %s", (l02_id,)
-                    )
+                    with app_connection.transaction(force_rollback=True):
+                        self.assertEqual(
+                            app_connection.execute(
+                                "UPDATE inventory SET stock = 2 WHERE product_id = %s "
+                                "RETURNING stock, version", (l02_id,)
+                            ).fetchone(),
+                            (2, 2),
+                        )
+                        with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                            seed_inventory(app_connection)
 
                     with patch.dict(
                         os.environ,
@@ -3107,6 +3167,21 @@ class DatabaseReview(unittest.TestCase):
                         "SELECT stock, version FROM inventory WHERE product_id = %s", (l02_id,)
                     ).fetchone()
                     self.assertEqual(final_l02, (3, 3))
+                    with factory() as stale:
+                        previous = stale.get(Inventory, l02_id)
+                        self.assertEqual(previous.version, 3)
+                        app_connection.execute(
+                            "UPDATE inventory SET stock = 4 WHERE product_id = %s", (l02_id,)
+                        )
+                        previous.stock = 5
+                        with self.assertRaises(StaleDataError):
+                            stale.commit()
+                        stale.rollback()
+                        self.assertEqual((previous.stock, previous.version), (4, 4))
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE inventory SET version = 1 WHERE product_id = %s", (l02_id,)
+                        )
                     self.assertEqual(
                         app_connection.execute(
                             "SELECT sku, active FROM products ORDER BY sku"
@@ -3220,6 +3295,24 @@ class DatabaseReview(unittest.TestCase):
                     ).fetchone()
                     self.assertEqual(before[:4], (0, 0, 0, 0))
                     self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    l02_id = app_connection.execute(
+                        "SELECT id FROM products WHERE sku = 'L02'"
+                    ).fetchone()[0]
+                    params = dict(
+                        product_id=l02_id, delta=2, movement_type="adjustment",
+                        reason="DB-020 idempotency regression",
+                        operation_key="db020-identical-operation",
+                    )
+                    with patch.dict(
+                        os.environ, {**self.env, "INTENTSHOP_DB_TARGET": target.lower()}
+                    ), get_session_factory().begin() as db:
+                        # The caller handles the error and still commits the outer transaction.
+                        with self.assertRaises(LookupError):
+                            record_stock_movement(db, **params)
+                    self.assertEqual(
+                        app_connection.execute("SELECT count(*) FROM stock_movements").fetchone(),
+                        (0,),
+                    )
                     self.assertEqual(seed_inventory(app_connection), 12)
                     initial = app_connection.execute(
                         "SELECT products.sku, products.active, inventory.stock, inventory.version "
@@ -3233,9 +3326,6 @@ class DatabaseReview(unittest.TestCase):
                             for product in sorted(products, key=lambda item: item.sku)
                         ],
                     )
-                    l02_id = app_connection.execute(
-                        "SELECT id FROM products WHERE sku = 'L02'"
-                    ).fetchone()[0]
                     l05_id = app_connection.execute(
                         "SELECT id FROM products WHERE sku = 'L05'"
                     ).fetchone()[0]
@@ -3246,16 +3336,13 @@ class DatabaseReview(unittest.TestCase):
                 ):
                     factory = get_session_factory()
 
+                    start = Barrier(2, timeout=15)
+
                     def apply_same_operation():
                         with factory.begin() as db:
-                            movement, applied = record_stock_movement(
-                                db,
-                                product_id=l02_id,
-                                delta=2,
-                                movement_type="adjustment",
-                                reason="DB-020 idempotency regression",
-                                operation_key="db020-identical-operation",
-                            )
+                            db.connection()
+                            start.wait()
+                            movement, applied = record_stock_movement(db, **params)
                             return movement.id, applied
 
                     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -3263,16 +3350,23 @@ class DatabaseReview(unittest.TestCase):
                     self.assertEqual(len({movement_id for movement_id, _applied in replay_results}), 1)
                     self.assertEqual(sum(applied for _movement_id, applied in replay_results), 1)
 
-                    with self.assertRaises(StockMovementKeyReuseError):
-                        with factory.begin() as db:
-                            record_stock_movement(
-                                db,
-                                product_id=l02_id,
-                                delta=9,
-                                movement_type="adjustment",
-                                reason="different payload with a reused key",
-                                operation_key="db020-identical-operation",
-                            )
+                    with factory.begin() as db:
+                        replay, applied = record_stock_movement(db, **params)
+                        self.assertEqual((replay.id, applied), (replay_results[0][0], False))
+                        for change in (
+                            {"product_id": l05_id}, {"delta": 9}, {"reason": "different"},
+                            {"movement_type": "other"}, {"order_item_id": uuid4()},
+                        ):
+                            with self.assertRaises(StockMovementKeyReuseError):
+                                record_stock_movement(db, **(params | change))
+                        for change in (
+                            {"delta": 1.5}, {"delta": True}, {"reason": "\t"},
+                            {"reason": None}, {"movement_type": "adjustment "},
+                        ):
+                            with self.assertRaises(ValueError):
+                                record_stock_movement(
+                                    db, **(params | {"operation_key": "db020-bad"} | change)
+                                )
 
                     with self.assertRaises(IntegrityError):
                         with factory.begin() as db:
@@ -3290,6 +3384,12 @@ class DatabaseReview(unittest.TestCase):
                         "SELECT stock, version FROM inventory WHERE product_id = %s", (l02_id,)
                     ).fetchone()
                     self.assertEqual(l02_balance, (3, 2))
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT stock, version FROM inventory WHERE product_id = %s", (l05_id,)
+                        ).fetchone(),
+                        (0, 1),
+                    )
                     self.assertEqual(
                         app_connection.execute(
                             "SELECT count(*), sum(delta) FROM stock_movements "
@@ -3331,6 +3431,10 @@ class DatabaseReview(unittest.TestCase):
                         {"movement_type": " ", "operation_key": "db020-blank-type"},
                         {"reason": "  ", "operation_key": "db020-blank-reason"},
                         {"operation_key": " "},
+                        {"operation_key": "\t"},
+                        {"operation_key": "db020-identical-operation "},
+                        {"movement_type": "sale\n"},
+                        {"reason": "\r\n\t"},
                     ):
                         with self.assertRaises(psycopg.errors.CheckViolation):
                             invalid_movement(**invalid_values)
@@ -3345,13 +3449,13 @@ class DatabaseReview(unittest.TestCase):
                             validation.execute(
                                 "INSERT INTO stock_movements "
                                 "(product_id, order_item_id, delta, movement_type, reason, operation_key) "
-                                "VALUES (%s, %s, 1, 'sale', 'first sale', 'db020-sale-first')",
+                                "VALUES (%s, %s, -1, 'sale', 'first sale', 'db020-sale-first')",
                                 (l02_id, order_item_id),
                             )
                             validation.execute(
                                 "INSERT INTO stock_movements "
                                 "(product_id, order_item_id, delta, movement_type, reason, operation_key) "
-                                "VALUES (%s, %s, 1, 'sale', 'duplicate sale', 'db020-sale-second')",
+                                "VALUES (%s, %s, -1, 'sale', 'duplicate sale', 'db020-sale-second')",
                                 (l02_id, order_item_id),
                             )
 
@@ -3366,7 +3470,54 @@ class DatabaseReview(unittest.TestCase):
                             for product in sorted(products, key=lambda item: item.sku)
                         ],
                     )
-                    app_connection.execute("DELETE FROM stock_movements")
+                    for statement in (
+                        "UPDATE stock_movements SET operation_key = 'rewritten'",
+                        "DELETE FROM stock_movements",
+                    ):
+                        with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                            app_connection.execute(statement)
+
+                    # Two distinct keys compete for the final unit. The rejected key
+                    # must not be written, and replaying the winner must work at zero.
+                    start = Barrier(2, timeout=15)
+
+                    def withdraw(key):
+                        with factory.begin() as db:
+                            db.connection()
+                            start.wait()
+                            try:
+                                _, applied = record_stock_movement(
+                                    db, **(params | {"delta": -3, "operation_key": key})
+                                )
+                            except IntegrityError as error:
+                                self.assertEqual(
+                                    error.orig.diag.constraint_name, "ck_inventory_stock_nonnegative"
+                                )
+                                return False
+                            return applied
+
+                    keys = ["db020-withdraw-a", "db020-withdraw-b"]
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        results = list(executor.map(withdraw, keys))
+                    self.assertCountEqual(results, [True, False])
+                    with factory.begin() as db:
+                        _, applied = record_stock_movement(
+                            db, **(params | {"delta": -3, "operation_key": keys[results.index(True)]})
+                        )
+                        self.assertFalse(applied)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT i.stock, i.version, count(m.id), sum(m.delta) "
+                            "FROM inventory i JOIN stock_movements m ON i.product_id=m.product_id "
+                            "WHERE i.product_id=%s GROUP BY i.product_id", (l02_id,)
+                        ).fetchone(),
+                        (0, 3, 2, -1),
+                    )
+                    with psycopg.connect(migration_url) as owner:
+                        owner.execute(
+                            "DELETE FROM stock_movements WHERE operation_key = ANY(%s)",
+                            (keys + [params["operation_key"]],),
+                        )
                     app_connection.execute("DELETE FROM inventory")
                     app_connection.execute(
                         "DELETE FROM products WHERE sku = ANY(%s)",
@@ -3412,6 +3563,7 @@ class DatabaseReview(unittest.TestCase):
                             "ck_stock_movements_type_nonblank": "c",
                             "ck_stock_movements_reason_nonblank": "c",
                             "ck_stock_movements_operation_key_nonblank": "c",
+                            "ck_stock_movements_text": "c",
                         },
                     )
 
@@ -3424,6 +3576,90 @@ class DatabaseReview(unittest.TestCase):
                     )
                 self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
+
+    def test_db020_review_combined_seed_and_populated_migration(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target), psycopg.connect(
+                self.env["DATABASE_URL_" + target], autocommit=True
+            ) as conn:
+                def snapshot():
+                    return conn.execute(
+                        "SELECT p.sku, p.version, p.active, p.requires_port, s.ram_gb, s.ssd_gb, "
+                        "s.gpu_type, s.vram_gb, s.weight_g, s.ports, s.product_id, i.stock, i.version "
+                        "FROM products p LEFT JOIN laptop_specs s ON s.product_id=p.id "
+                        "LEFT JOIN inventory i ON i.product_id=p.id ORDER BY p.sku"
+                    ).fetchall()
+
+                def seed_all(**overrides):
+                    return subprocess.run(
+                        [sys.executable, "-X", "utf8", "-B", "infra/scripts/seed_catalog.py",
+                         "--target", target.lower(), "--include-connectivity", "--include-inventory"],
+                        cwd=ROOT, env={**self.env, **overrides}, capture_output=True, text=True,
+                        encoding="utf-8", timeout=30, check=False,
+                    )
+
+                self.assertEqual(snapshot(), [])
+                url_name = "DATABASE_URL_" + target
+                bad_url = self.env[url_name] + "?unknown_fixture_option=1"
+                rejected_connection = seed_all(**{url_name: bad_url})
+                self.assertNotEqual(rejected_connection.returncode, 0)
+                self.assertIn("Catalog seed failed", rejected_connection.stderr)
+                self.assertNotIn(
+                    self.env["POSTGRES_APP_PASSWORD"],
+                    rejected_connection.stdout + rejected_connection.stderr,
+                )
+                seed_catalog(conn)
+                with conn.transaction(force_rollback=True):
+                    conn.execute(
+                        "UPDATE products SET source='other', is_synthetic=false WHERE sku='L08'"
+                    )
+                    for seed in (seed_laptop_specs, seed_inventory):
+                        with self.assertRaisesRegex(RuntimeError, "L08.*refusing to overwrite"):
+                            seed(conn)
+                    self.assertEqual(conn.execute(
+                        "SELECT (SELECT count(*) FROM laptop_specs), (SELECT count(*) FROM inventory)"
+                    ).fetchone(), (0, 0))
+
+                # The last CSV row conflicts after the CLI has processed specs and ports.
+                conn.execute("INSERT INTO inventory(product_id,stock) SELECT id,1 FROM products "
+                             "WHERE sku='A04'")
+                before = snapshot()
+                failed = seed_all()
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn("Existing inventory for SKU A04", failed.stderr)
+                self.assertEqual(snapshot(), before)
+                conn.execute("DELETE FROM inventory WHERE product_id=(SELECT id FROM products "
+                             "WHERE sku='A04')")
+                self.assertEqual(seed_all().returncode, 0)
+                seeded = snapshot()
+                self.assertEqual(len(seeded), 12)
+                self.assertEqual(sum(row[-2] for row in seeded), 29)
+                self.assertEqual(sum(row[4] is not None for row in seeded), 8)
+                self.assertEqual(sum(row[3] is not None for row in seeded), 4)
+                self.assertEqual(seed_all().returncode, 0)
+                self.assertEqual(snapshot(), seeded)
+
+                self.migrate(target, command.downgrade, "db020_stock_movements")
+                self.assertEqual(snapshot(), seeded)
+                conn.execute("INSERT INTO laptop_specs(product_id) SELECT id FROM products "
+                             "WHERE sku='A01'")
+                invalid = snapshot()
+                self.assertNotEqual(invalid, seeded)
+                with self.assertRaises(IntegrityError) as rejected:
+                    self.migrate(target, command.upgrade, "head")
+                self.assertEqual(rejected.exception.orig.sqlstate, "23514")
+                self.assertEqual(snapshot(), invalid)
+                conn.execute("DELETE FROM laptop_specs WHERE product_id=(SELECT id FROM products "
+                             "WHERE sku='A01')")
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+                self.assertEqual(snapshot(), seeded)
+                with conn.transaction():
+                    conn.execute("DELETE FROM inventory")
+                    conn.execute("DELETE FROM laptop_specs")
+                    conn.execute("DELETE FROM products")
+                    conn.execute("DELETE FROM categories WHERE code IN ('laptop','mouse','keyboard')")
+                self.assertEqual(snapshot(), [])
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")

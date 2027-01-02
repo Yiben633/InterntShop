@@ -30,6 +30,14 @@ def record_stock_movement(
     Replaying the exact payload returns its existing ledger row and does not touch
     inventory. Reusing a key with different data fails closed.
     """
+    if type(delta) is not int or delta == 0:
+        raise ValueError("Stock changes require a nonzero integer delta.")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("A stock movement requires a reason.")
+    for field in (movement_type, operation_key):
+        if not isinstance(field, str) or not field or field != field.strip():
+            raise ValueError("Movement type and operation key must be nonempty and unpadded.")
+
     insert_statement = (
         insert(StockMovement)
         .values(
@@ -41,10 +49,24 @@ def record_stock_movement(
             operation_key=operation_key,
         )
         .on_conflict_do_nothing(constraint="uq_stock_movements_operation_key")
-        .returning(StockMovement.id)
+        .returning(StockMovement)
     )
-    movement_id = session.scalar(insert_statement)
-    if movement_id is None:
+    # The caller can catch a missing-balance error and commit other work. Roll
+    # back this insert in that case so it cannot consume the operation key.
+    with session.begin_nested():
+        movement = session.scalar(insert_statement)
+        if movement is not None:
+            balance = session.scalar(
+                update(Inventory)
+                .where(Inventory.product_id == product_id)
+                .values(stock=Inventory.stock + delta, version=Inventory.version + 1)
+                .returning(Inventory)
+                .execution_options(populate_existing=True)
+            )
+            if balance is None:
+                raise LookupError("The product does not have an inventory balance.")
+            return movement, True
+
         existing = session.scalar(
             select(StockMovement).where(StockMovement.operation_key == operation_key)
         )
@@ -62,17 +84,3 @@ def record_stock_movement(
                 "The operation key already belongs to a different stock movement."
             )
         return existing, False
-
-    updated_product_id = session.scalar(
-        update(Inventory)
-        .where(Inventory.product_id == product_id)
-        .values(stock=Inventory.stock + delta, version=Inventory.version + 1)
-        .returning(Inventory.product_id)
-    )
-    if updated_product_id is None:
-        raise LookupError("The product does not have an inventory balance.")
-
-    movement = session.get(StockMovement, movement_id)
-    if movement is None:
-        raise RuntimeError("The inserted stock movement could not be loaded.")
-    return movement, True

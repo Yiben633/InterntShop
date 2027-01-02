@@ -1,4 +1,4 @@
-"""Shared SQLAlchemy metadata for accounts and sessions."""
+"""Shared SQLAlchemy metadata for accounts, catalog and stock."""
 
 from __future__ import annotations
 
@@ -171,6 +171,10 @@ class StockMovement(Base):
             "length(trim(operation_key)) > 0",
             name="ck_stock_movements_operation_key_nonblank",
         ),
+        CheckConstraint(
+            r"reason ~ '\S' AND movement_type !~ '^\s|\s$' AND operation_key !~ '^\s|\s$'",
+            name="ck_stock_movements_text",
+        ).ddl_if(dialect="postgresql"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -216,8 +220,20 @@ class LaptopSpec(Base):
             name="ck_laptop_specs_gpu_type",
         ),
         CheckConstraint(
+            "gpu_type IS NULL OR vram_gb IS NULL OR "
+            "(gpu_type = 'integrated' AND vram_gb = 0) OR "
+            "(gpu_type = 'discrete' AND vram_gb > 0)",
+            name="ck_laptop_specs_gpu_vram",
+        ),
+        CheckConstraint(
             "ports IS NULL OR json_typeof(ports) = 'array'",
             name="ck_laptop_specs_ports_json_array",
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            """ports IS NULL OR CAST(ports AS jsonb) IN (
+                '[]', '["USB-A"]', '["USB-C"]', '["USB-A","USB-C"]', '["USB-C","USB-A"]'
+            )""",
+            name="ck_laptop_specs_port_codes",
         ).ddl_if(dialect="postgresql"),
     )
 
@@ -231,7 +247,7 @@ class LaptopSpec(Base):
     gpu_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
     weight_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
     vram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    ports: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ports: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
 class UserSession(Base):

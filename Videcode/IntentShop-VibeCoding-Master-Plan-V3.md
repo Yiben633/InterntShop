@@ -1603,6 +1603,7 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · Migration `db020_stock_movements`; PostgreSQL DEV/TEST, DB-020 1/1, suite 40/40; API 63/63, Phase 1 35/35, hạ tầng 21/21, demo ngoại tuyến 34/34; Ruff, mypy, traceability đạt. Tiến độ 85/450. [DB-020](../docs/qa/S04/DB-020.md).
 **Bằng chứng** · Unique operation key, thử lặp đồng thời, payload mismatch và rollback âm tồn trong biên bản DB-020.
+**Rà soát liên thẻ** · Người dùng nghiệm thu bản sửa DB-016–DB-020 ngày 2027-01-02. Tiến độ giữ nguyên 85/450. [Biên bản rà soát](../docs/qa/S04/REVIEW-DB-016-020.md).
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 **Bộ dữ liệu mẫu** · DB-021 đến DB-025

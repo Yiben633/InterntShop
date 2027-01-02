@@ -143,6 +143,18 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 `current --check-heads` xác nhận DB test đã lên phiên bản mới nhất trong kho. `verify-migrations.sh` kiểm tra dev và test có cùng phiên bản, đúng chủ sở hữu và quyền. Nếu cả hai DB cùng ở phiên bản cũ thì chỉ so sánh hai DB sẽ không phát hiện được.
 
+## Nạp thử thông số và tồn DB-016 đến DB-020
+
+Sau khi nâng DB thử lên `head`, dùng lệnh sau để nạp cùng lúc danh mục, thông số, cổng và số dư mẫu.
+
+~~~powershell
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/scripts/seed_catalog.py --target test --include-connectivity --include-inventory
+~~~
+
+Lệnh đối chiếu 12 SKU tổng hợp, 8 laptop và 4 phụ kiện trong một giao dịch. Chạy lại với dữ liệu trùng khớp giữ nguyên số dư. Nếu phát hiện lệch dữ liệu, lệnh dừng và hoàn tác các bước của lần nạp. Bút toán mở sổ của bộ mẫu thuộc DB-024.
+
+Migration `0017_catalog_stock_review` kiểm tra cả dữ liệu sẵn có. Nếu dữ liệu mâu thuẫn với loại sản phẩm, GPU, cổng hoặc quy tắc ghi sổ, đối chiếu nguồn trên bản sao trước khi nâng lại. Riêng bảng `stock_movements`, tài khoản ứng dụng chỉ có quyền đọc và thêm dòng. Ghi điều chỉnh bằng `record_stock_movement` để ghi sổ và cập nhật số dư cùng nhau.
+
 ## Danh tính thử DB-010
 
 Sau khi nâng migration đến `head`, tạo hai buyer và một admin tổng hợp trong DB dev hoặc test bằng tài khoản app:

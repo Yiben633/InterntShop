@@ -585,9 +585,6 @@ class PhaseOne(unittest.TestCase):
         evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-019.md").read_text(
             encoding="utf-8"
         )
-        plan = (project / "IntentShop-VibeCoding-Master-Plan-V3.md").read_text(
-            encoding="utf-8"
-        )
         self.assertIn('revision: str = "db019_product_inventory"', migration)
         self.assertIn('down_revision: Union[str, None] = "db018_explicit_ports"', migration)
         self.assertIn('"inventory"', migration)
@@ -604,8 +601,6 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-019", evidence)
         self.assertIn("Ràng buộc ghi trực tiếp", evidence)
-        self.assertIn("#### DB-019 · Tạo inventory với khóa sản phẩm và số lượng", plan)
-        self.assertIn("#### DB-020 · Tạo sổ stock_movements", plan)
 
     def test_db020_stock_movement_ledger_is_idempotent_and_reasoned(self):
         project = trace.ROOT / "IntentShop-Gemini"
@@ -622,9 +617,6 @@ class PhaseOne(unittest.TestCase):
             encoding="utf-8"
         )
         evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-020.md").read_text(
-            encoding="utf-8"
-        )
-        plan = (project / "IntentShop-VibeCoding-Master-Plan-V3.md").read_text(
             encoding="utf-8"
         )
         self.assertIn('revision: str = "db020_stock_movements"', migration)
@@ -644,7 +636,21 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("test_db020_stock_movements_are_reasoned_and_idempotent", runtime)
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-020", evidence)
-        self.assertIn("#### DB-020 · Tạo sổ stock_movements", plan)
+
+    def test_db016_to_db020_acceptance_matches_workspace_plan(self):
+        blocks = dict(re.findall(
+            r"^#### (DB-\d{3}) · (.*?)(?=^#{2,4} |\Z)", self.doc, re.M | re.S
+        ))
+        for number in range(16, 21):
+            code = f"DB-{number:03}"
+            with self.subTest(code=code):
+                block = blocks[code]
+                self.assertIn("**DONE** · M04", block)
+                self.assertIn(f"DB-{number - 1:03} DONE", block)
+                self.assertIn(f"[{code}](../docs/qa/S04/{code}.md)", block)
+                self.assertIn("- [x] **Đạt khi**", block)
+                self.assertIn("- [x] **Hồi quy**", block)
+                self.assertRegex(block, rf"(?mi)^- \[x\] .*nghiệm thu {code}\b")
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")

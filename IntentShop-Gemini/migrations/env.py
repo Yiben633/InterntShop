@@ -16,6 +16,7 @@ target = targets[0] if len(targets) == 1 else ""
 database_url = resolve_migration_url(settings, target)
 migration_role = database_url.username
 app_role = settings.get("POSTGRES_APP_USER", "intentshop_app")
+config.attributes["app_role"] = app_role
 
 # DB cards and later API models share one metadata registry so `alembic check`
 # can compare the applied schema with the definitions used by the application.

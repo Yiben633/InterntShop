@@ -7,6 +7,7 @@ import csv
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 import psycopg
 from psycopg import Connection
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "IntentShop-Gemini" / "catalog.csv"
 SOURCE_PROVENANCE = "V3 Appendix C"
 PORT_TYPES = ("USB-A", "USB-C")
+MAX_INT = 2**31 - 1
 REQUIRED_FIELDS = {
     "sku",
     "name",
@@ -61,6 +63,8 @@ def optional_integer(
         value = int(raw)
     except ValueError:
         raise ValueError(f"Catalog SKU {sku} has an invalid {field} value.") from None
+    if value > MAX_INT or "_" in raw:
+        raise ValueError(f"Catalog SKU {sku} has an invalid {field} value.")
     if value < 0 or (value == 0 and not allow_zero):
         qualifier = "nonnegative" if allow_zero else "positive"
         raise ValueError(f"Catalog SKU {sku} requires {field} to be {qualifier} or blank.")
@@ -75,7 +79,11 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None or not REQUIRED_FIELDS.issubset(reader.fieldnames):
             raise ValueError("Catalog is missing required product or source columns.")
+        if len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("Catalog contains duplicate columns.")
         for line, row in enumerate(reader, start=2):
+            if None in row or None in row.values():
+                raise ValueError(f"Catalog row {line} has the wrong number of columns.")
             sku = row.get("sku") or ""
             name = row.get("name") or ""
             category = row.get("category") or ""
@@ -96,7 +104,10 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 stock_count = int(stock)
             except ValueError:
                 raise ValueError(f"Catalog SKU {sku} has an invalid stock value.") from None
-            if price_vnd < 0 or stock_count < 0 or active not in {"0", "1"}:
+            if (
+                price_vnd < 0 or not 0 <= stock_count <= MAX_INT
+                or "_" in stock or active not in {"0", "1"}
+            ):
                 raise ValueError(f"Catalog row {line} has an invalid price, stock or active flag.")
             if category == "laptop":
                 ram_gb = optional_integer(row, "ram_gb", sku)
@@ -106,6 +117,9 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 gpu_type = (row.get("gpu_type") or "").strip() or None
                 if gpu_type is not None and gpu_type not in {"integrated", "discrete"}:
                     raise ValueError(f"Catalog SKU {sku} has an unsupported gpu_type.")
+                if gpu_type is not None and vram_gb is not None:
+                    if (gpu_type == "integrated") != (vram_gb == 0):
+                        raise ValueError(f"Catalog SKU {sku} has conflicting gpu_type and vram_gb.")
                 raw_ports = (row.get("ports") or "").strip()
                 if raw_ports:
                     supplied_ports = raw_ports.split("+")
@@ -161,6 +175,27 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
     return products
 
 
+def _checked_product_id(connection: Connection, product: SeedProduct) -> UUID:
+    """Never attach synthetic details to another product that shares its SKU."""
+    stored = connection.execute(
+        "SELECT p.id, c.code, p.name, p.price_vnd, p.active, p.source, p.is_synthetic "
+        "FROM products p JOIN categories c ON c.id = p.category_id "
+        "WHERE p.sku = %s FOR NO KEY UPDATE OF p FOR SHARE OF c",
+        (product.sku,),
+    ).fetchone()
+    if stored is None:
+        raise RuntimeError(f"Product SKU {product.sku} must exist before seeding details.")
+    expected = (
+        product.category, product.name, product.price_vnd, product.active, SOURCE_PROVENANCE, True,
+    )
+    if stored[1:] != expected:
+        raise RuntimeError(
+            f"Existing SKU {product.sku} differs from the checked synthetic seed; "
+            "refusing to overwrite it."
+        )
+    return stored[0]
+
+
 def seed_catalog(
     connection: Connection,
     path: Path = CATALOG_PATH,
@@ -197,26 +232,7 @@ def seed_catalog(
                     SOURCE_PROVENANCE,
                 ),
             )
-            stored = connection.execute(
-                "SELECT categories.code, products.name, products.price_vnd, "
-                "products.active, products.source, products.is_synthetic "
-                "FROM products JOIN categories ON categories.id = products.category_id "
-                "WHERE products.sku = %s",
-                (product.sku,),
-            ).fetchone()
-            expected = (
-                product.category,
-                product.name,
-                product.price_vnd,
-                product.active,
-                SOURCE_PROVENANCE,
-                True,
-            )
-            if stored != expected:
-                raise RuntimeError(
-                    f"Existing SKU {product.sku} differs from the checked synthetic seed; "
-                    "refusing to overwrite it."
-                )
+            _checked_product_id(connection, product)
     return len(categories), len(products)
 
 
@@ -231,20 +247,14 @@ def seed_laptop_specs(
 
     with connection.transaction():
         for laptop in laptops:
-            product_row = connection.execute(
-                "SELECT id FROM products WHERE sku = %s", (laptop.sku,)
-            ).fetchone()
-            if product_row is None:
-                raise RuntimeError(
-                    f"Laptop SKU {laptop.sku} must exist before its specifications are seeded."
-                )
+            product_id = _checked_product_id(connection, laptop)
             connection.execute(
                 "INSERT INTO laptop_specs "
                 "(product_id, ram_gb, ssd_gb, gpu_type, weight_g, vram_gb) "
                 "VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (product_id) DO NOTHING",
                 (
-                    product_row[0],
+                    product_id,
                     laptop.ram_gb,
                     laptop.ssd_gb,
                     laptop.gpu_type,
@@ -255,7 +265,7 @@ def seed_laptop_specs(
             stored = connection.execute(
                 "SELECT ram_gb, ssd_gb, gpu_type, weight_g, vram_gb "
                 "FROM laptop_specs WHERE product_id = %s",
-                (product_row[0],),
+                (product_id,),
             ).fetchone()
             expected = (
                 laptop.ram_gb,
@@ -282,40 +292,38 @@ def seed_connectivity(
     accessories = [product for product in products if product.category != "laptop"]
     with connection.transaction():
         for laptop in laptops:
-            product_row = connection.execute(
-                "SELECT laptop_specs.product_id FROM products "
-                "JOIN laptop_specs ON laptop_specs.product_id = products.id "
-                "WHERE products.sku = %s",
-                (laptop.sku,),
-            ).fetchone()
-            if product_row is None:
-                raise RuntimeError(
-                    f"Laptop SKU {laptop.sku} needs a laptop_specs row before ports are seeded."
-                )
+            product_id = _checked_product_id(connection, laptop)
             ports_json = Json(list(laptop.ports)) if laptop.ports is not None else None
             connection.execute(
                 "UPDATE laptop_specs SET ports = %s "
                 "WHERE product_id = %s AND ports IS NULL",
-                (ports_json, product_row[0]),
+                (ports_json, product_id),
             )
             stored = connection.execute(
-                "SELECT ports FROM laptop_specs WHERE product_id = %s", (product_row[0],)
+                "SELECT ports FROM laptop_specs WHERE product_id = %s", (product_id,)
             ).fetchone()
-            expected_ports = list(laptop.ports) if laptop.ports is not None else None
-            if stored is None or stored[0] != expected_ports:
+            if stored is None:
+                raise RuntimeError(
+                    f"Laptop SKU {laptop.sku} needs a laptop_specs row before ports are seeded."
+                )
+            actual_ports = sorted(stored[0]) if stored[0] is not None else None
+            expected_ports = sorted(laptop.ports) if laptop.ports is not None else None
+            if actual_ports != expected_ports:
                 raise RuntimeError(
                     f"Existing laptop ports for SKU {laptop.sku} differ from the checked "
                     "synthetic catalog; refusing to overwrite them."
                 )
 
         for accessory in accessories:
-            connection.execute(
-                "UPDATE products SET requires_port = %s "
-                "WHERE sku = %s AND requires_port IS NULL",
-                (accessory.requires_port, accessory.sku),
-            )
+            product_id = _checked_product_id(connection, accessory)
+            if accessory.requires_port is not None:
+                connection.execute(
+                    "UPDATE products SET requires_port = %s, version = version + 1, "
+                    "updated_at = statement_timestamp() WHERE id = %s AND requires_port IS NULL",
+                    (accessory.requires_port, product_id),
+                )
             stored = connection.execute(
-                "SELECT requires_port FROM products WHERE sku = %s", (accessory.sku,)
+                "SELECT requires_port FROM products WHERE id = %s", (product_id,)
             ).fetchone()
             if stored is None or stored[0] != accessory.requires_port:
                 raise RuntimeError(
@@ -333,20 +341,14 @@ def seed_inventory(
     products = read_catalog(path)
     with connection.transaction():
         for product in products:
-            product_row = connection.execute(
-                "SELECT id FROM products WHERE sku = %s", (product.sku,)
-            ).fetchone()
-            if product_row is None:
-                raise RuntimeError(
-                    f"Product SKU {product.sku} must exist before inventory is seeded."
-                )
+            product_id = _checked_product_id(connection, product)
             connection.execute(
                 "INSERT INTO inventory (product_id, stock) VALUES (%s, %s) "
                 "ON CONFLICT (product_id) DO NOTHING",
-                (product_row[0], product.stock),
+                (product_id, product.stock),
             )
             stored = connection.execute(
-                "SELECT stock FROM inventory WHERE product_id = %s", (product_row[0],)
+                "SELECT stock FROM inventory WHERE product_id = %s", (product_id,)
             ).fetchone()
             if stored is None or stored[0] != product.stock:
                 raise RuntimeError(
@@ -386,8 +388,12 @@ def main() -> None:
     args = parser.parse_args()
     target = args.target
     settings["INTENTSHOP_DB_TARGET"] = target
-    url = resolve_database_url(settings)
-    with psycopg.connect(url.render_as_string(hide_password=False)) as connection:
+    # psycopg accepts a libpq URI, without SQLAlchemy's +psycopg driver suffix.
+    url = resolve_database_url(settings).set(drivername="postgresql")
+    with (
+        psycopg.connect(url.render_as_string(hide_password=False)) as connection,
+        connection.transaction(),
+    ):
         category_count, product_count = seed_catalog(connection)
         spec_count = (
             seed_laptop_specs(connection)
@@ -416,4 +422,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except psycopg.Error as exc:
+        # Connection errors can echo the DSN. Never include it in CLI output.
+        raise SystemExit(f"Catalog seed failed ({exc.sqlstate or type(exc).__name__}).") from None
+    except (ValueError, RuntimeError) as exc:
+        raise SystemExit(str(exc)) from None
