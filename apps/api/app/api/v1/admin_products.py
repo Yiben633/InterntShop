@@ -166,13 +166,21 @@ class AdminProductDraftCreate(BaseModel):
         return self
 
 
-class AdminProductSpecificationsUpdate(BaseModel):
-    """Replace a laptop's full known specification set at one expected version."""
+class AdminProductUpdate(BaseModel):
+    """Apply a versioned price, specification or publish operation."""
 
     model_config = ConfigDict(extra="forbid")
 
     expected_version: int = Field(ge=1)
-    specifications: LaptopSpecificationsInput
+    specifications: LaptopSpecificationsInput | None = None
+    price_vnd: int | None = Field(default=None, ge=0, le=9_223_372_036_854_775_807)
+    publish: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def require_at_least_one_change(self) -> "AdminProductUpdate":
+        if self.specifications is None and self.price_vnd is None and self.publish is None:
+            raise ValueError("At least one product change is required.")
+        return self
 
 
 def _product_response(
@@ -340,15 +348,15 @@ def create_admin_product_draft(
         422: _ERROR,
         503: _ERROR,
     },
-    summary="Replace laptop specifications with optimistic version checking",
+    summary="Update product details or publish with optimistic version checking",
 )
-def update_admin_product_specifications(
+def update_admin_product(
     sku: str,
-    payload: AdminProductSpecificationsUpdate,
+    payload: AdminProductUpdate,
     response: Response,
     session: Session = Depends(_admin_products_session),
 ) -> AdminProductItem:
-    """Replace all supplied laptop details only when the expected version is current."""
+    """Update a product only at its current version and enforce publish requirements."""
     try:
         with session.begin():
             product = session.scalar(select(Product).where(Product.sku == sku))
@@ -363,23 +371,39 @@ def update_admin_product_specifications(
             category = session.get(Category, product.category_id)
             if category is None:
                 raise HTTPException(status_code=404) from None
-            if category.code != "laptop":
+            if payload.specifications is not None and category.code != "laptop":
                 raise HTTPException(status_code=422) from None
 
             specifications = session.get(LaptopSpec, product.id)
-            if specifications is None:
-                specifications = LaptopSpec(product_id=product.id)
-                session.add(specifications)
-            request_specs = payload.specifications
-            specifications.ram_gb = request_specs.ram_gb
-            specifications.ssd_gb = request_specs.ssd_gb
-            specifications.gpu_type = request_specs.gpu_type
-            specifications.weight_g = request_specs.weight_g
-            specifications.vram_gb = request_specs.vram_gb
-            specifications.ports = cast(list[str] | None, request_specs.ports)
+            if payload.specifications is not None:
+                if specifications is None:
+                    specifications = LaptopSpec(product_id=product.id)
+                    session.add(specifications)
+                request_specs = payload.specifications
+                specifications.ram_gb = request_specs.ram_gb
+                specifications.ssd_gb = request_specs.ssd_gb
+                specifications.gpu_type = request_specs.gpu_type
+                specifications.weight_g = request_specs.weight_g
+                specifications.vram_gb = request_specs.vram_gb
+                specifications.ports = cast(list[str] | None, request_specs.ports)
 
-            # Touch the parent on every accepted save, including a no-op payload,
-            # so simultaneous tabs still contend on Product.version.
+            effective_price = (
+                payload.price_vnd if payload.price_vnd is not None else product.price_vnd
+            )
+            if product.active and effective_price <= 0:
+                raise HTTPException(status_code=422) from None
+            if payload.price_vnd is not None:
+                product.price_vnd = payload.price_vnd
+            if payload.publish is True:
+                if effective_price <= 0 or not category.code.strip():
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": "PUBLISH_REQUIREMENTS_FAILED"},
+                    ) from None
+                product.active = True
+
+            # Every accepted mutation touches the versioned parent, so updates to
+            # laptop_specs and publish operations share one optimistic lock.
             product.updated_at = func.statement_timestamp()
             session.flush()
             session.refresh(product)

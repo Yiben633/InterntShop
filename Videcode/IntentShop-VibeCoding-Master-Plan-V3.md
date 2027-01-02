@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**93/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**94/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1736,13 +1736,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-019 · Kiểm tra điều kiện mở bán
 
-**TODO** · M04 · Quản trị sản phẩm · Điều kiện đầu vào · BE-018 DONE
+**DONE** · M04 · Người dùng nghiệm thu BE-019 ngày 2027-01-02 · Điều kiện đầu vào · BE-018 DONE
 
-- [ ] Kiểm tra điều kiện mở bán. Lưu minh chứng vào `docs/qa/S04/BE-019.md`.
-- [ ] **Đạt khi** · Thiếu giá hoặc thiếu loại không thể xuất bản.
-- [ ] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Kiểm tra điều kiện mở bán. Lưu minh chứng vào [BE-019](../docs/qa/S04/BE-019.md).
+- [x] **Đạt khi** · Thiếu giá hoặc thiếu loại không thể xuất bản.
+- [x] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-019 ngày 2027-01-02.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 72/72; PostgreSQL BE-016–BE-019 4/4; hạ tầng 36/36; Phase 1 40/40; Ruff, mypy và kiểm tra kế hoạch đạt. Thiếu giá hoặc mã loại trả 422 và giữ nguyên draft; publish hợp lệ được xác nhận lại trong PostgreSQL. Tiến độ 94/450. [BE-019](../docs/qa/S04/BE-019.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
 <a id="be-020"></a>

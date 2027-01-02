@@ -566,7 +566,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(operation["patch"]["security"], [{"SessionCookie": []}])
                 self.assertEqual(
                     operation["patch"]["requestBody"]["content"]["application/json"]["schema"]["$ref"],
-                    "#/components/schemas/AdminProductSpecificationsUpdate",
+                    "#/components/schemas/AdminProductUpdate",
                 )
             else:
                 self.assertEqual(
@@ -1006,6 +1006,107 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(specs)
             assert specs is not None
             self.assertEqual((specs.ram_gb, specs.ssd_gb, specs.vram_gb), (32, 1024, 8))
+
+    async def test_be019_publish_requires_positive_price_and_a_real_product_type(self) -> None:
+        buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        created = await self.client.post(
+            "/api/v1/admin/products",
+            json={
+                "sku": "BE019-PUBLISH-01",
+                "name": "Publish check laptop",
+                "category_code": "laptop",
+                "specifications": {"ram_gb": 16},
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        path = "/api/v1/admin/products/BE019-PUBLISH-01"
+
+        no_price = await self.client.patch(
+            path, json={"expected_version": 1, "publish": True}
+        )
+        self.assertEqual(no_price.status_code, 422)
+        assert_error_envelope(self, no_price, "PUBLISH_REQUIREMENTS_FAILED")
+        zero_price = await self.client.patch(
+            path,
+            json={"expected_version": 1, "price_vnd": 0, "publish": True},
+        )
+        self.assertEqual(zero_price.status_code, 422)
+        assert_error_envelope(self, zero_price, "PUBLISH_REQUIREMENTS_FAILED")
+
+        missing_category_id, missing_type_id = uuid4(), uuid4()
+        with self.factory() as session:
+            session.add(Category(id=missing_category_id, code=""))
+            session.add(
+                Product(
+                    id=missing_type_id,
+                    category_id=missing_category_id,
+                    sku="BE019-NO-TYPE",
+                    name="Product without a type",
+                    price_vnd=0,
+                    active=False,
+                    version=1,
+                    source="BE-019 test fixture",
+                    is_synthetic=True,
+                )
+            )
+            session.commit()
+        missing_type = await self.client.patch(
+            "/api/v1/admin/products/BE019-NO-TYPE",
+            json={"expected_version": 1, "price_vnd": 15_000_000, "publish": True},
+        )
+        self.assertEqual(missing_type.status_code, 422)
+        assert_error_envelope(self, missing_type, "PUBLISH_REQUIREMENTS_FAILED")
+
+        published = await self.client.patch(
+            path,
+            json={"expected_version": 1, "price_vnd": 15_000_000, "publish": True},
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        self.assertTrue(published.json()["active"])
+        self.assertEqual(published.json()["price_vnd"], 15_000_000)
+        self.assertEqual(published.json()["version"], 2)
+
+        listed = await self.client.get("/api/v1/admin/products")
+        self.assertEqual(listed.status_code, 200)
+        published_row = next(
+            item for item in listed.json()["items"] if item["sku"] == "BE019-PUBLISH-01"
+        )
+        self.assertTrue(published_row["active"])
+        self.assertEqual(published_row["price_vnd"], 15_000_000)
+
+        buyer = await self.client.patch(
+            path,
+            json={"expected_version": 2, "price_vnd": 16_000_000, "publish": True},
+            headers={
+                "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
+                "x-user-role": "admin",
+            },
+        )
+        self.assertEqual(buyer.status_code, 403)
+        assert_error_envelope(self, buyer, "FORBIDDEN")
+        buyer_list = await self.client.get(
+            "/api/v1/admin/products",
+            headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"},
+        )
+        self.assertEqual(buyer_list.status_code, 403)
+
+        with self.factory() as session:
+            valid_product = session.scalar(
+                select(Product).where(Product.sku == "BE019-PUBLISH-01")
+            )
+            invalid_product = session.scalar(
+                select(Product).where(Product.sku == "BE019-NO-TYPE")
+            )
+            assert valid_product is not None and invalid_product is not None
+            self.assertEqual(
+                (valid_product.active, valid_product.price_vnd, valid_product.version),
+                (True, 15_000_000, 2),
+            )
+            self.assertEqual(
+                (invalid_product.active, invalid_product.price_vnd, invalid_product.version),
+                (False, 0, 1),
+            )
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

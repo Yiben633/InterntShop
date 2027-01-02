@@ -221,6 +221,15 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             and exception.detail.get("code") == "VERSION_CONFLICT"
         ):
             code, message = "VERSION_CONFLICT", "The product changed since it was read."
+        elif (
+            exception.status_code == 422
+            and isinstance(exception.detail, dict)
+            and exception.detail.get("code") == "PUBLISH_REQUIREMENTS_FAILED"
+        ):
+            code, message = (
+                "PUBLISH_REQUIREMENTS_FAILED",
+                "A product needs a positive price and a valid category before publication.",
+            )
         if (
             exception.status_code == 503
             and isinstance(exception.detail, dict)
