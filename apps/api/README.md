@@ -54,6 +54,7 @@ Các tuyến dưới đây dùng tiền tố `/api/v1`. Cả phản hồi thành
 | `GET /admin/products?page=1&page_size=20` | 200 với `total` và danh sách SKU tăng dần; có cả sản phẩm `active=false`, thông tin nguồn dữ liệu, cổng yêu cầu và thông số laptop đã biết | 401 nếu thiếu session hợp lệ; 403 với buyer; 422 khi phân trang ngoài giới hạn; 503 khi DB chưa sẵn sàng |
 | `POST /admin/products` | 201 với bản nháp ẩn, giá 0, version 1 và thông số laptop nếu có; không tạo dòng tồn kho | 409 `SKU_EXISTS`; 422 khi sai danh mục, thông số hoặc gửi trường ngoài schema; 401/403 theo session |
 | `PATCH /admin/products/{sku}` | 200 khi sửa giá/thông số, mở bán (`publish=true`) hoặc ẩn (`hide=true`) theo `expected_version`; mở bán yêu cầu giá dương và mã danh mục hợp lệ; ẩn giữ nguyên SKU, tồn và sổ biến động | 409 `VERSION_CONFLICT`; 404 SKU không có; 422 `PUBLISH_REQUIREMENTS_FAILED` nếu thiếu giá hoặc loại hàng; `hide` không được ghép với thay đổi khác |
+| `GET /admin/inventory/{sku}` | 200 với mã sản phẩm, SKU, số dư và phiên bản tồn (có thể `null` cho draft chưa khởi tạo kho), tổng delta và toàn bộ sổ biến động theo thời gian tăng dần | 404 `NOT_FOUND` nếu SKU không tồn tại; 401 nếu thiếu phiên; 403 với buyer; 503 khi DB chưa sẵn sàng |
 | `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
 
 Admin access check lấy role từ session đang hiệu lực trong DB. Header hoặc field role do client gửi không cấp quyền. Guest và session thiếu, sai định dạng, hết hạn hoặc bị thu hồi nhận 401; buyer nhận 403; admin nhận 200. Các route quản trị tiếp theo cần dùng `require_admin` hoặc `admin_router` trước khi đọc hay thay đổi dữ liệu quản trị.
@@ -64,6 +65,7 @@ Các lệnh ghi sản phẩm yêu cầu phiên admin và đúng một `Origin` k
 - Gửi giá VND, phiên bản và thông số GB hoặc gram bằng số nguyên JSON. Các thông số số học tối đa 2.147.483.647 theo cột PostgreSQL. Gửi `publish` hoặc `hide` bằng giá trị boolean `true`. API trả 422 nếu gửi `1` thay cho `true` hoặc gửi `true` thay cho giá.
 - Khi có `specifications`, PATCH thay cả bộ thông số. Trường bỏ trống trong bộ mới trở thành `null`. Bỏ hẳn `specifications` để giữ nguyên bộ cũ. Nếu hai tab cùng lưu một phiên bản, một tab nhận 409 `VERSION_CONFLICT` kể cả khi thêm thông số lần đầu.
 - Sau khi mất phản hồi hoặc gặp xung đột, tìm lại SKU trong các trang `GET /admin/products` rồi đối chiếu dữ liệu và phiên bản trước khi gửi lại. Mỗi phản hồi lấy `items` và `total` tại cùng một thời điểm. Các lần đọc khác nhau có thể thấy dữ liệu mới.
+- `GET /admin/inventory/{sku}` đọc tồn và ledger bằng một truy vấn DB; response không cache. So `ledger_total` với `stock` để kiểm tra sổ; SKU lạ trả 404, còn draft hợp lệ chưa có dòng inventory trả `stock=null`, `inventory_version=null`, `ledger_total=0` và `movements=[]`.
 
 Đăng ký chỉ nhận `email` và `password`. Pydantic từ chối mọi trường ngoài schema, gồm `role`, `is_admin` và `permissions`, trước khi mở giao dịch hoặc băm mật khẩu. Câu lệnh tạo user cũng ghi rõ `role=buyer`; response chỉ có role `buyer`. Không có API công khai để nâng role.
 

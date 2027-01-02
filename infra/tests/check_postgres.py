@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
@@ -1631,6 +1631,155 @@ class DatabaseReview(unittest.TestCase):
                 db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
                 db.execute("DELETE FROM laptop_specs WHERE product_id = %s", (product_id,))
                 db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM sessions WHERE id = ANY(%s)",
+                    ([admin_session_id, buyer_session_id],),
+                )
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
+    def test_be021_reads_inventory_balance_and_history_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE021-STOCK-{suffix}"
+        draft_sku = f"BE021-DRAFT-{suffix}"
+        admin_email = f"be021-admin-{suffix}@example.com"
+        buyer_email = f"be021-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        operation_keys = [f"BE021-OPEN-{suffix}", f"BE021-ADJUST-{suffix}"]
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE021 inventory fixture', 15000000, false, "
+                "'BE-021 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            draft_product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE021 draft fixture', 0, false, "
+                "'BE-021 test fixture', true) RETURNING id",
+                (category_id, draft_sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 3, 1)",
+                (product_id,),
+            )
+            older, newer = datetime.now(timezone.utc), datetime.now(timezone.utc) + timedelta(seconds=1)
+            for delta, reason, operation_key, created_at in (
+                (5, "BE-021 opening stock", operation_keys[0], older),
+                (-2, "BE-021 correction", operation_keys[1], newer),
+            ):
+                db.execute(
+                    "INSERT INTO stock_movements "
+                    "(product_id, delta, movement_type, reason, operation_key, created_at) "
+                    "VALUES (%s, %s, 'adjustment', %s, %s, %s)",
+                    (product_id, delta, reason, operation_key, created_at),
+                )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    path = f"/api/v1/admin/inventory/{sku}"
+                    detail = await client.get(
+                        path,
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"},
+                    )
+                    draft = await client.get(
+                        f"/api/v1/admin/inventory/{draft_sku}",
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"},
+                    )
+                    unknown = await client.get(
+                        f"/api/v1/admin/inventory/BE021-MISSING-{suffix}",
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"},
+                    )
+                    guest = await client.get(path)
+                    buyer = await client.get(
+                        path,
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"},
+                    )
+            return detail, draft, unknown, guest, buyer
+
+        try:
+            detail, draft, unknown, guest, buyer = asyncio.run(exercise())
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.headers["cache-control"], "no-store")
+            body = detail.json()
+            self.assertEqual(body["product_id"], str(product_id))
+            self.assertEqual(body["sku"], sku)
+            self.assertEqual((body["stock"], body["inventory_version"]), (3, 1))
+            self.assertEqual(body["ledger_total"], 3)
+            self.assertEqual([item["delta"] for item in body["movements"]], [5, -2])
+            self.assertEqual(
+                [item["operation_key"] for item in body["movements"]], operation_keys
+            )
+            self.assertEqual(
+                [item["reason"] for item in body["movements"]],
+                ["BE-021 opening stock", "BE-021 correction"],
+            )
+            self.assertEqual(draft.status_code, 200, draft.text)
+            self.assertEqual(draft.json()["product_id"], str(draft_product_id))
+            self.assertIsNone(draft.json()["stock"])
+            self.assertIsNone(draft.json()["inventory_version"])
+            self.assertEqual((draft.json()["ledger_total"], draft.json()["movements"]), (0, []))
+            self.assertEqual(unknown.status_code, 404)
+            self.assertEqual(unknown.json()["error"]["code"], "NOT_FOUND")
+            self.assertEqual(guest.status_code, 401)
+            self.assertEqual(guest.json()["error"]["code"], "UNAUTHENTICATED")
+            self.assertEqual(buyer.status_code, 403)
+            self.assertEqual(buyer.json()["error"]["code"], "FORBIDDEN")
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                stock, version = db.execute(
+                    "SELECT stock, version FROM inventory WHERE product_id = %s", (product_id,)
+                ).fetchone()
+                ledger_total = db.execute(
+                    "SELECT COALESCE(sum(delta), 0) FROM stock_movements WHERE product_id = %s",
+                    (product_id,),
+                ).fetchone()[0]
+                self.assertEqual((stock, version, ledger_total), (3, 1, 3))
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM products WHERE id = ANY(%s)",
+                    ([product_id, draft_product_id],),
+                )
                 db.execute(
                     "DELETE FROM sessions WHERE id = ANY(%s)",
                     ([admin_session_id, buyer_session_id],),

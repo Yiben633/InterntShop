@@ -499,6 +499,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/admin/access-check",
                 "/api/v1/admin/products",
                 "/api/v1/admin/products/{sku}",
+                "/api/v1/admin/inventory/{sku}",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
@@ -535,6 +536,19 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(responses), {"200", "401", "403", "500", "503"})
                 self.assertEqual(
                     document["paths"][path]["get"]["security"], [{"SessionCookie": []}]
+                )
+            elif path.endswith("/admin/inventory/{sku}"):
+                self.assertEqual(
+                    set(responses), {"200", "401", "403", "404", "422", "500", "503"}
+                )
+                operation = document["paths"][path]["get"]
+                self.assertEqual(operation["security"], [{"SessionCookie": []}])
+                self.assertEqual(
+                    {parameter["name"] for parameter in operation["parameters"]}, {"sku"}
+                )
+                self.assertEqual(
+                    responses["200"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/AdminInventoryDetail",
                 )
             elif path.endswith("/admin/products"):
                 self.assertEqual(
@@ -1375,6 +1389,99 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row["id"], created.json()["id"])
             self.assertEqual(row["price_vnd"], 15_000_000)
             self.assertEqual(row["specifications"], created.json()["specifications"])
+
+    async def test_be021_reads_inventory_and_ledger_and_rejects_unknown_sku(self) -> None:
+        buyer, admin = self.seed_admin_products(count=1)
+        with self.factory() as session:
+            product = session.scalar(select(Product).where(Product.sku == "BE016-00"))
+            self.assertIsNotNone(product)
+            assert product is not None
+            product.active = False
+            product_id = product.id
+            now = datetime.now(timezone.utc)
+            session.add_all(
+                [
+                    Inventory(product_id=product_id, stock=3, version=1),
+                    StockMovement(
+                        product_id=product_id,
+                        delta=5,
+                        movement_type="adjustment",
+                        reason="BE-021 opening stock",
+                        operation_key="BE021-OPENING-01",
+                        created_at=now - timedelta(minutes=1),
+                    ),
+                    StockMovement(
+                        product_id=product_id,
+                        delta=-2,
+                        movement_type="adjustment",
+                        reason="BE-021 correction",
+                        operation_key="BE021-ADJUSTMENT-02",
+                        created_at=now,
+                    ),
+                ]
+            )
+            session.commit()
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/inventory/BE016-00"
+        unknown = await self.client.get("/api/v1/admin/inventory/NO-SUCH-SKU")
+        self.assertEqual(unknown.status_code, 404)
+        assert_error_envelope(self, unknown, "NOT_FOUND")
+
+        detail = await self.client.get(path)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.headers["cache-control"], "no-store")
+        body = detail.json()
+        self.assertEqual(body["product_id"], str(product_id))
+        self.assertEqual(body["sku"], "BE016-00")
+        self.assertEqual((body["stock"], body["inventory_version"], body["ledger_total"]), (3, 1, 3))
+        self.assertEqual([movement["delta"] for movement in body["movements"]], [5, -2])
+        self.assertEqual(
+            [movement["operation_key"] for movement in body["movements"]],
+            ["BE021-OPENING-01", "BE021-ADJUSTMENT-02"],
+        )
+        self.assertEqual(
+            [movement["reason"] for movement in body["movements"]],
+            ["BE-021 opening stock", "BE-021 correction"],
+        )
+
+        draft = await self.client.post(
+            "/api/v1/admin/products",
+            json={
+                "sku": "BE021-DRAFT",
+                "name": "BE-021 draft",
+                "category_code": "laptop",
+                "specifications": {"ram_gb": 16},
+            },
+        )
+        self.assertEqual(draft.status_code, 201, draft.text)
+        draft_detail = await self.client.get("/api/v1/admin/inventory/BE021-DRAFT")
+        self.assertEqual(draft_detail.status_code, 200, draft_detail.text)
+        self.assertEqual(draft_detail.json()["sku"], "BE021-DRAFT")
+        self.assertIsNone(draft_detail.json()["stock"])
+        self.assertIsNone(draft_detail.json()["inventory_version"])
+        self.assertEqual(draft_detail.json()["ledger_total"], 0)
+        self.assertEqual(draft_detail.json()["movements"], [])
+
+        self.client.cookies.clear()
+        guest = await self.client.get(path)
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+        buyer_detail = await self.client.get(
+            path, headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer}"}
+        )
+        self.assertEqual(buyer_detail.status_code, 403)
+        assert_error_envelope(self, buyer_detail, "FORBIDDEN")
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        with patch(
+            "app.api.v1.admin_inventory.get_db",
+            side_effect=OperationalError("select inventory", {}, Exception("private-db-detail")),
+        ):
+            unavailable = await self.client.get(path)
+        self.assertEqual(unavailable.status_code, 503)
+        assert_error_envelope(self, unavailable, "DATABASE_UNAVAILABLE")
+        self.assertNotIn("private-db-detail", unavailable.text)
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

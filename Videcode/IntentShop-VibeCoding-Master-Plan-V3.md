@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**95/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**96/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1770,13 +1770,14 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-021 · Đọc số dư và lịch sử từng SKU
 
-**TODO** · M04 · Điều chỉnh kho · Điều kiện đầu vào · BE-020 DONE
+**DONE** · M04 · Điều chỉnh kho · Người dùng nghiệm thu BE-021 ngày 2027-01-02 · Điều kiện đầu vào · BE-020 DONE
 
-- [ ] Đọc số dư và lịch sử từng SKU. Lưu minh chứng vào `docs/qa/S04/BE-021.md`.
-- [ ] **Đạt khi** · SKU chưa biết trả 404.
-- [ ] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Đọc số dư và lịch sử từng SKU. Lưu minh chứng vào [BE-021](../docs/qa/S04/BE-021.md).
+- [x] **Đạt khi** · SKU chưa biết trả 404.
+- [x] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-021 ngày 2027-01-02.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 79/79; PostgreSQL BE-016–BE-021 7/7; infra 36/36; Phase 1 40/40; demo 34/34; web 55/55; Ruff, mypy, kiểm tra kế hoạch và truy vết đạt. SKU ẩn vẫn đọc được; tổng delta `+5, -2` khớp tồn 3; SKU lạ trả 404. Tiến độ 96/450. [BE-021](../docs/qa/S04/BE-021.md).
 **Nếu lỗi** · Ghi bút toán bù trên dữ liệu thử, giữ lịch sử.
 
 <a id="be-022"></a>

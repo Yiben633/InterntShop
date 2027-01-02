@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.api.v1.admin_inventory import router as admin_inventory_router
 from app.api.v1.admin_products import router as admin_products_router
 from app.api.v1.auth import admin_router, profile_router
 from app.api.v1.auth import router as auth_router
@@ -177,6 +178,7 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
     application.include_router(profile_router, prefix=f"/api/{API_VERSION}")
     application.include_router(admin_router, prefix=f"/api/{API_VERSION}")
     application.include_router(admin_products_router, prefix=f"/api/{API_VERSION}")
+    application.include_router(admin_inventory_router, prefix=f"/api/{API_VERSION}")
     application.include_router(health_router, prefix=f"/api/{API_VERSION}")
     application.add_middleware(
         _RequestMiddleware, api=application, logger=logger or create_access_logger()
