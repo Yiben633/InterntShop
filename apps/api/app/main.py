@@ -215,6 +215,12 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             and exception.detail.get("code") == "SKU_EXISTS"
         ):
             code, message = "SKU_EXISTS", "A product with this SKU already exists."
+        elif (
+            exception.status_code == 409
+            and isinstance(exception.detail, dict)
+            and exception.detail.get("code") == "VERSION_CONFLICT"
+        ):
+            code, message = "VERSION_CONFLICT", "The product changed since it was read."
         if (
             exception.status_code == 503
             and isinstance(exception.detail, dict)

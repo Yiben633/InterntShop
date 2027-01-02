@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**92/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**93/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1721,13 +1721,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-018 · Cập nhật thông số theo phiên bản
 
-**TODO** · M04 · Quản trị sản phẩm · Điều kiện đầu vào · BE-017 DONE
+**DONE** · M04 · Người dùng nghiệm thu BE-018 ngày 2027-01-02 · Điều kiện đầu vào · BE-017 DONE
 
-- [ ] Cập nhật thông số theo phiên bản. Lưu minh chứng vào `docs/qa/S04/BE-018.md`.
-- [ ] **Đạt khi** · Hai tab lưu cùng bản chỉ một tab thành công.
-- [ ] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Cập nhật thông số theo phiên bản. Lưu minh chứng vào [BE-018](../docs/qa/S04/BE-018.md).
+- [x] **Đạt khi** · Hai tab lưu cùng bản chỉ một tab thành công.
+- [x] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-018 ngày 2027-01-02.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 71/71; PostgreSQL BE-016–BE-018 3/3, hai tab cùng version chỉ một tab ghi được; hạ tầng 36/36; Phase 1 40/40; Ruff, mypy và kiểm tra kế hoạch đạt. Tiến độ 93/450. [BE-018](../docs/qa/S04/BE-018.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
 <a id="be-019"></a>

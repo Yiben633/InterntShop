@@ -1195,6 +1195,121 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(admin_email, log.getvalue())
         self.assertNotIn(buyer_email, log.getvalue())
 
+    def test_be018_simultaneous_tabs_only_one_versioned_update_succeeds_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE018-VERSION-{suffix}"
+        admin_email = f"be018-admin-{suffix}@example.com"
+        session_id = uuid4()
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (session_id, admin_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE018 version fixture', 0, false, 'BE-018 test fixture', true) "
+                "RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO laptop_specs (product_id, ram_gb, ssd_gb) "
+                "VALUES (%s, 16, 512)",
+                (product_id,),
+            )
+
+        payloads = (
+            {
+                "expected_version": 1,
+                "specifications": {
+                    "ram_gb": 32,
+                    "ssd_gb": 1024,
+                    "gpu_type": "integrated",
+                    "vram_gb": 0,
+                    "weight_g": 1500,
+                    "ports": ["USB-C"],
+                },
+            },
+            {
+                "expected_version": 1,
+                "specifications": {
+                    "ram_gb": 64,
+                    "ssd_gb": 2048,
+                    "gpu_type": "discrete",
+                    "vram_gb": 12,
+                    "weight_g": 2000,
+                    "ports": ["USB-A"],
+                },
+            },
+        )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={
+                        "origin": "http://testserver",
+                        "cookie": f"{SESSION_COOKIE_NAME}={session_id}",
+                    },
+                ) as client:
+                    return await asyncio.gather(
+                        *(
+                            client.patch(f"/api/v1/admin/products/{sku}", json=payload)
+                            for payload in payloads
+                        )
+                    )
+
+        try:
+            responses = asyncio.run(exercise())
+            self.assertCountEqual([response.status_code for response in responses], [200, 409])
+            winner = next(response for response in responses if response.status_code == 200)
+            loser = next(response for response in responses if response.status_code == 409)
+            self.assertEqual(loser.json()["error"]["code"], "VERSION_CONFLICT")
+            self.assertEqual(winner.json()["version"], 2)
+            self.assertEqual(winner.headers["cache-control"], "no-store")
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                row = db.execute(
+                    "SELECT p.version, s.ram_gb, s.ssd_gb, s.gpu_type, s.vram_gb, s.weight_g, s.ports "
+                    "FROM products p JOIN laptop_specs s ON s.product_id = p.id WHERE p.id = %s",
+                    (product_id,),
+                ).fetchone()
+                self.assertEqual(row[0], 2)
+                self.assertEqual(row[1], winner.json()["specifications"]["ram_gb"])
+                self.assertEqual(row[2], winner.json()["specifications"]["ssd_gb"])
+                self.assertEqual(row[3], winner.json()["specifications"]["gpu_type"])
+                self.assertEqual(row[4], winner.json()["specifications"]["vram_gb"])
+                self.assertEqual(row[5], winner.json()["specifications"]["weight_g"])
+                self.assertEqual(row[6], winner.json()["specifications"]["ports"])
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM laptop_specs WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute("DELETE FROM sessions WHERE id = %s", (session_id,))
+                db.execute("DELETE FROM users WHERE id = %s", (admin_id,))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

@@ -53,9 +53,12 @@ Các tuyến dưới đây dùng tiền tố `/api/v1`. Cả phản hồi thành
 | `GET /admin/access-check` | 200 `{"authorized":true,"role":"admin"}` với session admin còn hiệu lực | 401 `UNAUTHENTICATED` nếu không có session hợp lệ; 403 `FORBIDDEN` với buyer |
 | `GET /admin/products?page=1&page_size=20` | 200 với `total` và danh sách SKU tăng dần; có cả sản phẩm `active=false`, thông tin nguồn dữ liệu, cổng yêu cầu và thông số laptop đã biết | 401 nếu thiếu session hợp lệ; 403 với buyer; 422 khi phân trang ngoài giới hạn; 503 khi DB chưa sẵn sàng |
 | `POST /admin/products` | 201 với bản nháp ẩn, giá 0, version 1 và thông số laptop nếu có; không tạo dòng tồn kho | 409 `SKU_EXISTS`; 422 khi sai danh mục, thông số hoặc gửi trường ngoài schema; 401/403 theo session |
+| `PATCH /admin/products/{sku}` | 200 khi thay toàn bộ thông số laptop với `expected_version` hiện tại; version tăng một lần | 409 `VERSION_CONFLICT` khi version cũ; 404 SKU không có; 422 nếu SKU không phải laptop hoặc thông số sai |
 | `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
 
 Admin access check lấy role từ session đang hiệu lực trong DB. Header hoặc field role do client gửi không cấp quyền. Guest và session thiếu, sai định dạng, hết hạn hoặc bị thu hồi nhận 401; buyer nhận 403; admin nhận 200. Các route quản trị tiếp theo cần dùng `require_admin` hoặc `admin_router` trước khi đọc hay thay đổi dữ liệu quản trị.
+
+Các route ghi `/admin/products` yêu cầu header `Origin` khớp đúng scheme, host và cổng API; các lệnh ghi của dashboard phải chuyển tiếp Origin của trình duyệt.
 
 Đăng ký chỉ nhận `email` và `password`. Pydantic từ chối mọi trường ngoài schema, gồm `role`, `is_admin` và `permissions`, trước khi mở giao dịch hoặc băm mật khẩu. Câu lệnh tạo user cũng ghi rõ `role=buyer`; response chỉ có role `buyer`. Không có API công khai để nâng role.
 

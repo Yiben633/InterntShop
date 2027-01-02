@@ -11,14 +11,27 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.api.v1.auth import require_admin
 from app.database import DatabaseConfigurationError, get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 from app.models import Category, LaptopSpec, Product
+from app.security import require_same_origin
 
 _ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
 PortType = Literal["USB-A", "USB-C"]
+_ORIGIN_DOC = {
+    "parameters": [
+        {
+            "in": "header",
+            "name": "Origin",
+            "required": True,
+            "schema": {"type": "string"},
+            "description": "The request origin must match the API origin.",
+        }
+    ]
+}
 
 
 def _admin_products_session() -> Iterator[Session]:
@@ -153,6 +166,15 @@ class AdminProductDraftCreate(BaseModel):
         return self
 
 
+class AdminProductSpecificationsUpdate(BaseModel):
+    """Replace a laptop's full known specification set at one expected version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int = Field(ge=1)
+    specifications: LaptopSpecificationsInput
+
+
 def _product_response(
     product: Product, category_code: str, specifications: LaptopSpec | None
 ) -> AdminProductItem:
@@ -234,6 +256,8 @@ def list_admin_products(
     "",
     response_model=AdminProductItem,
     status_code=201,
+    dependencies=[Depends(require_same_origin)],
+    openapi_extra=_ORIGIN_DOC,
     responses={
         201: {"headers": REQUEST_ID_DOC},
         401: _ERROR,
@@ -297,6 +321,74 @@ def create_admin_product_draft(
                 detail={"code": "SKU_EXISTS"},
             ) from None
         raise
+
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.patch(
+    "/{sku}",
+    response_model=AdminProductItem,
+    dependencies=[Depends(require_same_origin)],
+    openapi_extra=_ORIGIN_DOC,
+    responses={
+        200: {"headers": REQUEST_ID_DOC},
+        401: _ERROR,
+        403: _ERROR,
+        404: _ERROR,
+        409: _ERROR,
+        422: _ERROR,
+        503: _ERROR,
+    },
+    summary="Replace laptop specifications with optimistic version checking",
+)
+def update_admin_product_specifications(
+    sku: str,
+    payload: AdminProductSpecificationsUpdate,
+    response: Response,
+    session: Session = Depends(_admin_products_session),
+) -> AdminProductItem:
+    """Replace all supplied laptop details only when the expected version is current."""
+    try:
+        with session.begin():
+            product = session.scalar(select(Product).where(Product.sku == sku))
+            if product is None:
+                raise HTTPException(status_code=404) from None
+            if product.version != payload.expected_version:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "VERSION_CONFLICT"},
+                ) from None
+
+            category = session.get(Category, product.category_id)
+            if category is None:
+                raise HTTPException(status_code=404) from None
+            if category.code != "laptop":
+                raise HTTPException(status_code=422) from None
+
+            specifications = session.get(LaptopSpec, product.id)
+            if specifications is None:
+                specifications = LaptopSpec(product_id=product.id)
+                session.add(specifications)
+            request_specs = payload.specifications
+            specifications.ram_gb = request_specs.ram_gb
+            specifications.ssd_gb = request_specs.ssd_gb
+            specifications.gpu_type = request_specs.gpu_type
+            specifications.weight_g = request_specs.weight_g
+            specifications.vram_gb = request_specs.vram_gb
+            specifications.ports = cast(list[str] | None, request_specs.ports)
+
+            # Touch the parent on every accepted save, including a no-op payload,
+            # so simultaneous tabs still contend on Product.version.
+            product.updated_at = func.statement_timestamp()
+            session.flush()
+            session.refresh(product)
+            result = _product_response(product, category.code, specifications)
+    except StaleDataError:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "VERSION_CONFLICT"},
+        ) from None
 
     response.headers["Cache-Control"] = "no-store"
     return result

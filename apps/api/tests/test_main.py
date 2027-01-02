@@ -489,14 +489,20 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/me",
                 "/api/v1/admin/access-check",
                 "/api/v1/admin/products",
+                "/api/v1/admin/products/{sku}",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
         )
         for path, operation in document["paths"].items():
-            method = "post" if path.endswith(("register", "login", "logout")) else "get"
+            if path.endswith(("register", "login", "logout")):
+                method = "post"
+            elif path.endswith("/admin/products/{sku}"):
+                method = "patch"
+            else:
+                method = "get"
             responses = operation[method]["responses"]
-            if method == "post":
+            if method in {"post", "patch"}:
                 parameters = operation[method].get("parameters", [])
                 self.assertIn(
                     ("header", "Origin", True),
@@ -544,6 +550,23 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     create_operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
                     "#/components/schemas/AdminProductDraftCreate",
+                )
+                self.assertIn(
+                    ("header", "Origin", True),
+                    [
+                        (p["in"], p["name"], p["required"])
+                        for p in create_operation.get("parameters", [])
+                    ],
+                )
+            elif path.endswith("/admin/products/{sku}"):
+                self.assertEqual(
+                    set(responses),
+                    {"200", "401", "403", "404", "409", "422", "500", "503"},
+                )
+                self.assertEqual(operation["patch"]["security"], [{"SessionCookie": []}])
+                self.assertEqual(
+                    operation["patch"]["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/AdminProductSpecificationsUpdate",
                 )
             else:
                 self.assertEqual(
@@ -892,6 +915,97 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 0,
             )
+
+    async def test_be018_updates_specs_once_and_rejects_stale_or_unauthorized_writes(self) -> None:
+        buyer_session_id, admin_session_id = self.seed_admin_products(count=2)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        path = "/api/v1/admin/products/BE016-01"
+        first_payload = {
+            "expected_version": 1,
+            "specifications": {
+                "ram_gb": 32,
+                "ssd_gb": 1024,
+                "gpu_type": "discrete",
+                "vram_gb": 8,
+                "weight_g": 1700,
+                "ports": ["USB-A", "USB-C"],
+            },
+        }
+        changed = await self.client.patch(path, json=first_payload)
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.headers["cache-control"], "no-store")
+        self.assertEqual(changed.json()["version"], 2)
+        self.assertEqual(changed.json()["specifications"]["ram_gb"], 32)
+        self.assertEqual(changed.json()["specifications"]["ports"], ["USB-A", "USB-C"])
+
+        stale = await self.client.patch(
+            path,
+            json={
+                "expected_version": 1,
+                "specifications": {"ram_gb": 64, "gpu_type": "integrated", "vram_gb": 0},
+            },
+        )
+        self.assertEqual(stale.status_code, 409)
+        assert_error_envelope(self, stale, "VERSION_CONFLICT")
+
+        self.client.cookies.clear()
+        guest = await self.client.patch(path, json=first_payload)
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+
+        buyer = await self.client.patch(
+            path,
+            json=first_payload,
+            headers={
+                "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
+                "x-user-role": "admin",
+            },
+        )
+        self.assertEqual(buyer.status_code, 403)
+        assert_error_envelope(self, buyer, "FORBIDDEN")
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://testserver"
+        ) as cross_origin:
+            rejected_origin = await cross_origin.patch(
+                path,
+                json={
+                    "expected_version": 2,
+                    "specifications": {"ram_gb": 64},
+                },
+                headers={
+                    "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
+                    "origin": "https://attacker.example",
+                },
+            )
+        self.assertEqual(rejected_origin.status_code, 403)
+        assert_error_envelope(self, rejected_origin, "CSRF_VALIDATION_FAILED")
+
+        missing = await self.client.patch(
+            "/api/v1/admin/products/NO-SUCH-SKU",
+            json={"expected_version": 1, "specifications": {"ram_gb": 8}},
+        )
+        self.assertEqual(missing.status_code, 404)
+        wrong_category = await self.client.patch(
+            "/api/v1/admin/products/BE016-00",
+            json={"expected_version": 1, "specifications": {"ram_gb": 8}},
+        )
+        self.assertEqual(wrong_category.status_code, 422)
+        invalid_version = await self.client.patch(
+            path, json={"expected_version": 0, "specifications": {"ram_gb": 8}}
+        )
+        self.assertEqual(invalid_version.status_code, 422)
+
+        with self.factory() as session:
+            product = session.scalar(select(Product).where(Product.sku == "BE016-01"))
+            self.assertIsNotNone(product)
+            assert product is not None
+            self.assertEqual(product.version, 2)
+            specs = session.get(LaptopSpec, product.id)
+            self.assertIsNotNone(specs)
+            assert specs is not None
+            self.assertEqual((specs.ram_gb, specs.ssd_gb, specs.vram_gb), (32, 1024, 8))
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"
