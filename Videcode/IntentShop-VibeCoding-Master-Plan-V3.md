@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**97/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**98/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1798,13 +1798,14 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-023 · Cập nhật số dư và sổ trong cùng giao dịch
 
-**TODO** · M04 · Điều chỉnh kho · Điều kiện đầu vào · BE-022 DONE
+**DONE** · M04 · Điều chỉnh kho · Người dùng nghiệm thu BE-023 ngày 2027-01-02 · Điều kiện đầu vào · BE-022 DONE
 
-- [ ] Cập nhật số dư và sổ trong cùng giao dịch. Lưu minh chứng vào `docs/qa/S04/BE-023.md`.
-- [ ] **Đạt khi** · Lỗi ghi sổ buộc hủy thay đổi số dư.
-- [ ] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Cập nhật số dư và sổ trong cùng giao dịch. Lưu minh chứng vào [BE-023](../docs/qa/S04/BE-023.md).
+- [x] **Đạt khi** · Lỗi ghi sổ buộc hủy thay đổi số dư.
+- [x] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-023 ngày 2027-01-02.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 80/80; PostgreSQL BE-016–BE-023 9/9; infra 36/36; Phase 1 40/40; demo 34/34; web 55/55; Ruff, mypy, kiểm tra kế hoạch và truy vết đạt. Deferred trigger làm lỗi commit thì tồn/version vẫn `4/1`, ledger không có key lỗi; retry cùng key thành công một lần, tồn/version `7/2`, ledger tổng 7. Tiến độ 98/450. [BE-023](../docs/qa/S04/BE-023.md).
 **Nếu lỗi** · Ghi bút toán bù trên dữ liệu thử, giữ lịch sử.
 
 <a id="be-024"></a>

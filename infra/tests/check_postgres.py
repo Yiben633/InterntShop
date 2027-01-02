@@ -2039,6 +2039,152 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(admin_email, log.getvalue())
         self.assertNotIn(buyer_email, log.getvalue())
 
+    def test_be023_rolls_back_balance_when_deferred_ledger_write_fails_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE023-ATOMIC-{suffix}"
+        admin_email = f"be023-admin-{suffix}@example.com"
+        admin_session_id = uuid4()
+        operation_key = f"BE023-FAIL-{suffix}"
+        function_name = f"be023_fail_ledger_{suffix}"
+        trigger_name = f"be023_fail_ledger_{suffix}"
+        failure_message = "BE023 injected deferred ledger failure"
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE023 atomic fixture', 15000000, false, "
+                "'BE-023 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 4, 1)",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO stock_movements "
+                "(product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 4, 'opening', 'BE-023 opening balance', %s)",
+                (product_id, f"BE023-OPEN-{suffix}"),
+            )
+            db.execute(
+                f"CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS "
+                f"$$ BEGIN IF NEW.operation_key = '{operation_key}' THEN "
+                f"RAISE EXCEPTION '{failure_message}'; END IF; RETURN NEW; END; $$"
+            )
+            db.execute(
+                f"CREATE CONSTRAINT TRIGGER {trigger_name} AFTER INSERT ON stock_movements "
+                f"DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+                f"EXECUTE FUNCTION {function_name}()"
+            )
+
+        async def adjust():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={
+                        "origin": "http://testserver",
+                        "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
+                        "Idempotency-Key": operation_key,
+                    },
+                ) as client:
+                    return await client.post(
+                        f"/api/v1/admin/inventory/{sku}/adjustments",
+                        json={
+                            "delta": 3,
+                            "reason": "BE-023 failure injection",
+                            "expected_version": 1,
+                        },
+                    )
+
+        try:
+            failed = asyncio.run(adjust())
+            self.assertEqual(failed.status_code, 500, failed.text)
+            self.assertEqual(failed.json()["error"]["code"], "INTERNAL_ERROR")
+            self.assertEqual(
+                failed.json()["error"]["request_id"], failed.headers["x-request-id"]
+            )
+            self.assertNotIn(failure_message, failed.text + log.getvalue())
+            self.assertEqual(failed.headers["cache-control"], "no-store")
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                self.assertEqual(
+                    db.execute(
+                        "SELECT stock, version FROM inventory WHERE product_id = %s",
+                        (product_id,),
+                    ).fetchone(),
+                    (4, 1),
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM stock_movements "
+                        "WHERE product_id = %s AND operation_key = %s",
+                        (product_id, operation_key),
+                    ).fetchone()[0],
+                    0,
+                )
+
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute(f"DROP TRIGGER {trigger_name} ON stock_movements")
+                db.execute(f"DROP FUNCTION {function_name}()")
+
+            retried = asyncio.run(adjust())
+            self.assertEqual(retried.status_code, 201, retried.text)
+            self.assertEqual(
+                (retried.json()["stock"], retried.json()["inventory_version"]), (7, 2)
+            )
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                stock, version = db.execute(
+                    "SELECT stock, version FROM inventory WHERE product_id = %s", (product_id,)
+                ).fetchone()
+                ledger_total = db.execute(
+                    "SELECT COALESCE(sum(delta), 0) FROM stock_movements WHERE product_id = %s",
+                    (product_id,),
+                ).fetchone()[0]
+                self.assertEqual((stock, version, ledger_total), (7, 2, 7))
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM stock_movements "
+                        "WHERE product_id = %s AND operation_key = %s",
+                        (product_id, operation_key),
+                    ).fetchone()[0],
+                    1,
+                )
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute(f"DROP TRIGGER IF EXISTS {trigger_name} ON stock_movements")
+                db.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute("DELETE FROM sessions WHERE id = %s", (admin_session_id,))
+                db.execute("DELETE FROM users WHERE id = %s", (admin_id,))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")
