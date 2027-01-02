@@ -637,11 +637,11 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-020", evidence)
 
-    def test_db016_to_db020_acceptance_matches_workspace_plan(self):
+    def test_db016_to_db025_acceptance_matches_workspace_plan(self):
         blocks = dict(re.findall(
             r"^#### (DB-\d{3}) · (.*?)(?=^#{2,4} |\Z)", self.doc, re.M | re.S
         ))
-        for number in range(16, 21):
+        for number in range(16, 26):
             code = f"DB-{number:03}"
             with self.subTest(code=code):
                 block = blocks[code]
@@ -651,6 +651,15 @@ class PhaseOne(unittest.TestCase):
                 self.assertIn("- [x] **Đạt khi**", block)
                 self.assertIn("- [x] **Hồi quy**", block)
                 self.assertRegex(block, rf"(?mi)^- \[x\] .*nghiệm thu {code}\b")
+                record = (self.qa.parent / "S04" / f"{code}.md").read_text(encoding="utf-8")
+                self.assertIn(f"**DONE** · Người dùng nghiệm thu {code}", record)
+                self.assertIn(f"☑ Người dùng đã xác nhận {code} · PASS", record)
+        review = (self.qa.parent / "S04" / "REVIEW-DB-021-025.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("**Đã nghiệm thu bản sửa** · Người dùng · 2027-01-02", review)
+        self.assertIn("☑ Người dùng đã nghiệm thu bản sửa DB-021–DB-025 · PASS", review)
+        self.assertIn("Rà soát liên thẻ** · DONE · Người dùng đã nghiệm thu bản sửa", self.doc)
 
     def test_db022_import_units_row_context_and_foreign_keys_are_traced(self):
         root = trace.ROOT
@@ -731,9 +740,8 @@ class PhaseOne(unittest.TestCase):
 
     def test_db025_freezes_sample_snapshot_and_edge_states(self):
         root = trace.ROOT
-        manifest = (root / "IntentShop-Gemini" / "catalog-snapshot.json").read_text(
-            encoding="utf-8"
-        )
+        manifest_path = root / "IntentShop-Gemini" / "catalog-snapshot.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         seed = (root / "infra" / "scripts" / "seed_catalog.py").read_text(encoding="utf-8")
         runtime = (root / "infra" / "tests" / "check_postgres.py").read_text(
             encoding="utf-8"
@@ -742,11 +750,14 @@ class PhaseOne(unittest.TestCase):
             encoding="utf-8"
         )
         block = self.doc.split("#### DB-025", 1)[1].split("#### BE-016", 1)[0]
-        self.assertIn('"snapshot_id": "catalog-small-v1"', manifest)
-        self.assertIn('"L05": {', manifest)
-        self.assertIn('"stock": 0', manifest)
-        self.assertIn('"L07": {', manifest)
-        self.assertIn('"active": false', manifest)
+        self.assertEqual(manifest["snapshot_id"], "catalog-small-v1")
+        self.assertEqual(manifest["edge_states"], {
+            "L05": {"stock": 0, "active": True},
+            "L07": {"stock": 2, "active": False},
+        })
+        for record in (block, evidence):
+            self.assertIn(manifest["snapshot_id"], record)
+            self.assertIn(manifest["sha256"], record)
         self.assertIn("verify_catalog_snapshot", seed)
         self.assertIn("SHA-256 mismatch; refusing to seed", seed)
         self.assertIn("test_db025_frozen_catalog_restores_exact_states_and_specs", runtime)

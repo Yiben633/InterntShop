@@ -2300,7 +2300,9 @@ class DatabaseReview(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "not labelled synthetic"):
+            with self.assertRaisesRegex(
+                ValueError, r"Catalog row 2 \(SKU L01\): source must be labelled synthetic"
+            ):
                 read_catalog(invalid_catalog)
 
         for target in ("DEV", "TEST"):
@@ -2634,7 +2636,9 @@ class DatabaseReview(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "weight_g to be positive or blank"):
+            with self.assertRaisesRegex(
+                ValueError, r"Catalog row 9 \(SKU L08\): weight_g must be positive whole grams or blank"
+            ):
                 read_catalog(invalid_catalog)
 
         for target in ("DEV", "TEST"):
@@ -2841,7 +2845,9 @@ class DatabaseReview(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "unsupported required port"):
+            with self.assertRaisesRegex(
+                ValueError, r"Catalog row 10 \(SKU A01\): requires_port must be USB-A, USB-C or blank"
+            ):
                 read_catalog(invalid_port)
 
         for target in ("DEV", "TEST"):
@@ -3759,6 +3765,12 @@ class DatabaseReview(unittest.TestCase):
                 "INSERT INTO inventory (product_id, stock) VALUES (%s, 1)",
                 (uuid4(),),
             ),
+            (
+                "fk_stock_movements_product_id_products",
+                "INSERT INTO stock_movements (product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 1, 'opening', 'FK probe', 'db022-orphan-opening')",
+                (uuid4(),),
+            ),
         )
         for target in ("DEV", "TEST"):
             with self.subTest(target=target), psycopg.connect(
@@ -3775,9 +3787,10 @@ class DatabaseReview(unittest.TestCase):
                         conn.execute(
                             "SELECT (SELECT count(*) FROM products), "
                             "(SELECT count(*) FROM laptop_specs), "
-                            "(SELECT count(*) FROM inventory)"
+                            "(SELECT count(*) FROM inventory), "
+                            "(SELECT count(*) FROM stock_movements)"
                         ).fetchone(),
-                        (0, 0, 0),
+                        (0, 0, 0, 0),
                     )
 
     def test_db023_seed_catalog_rolls_back_after_last_inventory_failure(self):
@@ -3937,8 +3950,18 @@ class DatabaseReview(unittest.TestCase):
                             0,
                         )
 
-                first_run = seed_all()
-                self.assertEqual(first_run.returncode, 0, first_run.stderr)
+                # Two independent clients start the same import on an empty or legacy DB.
+                start = Barrier(2, timeout=15)
+
+                def concurrent_seed():
+                    start.wait()
+                    return seed_all()
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    runs = [pool.submit(concurrent_seed) for _ in range(2)]
+                    for run in runs:
+                        result = run.result()
+                        self.assertEqual(result.returncode, 0, result.stderr)
                 with psycopg.connect(app_url, autocommit=True) as app_connection:
                     first = snapshot(app_connection)
                     self.assertEqual(len(first), 12)
@@ -3998,21 +4021,76 @@ class DatabaseReview(unittest.TestCase):
                     app_connection.execute("DELETE FROM products")
                     app_connection.execute("DELETE FROM categories")
 
+    def test_db024_offsetting_entries_do_not_mask_invalid_openings(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target), psycopg.connect(
+                self.env["DATABASE_URL_" + target]
+            ) as conn, conn.transaction(force_rollback=True):
+                seed_catalog(conn)
+                for sku, first_type, seeded in (
+                    ("L02", "opening", False),
+                    ("L02", "adjustment", False),
+                    ("L02", "opening", True),
+                    ("L05", "opening", True),
+                ):
+                    with (
+                        self.subTest(sku=sku, first_type=first_type, seeded=seeded),
+                        conn.transaction(force_rollback=True),
+                    ):
+                        if seeded:
+                            seed_inventory(conn)
+                        else:
+                            conn.execute(
+                                "INSERT INTO inventory(product_id, stock) "
+                                "SELECT id, 1 FROM products WHERE sku='L02'"
+                            )
+                        conn.execute(
+                            "INSERT INTO stock_movements "
+                            "(product_id, delta, movement_type, reason, operation_key) "
+                            "SELECT p.id, x.delta, x.kind, 'review', x.key FROM products p "
+                            "CROSS JOIN (VALUES (1, %s, 'probe-in'), (-1, 'adjustment', 'probe-out')) "
+                            "AS x(delta, kind, key) WHERE p.sku=%s",
+                            (first_type, sku),
+                        )
+                        with self.assertRaisesRegex(RuntimeError, rf"SKU {sku} .*opening"):
+                            seed_inventory(conn)
+                        self.assertEqual(
+                            conn.execute(
+                                "SELECT (SELECT count(*) FROM inventory), "
+                                "(SELECT count(*) FROM stock_movements)"
+                            ).fetchone(),
+                            (12, 12) if seeded else (1, 2),
+                        )
+
+                # Legitimate adjustments after a valid opening can cancel each other.
+                seed_inventory(conn)
+                conn.execute(
+                    "INSERT INTO stock_movements "
+                    "(product_id, delta, movement_type, reason, operation_key) "
+                    "SELECT p.id, x.delta, 'adjustment', 'review', p.sku || x.key FROM products p "
+                    "CROSS JOIN (VALUES (1, 'in'), (-1, 'out')) AS x(delta, key) "
+                    "WHERE p.sku IN ('L02', 'L05')"
+                )
+                self.assertEqual(seed_inventory(conn), 12)
+                self.assertEqual(conn.execute(
+                    "SELECT count(*), count(*) FILTER (WHERE movement_type='opening'), sum(delta) "
+                    "FROM stock_movements"
+                ).fetchone(), (14, 10, 29))
+
     def test_db025_frozen_catalog_restores_exact_states_and_specs(self):
         products = read_catalog()
         skus = [product.sku for product in products]
         categories = sorted({product.category for product in products})
         self.assertEqual(verify_catalog_snapshot(), "catalog-small-v1")
 
-        def cleanup(target_name):
-            target_key = target_name.upper()
+        def remove_fixture(target_key, selected):
             with psycopg.connect(
                 self.env["DATABASE_MIGRATION_URL_" + target_key], autocommit=True
             ) as migration_db:
                 migration_db.execute(
                     "DELETE FROM stock_movements WHERE product_id IN "
                     "(SELECT id FROM products WHERE sku = ANY(%s))",
-                    (skus,),
+                    (selected,),
                 )
             with psycopg.connect(
                 self.env["DATABASE_URL_" + target_key], autocommit=True
@@ -4020,24 +4098,26 @@ class DatabaseReview(unittest.TestCase):
                 app_connection.execute(
                     "DELETE FROM inventory WHERE product_id IN "
                     "(SELECT id FROM products WHERE sku = ANY(%s))",
-                    (skus,),
+                    (selected,),
                 )
                 app_connection.execute(
                     "DELETE FROM laptop_specs WHERE product_id IN "
                     "(SELECT id FROM products WHERE sku = ANY(%s))",
-                    (skus,),
+                    (selected,),
                 )
-                app_connection.execute("DELETE FROM products WHERE sku = ANY(%s)", (skus,))
-                app_connection.execute("DELETE FROM categories WHERE code = ANY(%s)", (categories,))
+                app_connection.execute("DELETE FROM products WHERE sku = ANY(%s)", (selected,))
+                if selected == skus:
+                    app_connection.execute("DELETE FROM categories WHERE code = ANY(%s)", (categories,))
 
         def snapshot(connection):
             return connection.execute(
                 "SELECT p.sku, p.name, c.code, p.price_vnd, p.active, i.stock, "
                 "s.ram_gb, s.ssd_gb, s.gpu_type, s.weight_g, s.vram_gb, s.ports, "
-                "p.requires_port FROM products p "
+                "p.requires_port, i.version, m.delta, m.movement_type, m.operation_key FROM products p "
                 "JOIN categories c ON c.id=p.category_id "
                 "LEFT JOIN inventory i ON i.product_id=p.id "
-                "LEFT JOIN laptop_specs s ON s.product_id=p.id ORDER BY p.sku"
+                "LEFT JOIN laptop_specs s ON s.product_id=p.id "
+                "LEFT JOIN stock_movements m ON m.product_id=p.id ORDER BY p.sku"
             ).fetchall()
 
         expected = {
@@ -4054,6 +4134,10 @@ class DatabaseReview(unittest.TestCase):
                 product.vram_gb,
                 list(product.ports) if product.ports is not None else None,
                 product.requires_port,
+                1,
+                product.stock or None,
+                "opening" if product.stock else None,
+                f"opening:catalog-v3:{product.sku}" if product.stock else None,
             )
             for product in products
         }
@@ -4061,7 +4145,8 @@ class DatabaseReview(unittest.TestCase):
         for target in ("DEV", "TEST"):
             target_name = target.lower()
             with self.subTest(target=target):
-                cleanup(target_name)
+                with psycopg.connect(self.env["DATABASE_URL_" + target]) as before:
+                    self.assertEqual(snapshot(before), [])
                 try:
                     if target == "TEST":
                         with psycopg.connect(
@@ -4109,6 +4194,7 @@ class DatabaseReview(unittest.TestCase):
                     ) as app_connection:
                         rows = snapshot(app_connection)
                         self.assertEqual(len(rows), 12)
+                        self.assertCountEqual([row[0] for row in rows], skus)
                         for row in rows:
                             sku, *actual = row
                             self.assertEqual(tuple(actual), expected[sku], sku)
@@ -4132,8 +4218,15 @@ class DatabaseReview(unittest.TestCase):
                         self.env["DATABASE_URL_" + target], autocommit=True
                     ) as app_connection:
                         self.assertEqual(snapshot(app_connection), rows)
+                        # Remove only these two rows and their dependents in this disposable DB.
+                        remove_fixture(target, ["L05", "L07"])
+                        remaining = [row for row in rows if row[0] not in ("L05", "L07")]
+                        self.assertEqual(snapshot(app_connection), remaining)
+                        restored = seed_snapshot()
+                        self.assertEqual(restored.returncode, 0, restored.stderr)
+                        self.assertEqual(snapshot(app_connection), rows)
                 finally:
-                    cleanup(target_name)
+                    remove_fixture(target, skus)
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")

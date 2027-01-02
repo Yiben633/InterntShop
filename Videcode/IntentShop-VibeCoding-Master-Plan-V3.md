@@ -1683,6 +1683,8 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 **Bằng chứng** · Manifest, hash, các cột sản phẩm/thông số/tồn và truy vấn trước/sau seed trong [DB-025](../docs/qa/S04/DB-025.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
+**Rà soát liên thẻ** · DONE · Người dùng đã nghiệm thu bản sửa ngày 2027-01-02 · [Bản sửa DB-021–DB-025 và kết quả 13 chiều](../docs/qa/S04/REVIEW-DB-021-025.md). Đã sửa cách báo dòng CSV, kiểm tra sổ mở và nạp đúng phiên bản dữ liệu. Năm thẻ gốc giữ DONE, tiến độ 90/450.
+
 **Quản trị sản phẩm** · BE-016 đến BE-020
 
 <a id="be-016"></a>

@@ -145,19 +145,21 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 ## Đóng băng và nạp bộ dữ liệu mẫu DB-016 đến DB-025
 
-Snapshot `catalog-small-v1` đóng băng `catalog.csv` bằng SHA-256, số SKU, tổng tồn, nhóm sản phẩm và trạng thái biên L05/L07. Kiểm tra snapshot ngoại tuyến trước khi đụng đến DB:
+Snapshot `catalog-small-v1` gồm 12 SKU, tổng tồn 29. L05 đang hiển thị với tồn 0, L07 ẩn với tồn 2. Lệnh sau kiểm tra dữ liệu ngoại tuyến.
 
 ~~~powershell
 IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/scripts/verify_catalog_snapshot.py
 ~~~
 
-Sau khi nâng DB thử lên `head`, dùng lệnh sau để nạp cùng lúc danh mục, thông số, cổng và số dư mẫu. Seeder tự xác minh snapshot và báo mã snapshot trước khi kết nối DB.
+Trình nạp đọc CSV một lần, chuẩn hóa CRLF thành LF rồi đối chiếu SHA-256 với cả [manifest](../IntentShop-Gemini/catalog-snapshot.json) và giá trị đã chốt cho phiên bản này. Nếu dữ liệu sai định dạng, thông báo chỉ dòng bắt đầu bản ghi trong CSV và lý do. Nếu checksum lệch, khôi phục tệp từ phiên bản đã duyệt. Khi thay đổi bộ mẫu, dùng mã phiên bản mới.
+
+Sau khi nâng DB thử lên `head`, dùng lệnh sau để nạp danh mục, thông số, cổng và số dư mẫu. Trình nạp kiểm tra dữ liệu trước khi kết nối DB và in mã snapshot sau khi giao dịch thành công.
 
 ~~~powershell
 IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/scripts/seed_catalog.py --target test --include-connectivity --include-inventory
 ~~~
 
-Lệnh đối chiếu 12 SKU tổng hợp, 8 laptop và 4 phụ kiện trong một giao dịch. Với SKU có tồn ban đầu lớn hơn 0, lệnh ghi đúng một movement `opening` theo SKU; chạy lại giữ nguyên số dư, version và bút toán. SKU tồn 0 không có movement vì sổ không nhận delta bằng 0. Nếu phát hiện lệch dữ liệu, lệnh dừng và hoàn tác các bước của lần nạp.
+Lệnh đối chiếu 8 laptop và 4 phụ kiện trong một giao dịch. Mỗi SKU có tồn ban đầu dương cần đúng một bút toán `opening` theo mã cố định. Chỉ bổ sung bút toán này khi sổ của SKU chưa có dòng nào. SKU tồn ban đầu bằng 0 không có bút toán mở sổ. Chạy lại giữ nguyên số dư, phiên bản và bút toán. Nếu phát hiện xung đột, lệnh hoàn tác cả lô. Hãy đối chiếu lịch sử trên bản sao thử trước khi xử lý chênh lệch.
 
 Migration `0017_catalog_stock_review` kiểm tra cả dữ liệu sẵn có. Nếu dữ liệu mâu thuẫn với loại sản phẩm, GPU, cổng hoặc quy tắc ghi sổ, đối chiếu nguồn trên bản sao trước khi nâng lại. Riêng bảng `stock_movements`, tài khoản ứng dụng chỉ có quyền đọc và thêm dòng. Ghi điều chỉnh bằng `record_stock_movement` để ghi sổ và cập nhật số dư cùng nhau.
 
