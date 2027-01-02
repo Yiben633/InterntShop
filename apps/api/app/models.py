@@ -6,6 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -84,6 +85,10 @@ class Product(Base):
             "is_synthetic OR source <> 'V3 Appendix C'",
             name="ck_products_synthetic_source_label",
         ),
+        CheckConstraint(
+            "requires_port IS NULL OR requires_port IN ('USB-A', 'USB-C')",
+            name="ck_products_requires_port",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -117,6 +122,7 @@ class Product(Base):
     is_synthetic: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )
+    requires_port: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     __mapper_args__ = {"version_id_col": version}
 
@@ -144,6 +150,10 @@ class LaptopSpec(Base):
             "gpu_type IS NULL OR gpu_type IN ('integrated', 'discrete')",
             name="ck_laptop_specs_gpu_type",
         ),
+        CheckConstraint(
+            "ports IS NULL OR json_typeof(ports) = 'array'",
+            name="ck_laptop_specs_ports_json_array",
+        ).ddl_if(dialect="postgresql"),
     )
 
     product_id: Mapped[UUID] = mapped_column(
@@ -156,6 +166,7 @@ class LaptopSpec(Base):
     gpu_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
     weight_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
     vram_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ports: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
 
 class UserSession(Base):

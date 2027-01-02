@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**82/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**83/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1563,13 +1563,16 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-018 · Khai báo loại kết nối và cổng cho phụ kiện
 
-**TODO** · M04 · Thông số và tồn · Điều kiện đầu vào · DB-017 DONE
+**DONE** · M04 · Người dùng đã nghiệm thu DB-018 ngày 2027-01-01 · Điều kiện đầu vào · DB-017 DONE
 
-- [ ] Khai báo loại kết nối và cổng cho phụ kiện. Lưu minh chứng vào `docs/qa/S04/DB-018.md`.
-- [ ] **Đạt khi** · Không suy diễn tương thích từ tên sản phẩm.
-- [ ] **Hồi quy** · So từng SKU với nguồn trước khi bật bán. Ghi kết quả quan sát được.
+- [x] Khai báo loại kết nối và cổng cho phụ kiện. Lưu minh chứng vào [DB-018](../docs/qa/S04/DB-018.md).
+- [x] **Đạt khi** · Cổng laptop và cổng phụ kiện lấy từ catalog đã kiểm tra; không suy diễn tương thích từ tên.
+- [x] **Hồi quy** · Đối chiếu 8 laptop và 4 phụ kiện, thử mã cổng sai, seed lặp/xung đột, giữ trạng thái bán và downgrade/upgrade trên PostgreSQL DEV/TEST.
+- [x] Người dùng nghiệm thu DB-018 ngày 2027-01-01.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-01 · DONE · Migration `db018_explicit_ports`. PostgreSQL DEV/TEST; DB-018 1/1, suite 38/38; API 63/63; Phase 1 33/33; hạ tầng 21/21; demo ngoại tuyến 34/34. Ruff, mypy, traceability đạt. Tiến độ 83/450. [DB-018](../docs/qa/S04/DB-018.md).
+**Bằng chứng** · Danh sách cổng và `requires_port` đối chiếu catalog; thử đổi tên A01, mã cổng sai, seed conflict và trạng thái bán trong biên bản DB-018.
+
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 <a id="db-019"></a>

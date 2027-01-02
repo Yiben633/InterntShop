@@ -531,6 +531,43 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-017", evidence)
 
+    def test_db018_connectivity_uses_declared_port_values(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0014_explicit_port_compatibility.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(
+            encoding="utf-8"
+        )
+        seed = (trace.ROOT / "infra" / "scripts" / "seed_catalog.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        architecture = (trace.ROOT / "docs" / "design" / "ARC-002.md").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-018.md").read_text(
+            encoding="utf-8"
+        )
+        catalog = trace.rows(project / "catalog.csv")
+        a01 = next(row for row in catalog if row["sku"] == "A01")
+        self.assertEqual(a01["requires_port"], "USB-A")
+        self.assertIn('revision: str = "db018_explicit_ports"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db017_laptop_spec_values"', migration)
+        self.assertIn('"requires_port"', migration)
+        self.assertIn('"ports"', migration)
+        self.assertIn('"ck_products_requires_port"', migration)
+        self.assertIn('requires_port: Mapped[str | None]', model)
+        self.assertIn('ports: Mapped[list[str] | None]', model)
+        self.assertIn("def seed_connectivity(", seed)
+        self.assertIn('"--include-connectivity"', seed)
+        self.assertIn("test_db018_ports_match_source_without_name_inference", runtime)
+        self.assertIn("Không suy diễn cổng từ tên sản phẩm.", architecture)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-018", evidence)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

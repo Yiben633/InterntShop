@@ -44,6 +44,7 @@ from seed_catalog import (
     SOURCE_PROVENANCE,
     read_catalog,
     seed_catalog,
+    seed_connectivity,
     seed_laptop_specs,
 )
 
@@ -2742,7 +2743,12 @@ class DatabaseReview(unittest.TestCase):
                     checks = dict(
                         owner.execute(
                             "SELECT conname, contype FROM pg_constraint "
-                            "WHERE conrelid = 'public.laptop_specs'::regclass"
+                            "WHERE conrelid = 'public.laptop_specs'::regclass "
+                            "AND conname IN ('pk_laptop_specs', "
+                            "'fk_laptop_specs_product_id_products', "
+                            "'ck_laptop_specs_ram_positive', 'ck_laptop_specs_ssd_positive', "
+                            "'ck_laptop_specs_weight_positive_when_known', "
+                            "'ck_laptop_specs_vram_nonnegative', 'ck_laptop_specs_gpu_type')"
                         ).fetchall()
                     )
                     self.assertEqual(
@@ -2762,6 +2768,185 @@ class DatabaseReview(unittest.TestCase):
                         "AND column_name IN ('ram_gb', 'ssd_gb', 'gpu_type', 'weight_g', 'vram_gb')"
                     ).fetchone()[0]
                     self.assertEqual(remaining_columns, 0)
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+
+    def test_db018_ports_match_source_without_name_inference(self):
+        self.assertTrue(revision_is_applied("db018_explicit_ports"))
+        products = read_catalog()
+        laptops = [product for product in products if product.category == "laptop"]
+        accessories = [product for product in products if product.category != "laptop"]
+        self.assertEqual((len(laptops), len(accessories)), (8, 4))
+
+        with tempfile.TemporaryDirectory() as directory:
+            name_only = Path(directory) / "name-only.csv"
+            name_only.write_text(
+                CATALOG_PATH.read_text(encoding="utf-8-sig").replace(
+                    "A01,Chuột Sỏi A,mouse,290000,4,1,,,,,,,USB-A,chuot,synthetic",
+                    "A01,Chuột USB-C,mouse,290000,4,1,,,,,,,USB-A,chuot,synthetic",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            renamed = next(product for product in read_catalog(name_only) if product.sku == "A01")
+            self.assertEqual(renamed.name, "Chuột USB-C")
+            self.assertEqual(renamed.requires_port, "USB-A")
+
+            invalid_port = Path(directory) / "invalid-port.csv"
+            invalid_port.write_text(
+                CATALOG_PATH.read_text(encoding="utf-8-sig").replace(
+                    "USB-A,chuot,synthetic", "USB-D,chuot,synthetic", 1
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unsupported required port"):
+                read_catalog(invalid_port)
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM laptop_specs), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:4], (0, 0, 0, 0))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    self.assertEqual(seed_laptop_specs(app_connection), 8)
+                    active_before_ports = app_connection.execute(
+                        "SELECT sku, active FROM products ORDER BY sku"
+                    ).fetchall()
+                    self.assertEqual(seed_connectivity(app_connection), (8, 4))
+                    self.assertEqual(seed_connectivity(app_connection), (8, 4))
+
+                    laptop_rows = app_connection.execute(
+                        "SELECT products.sku, laptop_specs.ports FROM laptop_specs "
+                        "JOIN products ON products.id = laptop_specs.product_id "
+                        "JOIN categories ON categories.id = products.category_id "
+                        "WHERE categories.code = 'laptop' ORDER BY products.sku"
+                    ).fetchall()
+                    self.assertEqual(
+                        laptop_rows,
+                        [
+                            (product.sku, list(product.ports) if product.ports is not None else None)
+                            for product in laptops
+                        ],
+                    )
+                    accessory_rows = app_connection.execute(
+                        "SELECT products.sku, products.requires_port FROM products "
+                        "JOIN categories ON categories.id = products.category_id "
+                        "WHERE categories.code <> 'laptop' ORDER BY products.sku"
+                    ).fetchall()
+                    self.assertEqual(
+                        accessory_rows,
+                        [(product.sku, product.requires_port) for product in accessories],
+                    )
+                    port_by_laptop = {
+                        sku: set(ports) for sku, ports in laptop_rows if ports is not None
+                    }
+                    usb_c_laptops = sorted(
+                        sku for sku, ports in port_by_laptop.items() if "USB-C" in ports
+                    )
+                    self.assertEqual(usb_c_laptops, ["L01", "L02", "L03", "L04", "L06"])
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT requires_port FROM products WHERE sku = 'L01'"
+                        ).fetchone(),
+                        (None,),
+                    )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE products SET requires_port = 'USB-D' WHERE sku = 'A01'"
+                        )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE laptop_specs SET ports = '{\"USB-A\": true}'::json "
+                            "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                        )
+
+                    app_connection.execute(
+                        "UPDATE laptop_specs SET ports = '[\"USB-C\"]'::json "
+                        "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                        seed_connectivity(app_connection)
+                    app_connection.execute(
+                        "UPDATE laptop_specs SET ports = '[\"USB-A\", \"USB-C\"]'::json "
+                        "WHERE product_id = (SELECT id FROM products WHERE sku = 'L01')"
+                    )
+                    app_connection.execute(
+                        "UPDATE products SET requires_port = 'USB-C' WHERE sku = 'A01'"
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                        seed_connectivity(app_connection)
+                    app_connection.execute(
+                        "UPDATE products SET requires_port = 'USB-A' WHERE sku = 'A01'"
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT sku, active FROM products ORDER BY sku"
+                        ).fetchall(),
+                        active_before_ports,
+                    )
+
+                    app_connection.execute("DELETE FROM laptop_specs")
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM laptop_specs), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    for table in ("products", "laptop_specs"):
+                        self.assertEqual(
+                            owner.execute(
+                                "SELECT tableowner FROM pg_tables "
+                                "WHERE schemaname = 'public' AND tablename = %s",
+                                (table,),
+                            ).fetchone()[0],
+                            self.env["POSTGRES_MIGRATION_USER"],
+                        )
+                    product_constraint = owner.execute(
+                        "SELECT contype FROM pg_constraint "
+                        "WHERE conrelid = 'public.products'::regclass "
+                        "AND conname = 'ck_products_requires_port'"
+                    ).fetchone()
+                    spec_constraint = owner.execute(
+                        "SELECT contype FROM pg_constraint "
+                        "WHERE conrelid = 'public.laptop_specs'::regclass "
+                        "AND conname = 'ck_laptop_specs_ports_json_array'"
+                    ).fetchone()
+                    self.assertEqual((product_constraint, spec_constraint), (("c",), ("c",)))
+
+                self.migrate(target, command.downgrade, "db017_laptop_spec_values")
+                with psycopg.connect(url) as app_connection:
+                    removed_columns = app_connection.execute(
+                        "SELECT count(*) FROM information_schema.columns WHERE "
+                        "(table_name = 'products' AND column_name = 'requires_port') OR "
+                        "(table_name = 'laptop_specs' AND column_name = 'ports')"
+                    ).fetchone()[0]
+                    self.assertEqual(removed_columns, 0)
                 self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
 

@@ -10,10 +10,12 @@ from pathlib import Path
 
 import psycopg
 from psycopg import Connection
+from psycopg.types.json import Json
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "IntentShop-Gemini" / "catalog.csv"
 SOURCE_PROVENANCE = "V3 Appendix C"
+PORT_TYPES = ("USB-A", "USB-C")
 REQUIRED_FIELDS = {
     "sku",
     "name",
@@ -25,6 +27,8 @@ REQUIRED_FIELDS = {
     "gpu_type",
     "weight_g",
     "vram_gb",
+    "ports",
+    "requires_port",
     "source",
 }
 
@@ -41,6 +45,8 @@ class SeedProduct:
     gpu_type: str | None
     weight_g: int | None
     vram_gb: int | None
+    ports: tuple[str, ...] | None
+    requires_port: str | None
 
 
 def optional_integer(
@@ -93,6 +99,20 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 gpu_type = (row.get("gpu_type") or "").strip() or None
                 if gpu_type is not None and gpu_type not in {"integrated", "discrete"}:
                     raise ValueError(f"Catalog SKU {sku} has an unsupported gpu_type.")
+                raw_ports = (row.get("ports") or "").strip()
+                if raw_ports:
+                    supplied_ports = raw_ports.split("+")
+                    if (
+                        any(port not in PORT_TYPES for port in supplied_ports)
+                        or len(supplied_ports) != len(set(supplied_ports))
+                    ):
+                        raise ValueError(f"Catalog SKU {sku} has invalid laptop ports.")
+                    ports = tuple(port for port in PORT_TYPES if port in supplied_ports)
+                else:
+                    ports = None
+                requires_port = (row.get("requires_port") or "").strip() or None
+                if requires_port is not None:
+                    raise ValueError(f"Laptop SKU {sku} cannot require an accessory port.")
             else:
                 spec_values = (
                     row.get("ram_gb"),
@@ -104,6 +124,13 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 if any(value not in {None, ""} for value in spec_values):
                     raise ValueError(f"Non-laptop SKU {sku} cannot have laptop specifications.")
                 ram_gb = ssd_gb = gpu_type = weight_g = vram_gb = None
+                ports_raw = (row.get("ports") or "").strip()
+                if ports_raw:
+                    raise ValueError(f"Non-laptop SKU {sku} cannot provide laptop ports.")
+                ports = None
+                requires_port = (row.get("requires_port") or "").strip() or None
+                if requires_port is not None and requires_port not in PORT_TYPES:
+                    raise ValueError(f"Accessory SKU {sku} has an unsupported required port.")
             products.append(
                 SeedProduct(
                     sku=sku,
@@ -116,6 +143,8 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                     gpu_type=gpu_type,
                     weight_g=weight_g,
                     vram_gb=vram_gb,
+                    ports=ports,
+                    requires_port=requires_port,
                 )
             )
             seen_skus.add(sku)
@@ -235,6 +264,59 @@ def seed_laptop_specs(
     return len(laptops)
 
 
+def seed_connectivity(
+    connection: Connection,
+    path: Path = CATALOG_PATH,
+) -> tuple[int, int]:
+    """Load only declared laptop ports and accessory requirements from the catalog."""
+    products = read_catalog(path)
+    laptops = [product for product in products if product.category == "laptop"]
+    accessories = [product for product in products if product.category != "laptop"]
+    with connection.transaction():
+        for laptop in laptops:
+            product_row = connection.execute(
+                "SELECT laptop_specs.product_id FROM products "
+                "JOIN laptop_specs ON laptop_specs.product_id = products.id "
+                "WHERE products.sku = %s",
+                (laptop.sku,),
+            ).fetchone()
+            if product_row is None:
+                raise RuntimeError(
+                    f"Laptop SKU {laptop.sku} needs a laptop_specs row before ports are seeded."
+                )
+            ports_json = Json(list(laptop.ports)) if laptop.ports is not None else None
+            connection.execute(
+                "UPDATE laptop_specs SET ports = %s "
+                "WHERE product_id = %s AND ports IS NULL",
+                (ports_json, product_row[0]),
+            )
+            stored = connection.execute(
+                "SELECT ports FROM laptop_specs WHERE product_id = %s", (product_row[0],)
+            ).fetchone()
+            expected_ports = list(laptop.ports) if laptop.ports is not None else None
+            if stored is None or stored[0] != expected_ports:
+                raise RuntimeError(
+                    f"Existing laptop ports for SKU {laptop.sku} differ from the checked "
+                    "synthetic catalog; refusing to overwrite them."
+                )
+
+        for accessory in accessories:
+            connection.execute(
+                "UPDATE products SET requires_port = %s "
+                "WHERE sku = %s AND requires_port IS NULL",
+                (accessory.requires_port, accessory.sku),
+            )
+            stored = connection.execute(
+                "SELECT requires_port FROM products WHERE sku = %s", (accessory.sku,)
+            ).fetchone()
+            if stored is None or stored[0] != accessory.requires_port:
+                raise RuntimeError(
+                    f"Existing required port for SKU {accessory.sku} differs from the checked "
+                    "synthetic catalog; refusing to overwrite it."
+                )
+    return len(laptops), len(accessories)
+
+
 def main() -> None:
     sys.path.insert(0, str(ROOT / "apps" / "api"))
     from app.database import load_database_settings, resolve_database_url
@@ -252,17 +334,33 @@ def main() -> None:
         action="store_true",
         help="also seed checked laptop_specs values after product verification",
     )
+    parser.add_argument(
+        "--include-connectivity",
+        action="store_true",
+        help="also seed laptop specifications and explicit port data",
+    )
     args = parser.parse_args()
     target = args.target
     settings["INTENTSHOP_DB_TARGET"] = target
     url = resolve_database_url(settings)
     with psycopg.connect(url.render_as_string(hide_password=False)) as connection:
         category_count, product_count = seed_catalog(connection)
-        spec_count = seed_laptop_specs(connection) if args.include_laptop_specs else None
+        spec_count = (
+            seed_laptop_specs(connection)
+            if args.include_laptop_specs or args.include_connectivity
+            else None
+        )
+        port_counts = seed_connectivity(connection) if args.include_connectivity else None
     spec_summary = f" and {spec_count} laptop specs" if spec_count is not None else ""
+    port_summary = (
+        f" and ports for {port_counts[0]} laptops/{port_counts[1]} accessories"
+        if port_counts is not None
+        else ""
+    )
     print(
         f"PASS · seeded and verified {product_count} synthetic products "
-        f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary} · target={target}"
+        f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary}{port_summary} "
+        f"· target={target}"
     )
 
 
