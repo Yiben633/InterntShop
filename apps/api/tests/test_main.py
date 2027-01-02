@@ -26,7 +26,16 @@ sys.path.insert(0, str(API_ROOT))
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV, RegistrationRequest
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import create_app
-from app.models import Base, Category, Inventory, LaptopSpec, Product, User, UserSession
+from app.models import (
+    Base,
+    Category,
+    Inventory,
+    LaptopSpec,
+    Product,
+    StockMovement,
+    User,
+    UserSession,
+)
 from app.structured_logging import create_access_logger
 
 
@@ -559,6 +568,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                     ],
                 )
             elif path.endswith("/admin/products/{sku}"):
+                self.assertNotIn("delete", operation)
                 self.assertEqual(
                     set(responses),
                     {"200", "401", "403", "404", "409", "422", "500", "503"},
@@ -568,6 +578,9 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                     operation["patch"]["requestBody"]["content"]["application/json"]["schema"]["$ref"],
                     "#/components/schemas/AdminProductUpdate",
                 )
+                update_schema = document["components"]["schemas"]["AdminProductUpdate"]
+                self.assertIn("hide", update_schema["properties"])
+                self.assertFalse(update_schema["additionalProperties"])
             else:
                 self.assertEqual(
                     set(responses),
@@ -1107,6 +1120,99 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 (invalid_product.active, invalid_product.price_vnd, invalid_product.version),
                 (False, 0, 1),
             )
+
+    async def test_be020_hides_product_and_preserves_admin_and_stock_history(self) -> None:
+        buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        path = "/api/v1/admin/products/BE016-00"
+        with self.factory() as session:
+            product = session.scalar(select(Product).where(Product.sku == "BE016-00"))
+            self.assertIsNotNone(product)
+            assert product is not None
+            product_id = product.id
+            session.add_all(
+                [
+                    Inventory(product_id=product_id, stock=7, version=1),
+                    StockMovement(
+                        product_id=product_id,
+                        delta=7,
+                        movement_type="adjustment",
+                        reason="BE-020 retained history fixture",
+                        operation_key="BE020-HIDE-HISTORY-01",
+                    ),
+                ]
+            )
+            session.commit()
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        malformed = await self.client.patch(path, json={"expected_version": 1, "hide": False})
+        self.assertEqual(malformed.status_code, 422)
+        assert_error_envelope(self, malformed, "VALIDATION_ERROR")
+        combined = await self.client.patch(
+            path,
+            json={"expected_version": 1, "hide": True, "price_vnd": 2_000_000},
+        )
+        self.assertEqual(combined.status_code, 422)
+        assert_error_envelope(self, combined, "VALIDATION_ERROR")
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://testserver"
+        ) as cross_origin:
+            rejected_origin = await cross_origin.patch(
+                path,
+                json={"expected_version": 1, "hide": True},
+                headers={
+                    "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
+                    "origin": "https://attacker.example",
+                },
+            )
+        self.assertEqual(rejected_origin.status_code, 403)
+        assert_error_envelope(self, rejected_origin, "CSRF_VALIDATION_FAILED")
+
+        buyer_hide = await self.client.patch(
+            path,
+            json={"expected_version": 1, "hide": True},
+            headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"},
+        )
+        self.assertEqual(buyer_hide.status_code, 403)
+        assert_error_envelope(self, buyer_hide, "FORBIDDEN")
+        buyer_list = await self.client.get(
+            "/api/v1/admin/products",
+            headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"},
+        )
+        self.assertEqual(buyer_list.status_code, 403)
+
+        hidden = await self.client.patch(
+            path, json={"expected_version": 1, "hide": True}
+        )
+        self.assertEqual(hidden.status_code, 200, hidden.text)
+        self.assertEqual(hidden.headers["cache-control"], "no-store")
+        self.assertEqual(hidden.json()["sku"], "BE016-00")
+        self.assertFalse(hidden.json()["active"])
+        self.assertEqual(hidden.json()["version"], 2)
+
+        stale_hide = await self.client.patch(
+            path, json={"expected_version": 1, "hide": True}
+        )
+        self.assertEqual(stale_hide.status_code, 409)
+        assert_error_envelope(self, stale_hide, "VERSION_CONFLICT")
+
+        admin_list = await self.client.get("/api/v1/admin/products")
+        self.assertEqual(admin_list.status_code, 200, admin_list.text)
+        retained = next(item for item in admin_list.json()["items"] if item["sku"] == "BE016-00")
+        self.assertFalse(retained["active"])
+        self.assertEqual(retained["version"], 2)
+        with self.factory() as session:
+            product = session.get(Product, product_id)
+            inventory = session.get(Inventory, product_id)
+            movement = session.scalar(
+                select(StockMovement).where(
+                    StockMovement.operation_key == "BE020-HIDE-HISTORY-01"
+                )
+            )
+            assert product is not None and inventory is not None and movement is not None
+            self.assertEqual((product.sku, product.active, product.version), ("BE016-00", False, 2))
+            self.assertEqual((inventory.stock, inventory.version), (7, 1))
+            self.assertEqual((movement.delta, movement.reason), (7, "BE-020 retained history fixture"))
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

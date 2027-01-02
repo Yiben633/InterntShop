@@ -1,4 +1,4 @@
-"""Read-only administration endpoints for the product catalog."""
+"""Administration endpoints for the product catalog."""
 
 from collections.abc import Iterator
 from datetime import datetime
@@ -167,7 +167,7 @@ class AdminProductDraftCreate(BaseModel):
 
 
 class AdminProductUpdate(BaseModel):
-    """Apply a versioned price, specification or publish operation."""
+    """Apply a versioned price, specification, publish or hide operation."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -175,11 +175,21 @@ class AdminProductUpdate(BaseModel):
     specifications: LaptopSpecificationsInput | None = None
     price_vnd: int | None = Field(default=None, ge=0, le=9_223_372_036_854_775_807)
     publish: Literal[True] | None = None
+    hide: Literal[True] | None = None
 
     @model_validator(mode="after")
     def require_at_least_one_change(self) -> "AdminProductUpdate":
-        if self.specifications is None and self.price_vnd is None and self.publish is None:
+        if (
+            self.specifications is None
+            and self.price_vnd is None
+            and self.publish is None
+            and self.hide is None
+        ):
             raise ValueError("At least one product change is required.")
+        if self.hide is True and (
+            self.specifications is not None or self.price_vnd is not None or self.publish is True
+        ):
+            raise ValueError("Hiding must be the only product change.")
         return self
 
 
@@ -348,7 +358,7 @@ def create_admin_product_draft(
         422: _ERROR,
         503: _ERROR,
     },
-    summary="Update product details or publish with optimistic version checking",
+    summary="Update, publish or hide a product with optimistic version checking",
 )
 def update_admin_product(
     sku: str,
@@ -356,7 +366,7 @@ def update_admin_product(
     response: Response,
     session: Session = Depends(_admin_products_session),
 ) -> AdminProductItem:
-    """Update a product only at its current version and enforce publish requirements."""
+    """Update a product only at its current version and enforce state requirements."""
     try:
         with session.begin():
             product = session.scalar(select(Product).where(Product.sku == sku))
@@ -401,6 +411,8 @@ def update_admin_product(
                         detail={"code": "PUBLISH_REQUIREMENTS_FAILED"},
                     ) from None
                 product.active = True
+            elif payload.hide is True:
+                product.active = False
 
             # Every accepted mutation touches the versioned parent, so updates to
             # laptop_specs and publish operations share one optimistic lock.

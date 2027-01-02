@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**94/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**95/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1751,13 +1751,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-020 · Ẩn sản phẩm thay cho xóa lịch sử
 
-**TODO** · M04 · Quản trị sản phẩm · Điều kiện đầu vào · BE-019 DONE
+**DONE** · M04 · Người dùng nghiệm thu BE-020 ngày 2027-01-02 · Điều kiện đầu vào · BE-019 DONE
 
-- [ ] Ẩn sản phẩm thay cho xóa lịch sử. Lưu minh chứng vào `docs/qa/S04/BE-020.md`.
-- [ ] **Đạt khi** · Tra cứu quản trị vẫn tìm thấy SKU vừa ẩn.
-- [ ] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Ẩn sản phẩm thay cho xóa lịch sử. Lưu minh chứng vào [BE-020](../docs/qa/S04/BE-020.md).
+- [x] **Đạt khi** · Tra cứu quản trị vẫn tìm thấy SKU vừa ẩn.
+- [x] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-020 ngày 2027-01-02.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 73/73; PostgreSQL BE-016–BE-020 5/5; hạ tầng 36/36; Phase 1 40/40; web 55/55; Ruff, mypy và kiểm tra kế hoạch đạt. SKU vẫn tìm được sau khi ẩn; tồn kho và sổ biến động được giữ nguyên. Trang người mua hiện là dữ liệu mẫu tĩnh, chưa nối DB. Tiến độ 95/450. [BE-020](../docs/qa/S04/BE-020.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
 **Điều chỉnh kho** · BE-021 đến BE-025

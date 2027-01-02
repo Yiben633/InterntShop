@@ -1436,6 +1436,142 @@ class DatabaseReview(unittest.TestCase):
                     db.execute("DELETE FROM categories WHERE id = ANY(%s)", (created_category_ids,))
         self.assertNotIn(admin_email, log.getvalue())
 
+    def test_be020_hides_product_but_retains_catalog_and_stock_history_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE020-HIDE-{suffix}"
+        admin_email = f"be020-admin-{suffix}@example.com"
+        buyer_email = f"be020-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        operation_key = f"BE020-HIDE-{suffix}"
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE020 hide fixture', 15000000, true, "
+                "'BE-020 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 7, 3)",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO stock_movements "
+                "(product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 7, 'adjustment', 'BE-020 retained history fixture', %s)",
+                (product_id, operation_key),
+            )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    admin_headers = {
+                        "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"
+                    }
+                    hidden = await client.patch(
+                        f"/api/v1/admin/products/{sku}",
+                        json={"expected_version": 1, "hide": True},
+                        headers=admin_headers,
+                    )
+                    stale = await client.patch(
+                        f"/api/v1/admin/products/{sku}",
+                        json={"expected_version": 1, "hide": True},
+                        headers=admin_headers,
+                    )
+                    admin_page = await client.get(
+                        "/api/v1/admin/products",
+                        headers=admin_headers,
+                    )
+                    buyer_page = await client.get(
+                        "/api/v1/admin/products",
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"},
+                    )
+            return hidden, stale, admin_page, buyer_page
+
+        try:
+            hidden, stale, admin_page, buyer_page = asyncio.run(exercise())
+            self.assertEqual(hidden.status_code, 200, hidden.text)
+            self.assertEqual(hidden.headers["cache-control"], "no-store")
+            self.assertEqual((hidden.json()["sku"], hidden.json()["active"]), (sku, False))
+            self.assertEqual(hidden.json()["version"], 2)
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(stale.json()["error"]["code"], "VERSION_CONFLICT")
+            self.assertEqual(admin_page.status_code, 200, admin_page.text)
+            retained = next(item for item in admin_page.json()["items"] if item["sku"] == sku)
+            self.assertEqual((retained["active"], retained["version"]), (False, 2))
+            self.assertEqual(buyer_page.status_code, 403)
+            self.assertEqual(buyer_page.json()["error"]["code"], "FORBIDDEN")
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                self.assertEqual(
+                    db.execute(
+                        "SELECT sku, price_vnd, active, version FROM products WHERE id = %s",
+                        (product_id,),
+                    ).fetchone(),
+                    (sku, 15_000_000, False, 2),
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT stock, version FROM inventory WHERE product_id = %s",
+                        (product_id,),
+                    ).fetchone(),
+                    (7, 3),
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM stock_movements "
+                        "WHERE product_id = %s AND operation_key = %s",
+                        (product_id, operation_key),
+                    ).fetchone()[0],
+                    1,
+                )
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM laptop_specs WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM sessions WHERE id = ANY(%s)",
+                    ([admin_session_id, buyer_session_id],),
+                )
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")
