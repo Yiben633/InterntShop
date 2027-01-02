@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**85/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**86/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1612,13 +1612,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-021 · Đọc bộ mẫu 12 SKU theo từ điển dữ liệu
 
-**TODO** · M04 · Bộ dữ liệu mẫu · Điều kiện đầu vào · DB-020 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-021 ngày 2027-01-02 · Điều kiện đầu vào · DB-020 DONE
 
-- [ ] Đọc bộ mẫu 12 SKU theo từ điển dữ liệu. Lưu minh chứng vào `docs/qa/S04/DB-021.md`.
-- [ ] **Đạt khi** · Nhận đúng 8 laptop và 4 phụ kiện.
-- [ ] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn. Ghi kết quả quan sát được.
+- [x] Đọc bộ mẫu 12 SKU theo từ điển dữ liệu. Lưu minh chứng vào [DB-021](../docs/qa/S04/DB-021.md).
+- [x] **Đạt khi** · Nhận đúng 8 laptop và 4 phụ kiện.
+- [x] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn trên PostgreSQL DEV/TEST; ca DB-021 đạt 1/1.
+- [x] Người dùng nghiệm thu DB-021 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · PostgreSQL 17.12 Alpine, DB-021 1/1 trên DEV/TEST; 12 SKU, 8 laptop, 4 phụ kiện, tổng tồn 29; Phase 1, kế hoạch, truy vết và Ruff đạt. Tiến độ 86/450. [DB-021](../docs/qa/S04/DB-021.md).
+**Bằng chứng** · Truy vấn JOIN và bảng kết quả từng SKU trong [DB-021](../docs/qa/S04/DB-021.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
 <a id="db-022"></a>

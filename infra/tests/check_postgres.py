@@ -3661,6 +3661,72 @@ class DatabaseReview(unittest.TestCase):
                     conn.execute("DELETE FROM categories WHERE code IN ('laptop','mouse','keyboard')")
                 self.assertEqual(snapshot(), [])
 
+    def test_db021_read_sample_catalog_matches_dictionary(self):
+        products = read_catalog()
+        self.assertEqual(len(products), 12)
+        self.assertEqual(sum(product.category == "laptop" for product in products), 8)
+        self.assertEqual(sum(product.category != "laptop" for product in products), 4)
+        self.assertEqual(sum(product.stock for product in products), 29)
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target), psycopg.connect(
+                self.env["DATABASE_URL_" + target]
+            ) as conn:
+                with conn.transaction(force_rollback=True):
+                    self.assertEqual(seed_catalog(conn), (3, 12))
+                    self.assertEqual(seed_laptop_specs(conn), 8)
+                    self.assertEqual(seed_connectivity(conn), (8, 4))
+                    self.assertEqual(seed_inventory(conn), 12)
+
+                    rows = conn.execute(
+                        "SELECT p.sku, p.name, c.code, p.price_vnd, p.active, p.source, "
+                        "p.is_synthetic, p.requires_port, s.ram_gb, s.ssd_gb, s.weight_g, "
+                        "s.gpu_type, s.vram_gb, s.ports, i.stock, i.version "
+                        "FROM products p JOIN categories c ON c.id=p.category_id "
+                        "LEFT JOIN laptop_specs s ON s.product_id=p.id "
+                        "JOIN inventory i ON i.product_id=p.id ORDER BY p.sku"
+                    ).fetchall()
+                    expected = [
+                        (
+                            product.sku,
+                            product.name,
+                            product.category,
+                            product.price_vnd,
+                            product.active,
+                            SOURCE_PROVENANCE,
+                            True,
+                            product.requires_port,
+                            product.ram_gb,
+                            product.ssd_gb,
+                            product.weight_g,
+                            product.gpu_type,
+                            product.vram_gb,
+                            list(product.ports) if product.ports is not None else None,
+                            product.stock,
+                            1,
+                        )
+                        for product in sorted(products, key=lambda item: item.sku)
+                    ]
+                    self.assertEqual(rows, expected)
+                    self.assertEqual(
+                        conn.execute(
+                            "SELECT count(*), count(DISTINCT p.sku), count(s.product_id), "
+                            "count(i.product_id) FROM products p "
+                            "LEFT JOIN laptop_specs s ON s.product_id=p.id "
+                            "LEFT JOIN inventory i ON i.product_id=p.id"
+                        ).fetchone(),
+                        (12, 12, 8, 12),
+                    )
+                    self.assertEqual(
+                        conn.execute(
+                            "SELECT c.code, count(*), sum(i.stock) "
+                            "FROM products p JOIN categories c ON c.id=p.category_id "
+                            "JOIN inventory i ON i.product_id=p.id "
+                            "GROUP BY c.code ORDER BY c.code"
+                        ).fetchall(),
+                        [("keyboard", 1, 3), ("laptop", 8, 20), ("mouse", 3, 6)],
+                    )
+
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
         self.assertIn("PASS - app connected", self.compose("run", "--rm", "-T", "db-check"))
