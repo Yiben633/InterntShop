@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**87/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**88/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1642,13 +1642,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-023 · Nạp dữ liệu hợp lệ theo giao dịch
 
-**TODO** · M04 · Bộ dữ liệu mẫu · Điều kiện đầu vào · DB-022 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-023 ngày 2027-01-02 · Điều kiện đầu vào · DB-022 DONE
 
-- [ ] Nạp dữ liệu hợp lệ theo giao dịch. Lưu minh chứng vào `docs/qa/S04/DB-023.md`.
-- [ ] **Đạt khi** · Lỗi giữa lô không để lại nửa danh mục.
-- [ ] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn. Ghi kết quả quan sát được.
+- [x] Nạp dữ liệu hợp lệ theo giao dịch. Lưu minh chứng vào [DB-023](../docs/qa/S04/DB-023.md).
+- [x] **Đạt khi** · Lỗi tại bước cuối của lô không để lại hàng categories, products, laptop_specs, inventory hoặc stock_movements.
+- [x] **Hồi quy** · PostgreSQL DEV/TEST rollback toàn lô rồi nạp lại đủ 12 SKU, tổng tồn 29.
+- [x] Người dùng nghiệm thu DB-023 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · PostgreSQL DEV/TEST, DB-023 1/1; lỗi thử P0001 rollback cả lô, chạy lại có 12 SKU, tồn 29; kế hoạch, Phase 1, truy vết, Ruff và mypy đạt. Tiến độ 88/450. [DB-023](../docs/qa/S04/DB-023.md).
+**Bằng chứng** · Truy vấn năm bảng trước và sau lỗi muộn cùng kết quả nạp lại trong [DB-023](../docs/qa/S04/DB-023.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
 <a id="db-024"></a>

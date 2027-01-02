@@ -687,6 +687,24 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("[x] Người dùng nghiệm thu DB-022 ngày 2027-01-02.", block)
         self.assertIn("docs/qa/S04/DB-022.md", self.doc)
 
+    def test_db023_late_seed_failure_rolls_back_and_is_accepted(self):
+        root = trace.ROOT
+        runtime = (root / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (root / "docs" / "qa" / "S04" / "DB-023.md").read_text(
+            encoding="utf-8"
+        )
+        block = self.doc.split("#### DB-023", 1)[1].split("#### DB-024", 1)[0]
+        self.assertIn("test_db023_seed_catalog_rolls_back_after_last_inventory_failure", runtime)
+        self.assertIn("DB-023 injected late failure", runtime)
+        self.assertIn("**1/1 PASS**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-023", evidence)
+        self.assertIn("**DONE** · M04", block)
+        self.assertIn("[x] **Đạt khi**", block)
+        self.assertIn("[x] **Hồi quy**", block)
+        self.assertIn("[x] Người dùng nghiệm thu DB-023 ngày 2027-01-02.", block)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

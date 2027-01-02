@@ -3767,6 +3767,94 @@ class DatabaseReview(unittest.TestCase):
                         (0, 0, 0),
                     )
 
+    def test_db023_seed_catalog_rolls_back_after_last_inventory_failure(self):
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                target_name = target.lower()
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                app_url = self.env["DATABASE_URL_" + target]
+                with psycopg.connect(migration_url, autocommit=True) as migration_db:
+                    migration_db.execute(
+                        "CREATE FUNCTION db023_reject_a04_inventory() RETURNS trigger "
+                        "LANGUAGE plpgsql AS $$ BEGIN "
+                        "IF (SELECT sku FROM products WHERE id=NEW.product_id) = 'A04' THEN "
+                        "RAISE EXCEPTION USING ERRCODE='P0001', "
+                        "MESSAGE='DB-023 injected late failure'; END IF; RETURN NEW; END; $$"
+                    )
+                    migration_db.execute(
+                        "CREATE TRIGGER db023_reject_a04_inventory BEFORE INSERT ON inventory "
+                        "FOR EACH ROW EXECUTE FUNCTION db023_reject_a04_inventory()"
+                    )
+
+                command = [
+                    sys.executable,
+                    "-X",
+                    "utf8",
+                    "-B",
+                    "infra/scripts/seed_catalog.py",
+                    "--target",
+                    target_name,
+                    "--include-connectivity",
+                    "--include-inventory",
+                ]
+                try:
+                    failed = subprocess.run(
+                        command,
+                        cwd=ROOT,
+                        env=self.env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        timeout=30,
+                        check=False,
+                    )
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertIn("Catalog seed failed (P0001).", failed.stderr)
+                    with psycopg.connect(app_url) as app_connection:
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT (SELECT count(*) FROM categories), "
+                                "(SELECT count(*) FROM products), "
+                                "(SELECT count(*) FROM laptop_specs), "
+                                "(SELECT count(*) FROM inventory), "
+                                "(SELECT count(*) FROM stock_movements)"
+                            ).fetchone(),
+                            (0, 0, 0, 0, 0),
+                        )
+                finally:
+                    with psycopg.connect(migration_url, autocommit=True) as migration_db:
+                        migration_db.execute(
+                            "DROP TRIGGER IF EXISTS db023_reject_a04_inventory ON inventory"
+                        )
+                        migration_db.execute(
+                            "DROP FUNCTION IF EXISTS db023_reject_a04_inventory()"
+                        )
+
+                recovered = subprocess.run(
+                    command,
+                    cwd=ROOT,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(recovered.returncode, 0, recovered.stderr)
+                self.assertIn("seeded and verified 12 synthetic products", recovered.stdout)
+                with psycopg.connect(app_url) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(*) FROM laptop_specs), "
+                            "(SELECT count(*) FROM inventory), "
+                            "(SELECT coalesce(sum(stock),0) FROM inventory), "
+                            "(SELECT count(*) FROM stock_movements)"
+                        ).fetchone(),
+                        (3, 12, 8, 12, 29, 0),
+                    )
+
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")
         self.assertIn("PASS - app connected", self.compose("run", "--rm", "-T", "db-check"))
