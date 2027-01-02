@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**86/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**87/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1627,13 +1627,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-022 · Kiểm tra đơn vị và khóa tham chiếu khi nhập
 
-**TODO** · M04 · Bộ dữ liệu mẫu · Điều kiện đầu vào · DB-021 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-022 ngày 2027-01-02 · Điều kiện đầu vào · DB-021 DONE
 
-- [ ] Kiểm tra đơn vị và khóa tham chiếu khi nhập. Lưu minh chứng vào `docs/qa/S04/DB-022.md`.
-- [ ] **Đạt khi** · Một dòng sai có số dòng và lý do cụ thể.
-- [ ] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn. Ghi kết quả quan sát được.
+- [x] Kiểm tra đơn vị và khóa tham chiếu khi nhập. Lưu minh chứng vào [DB-022](../docs/qa/S04/DB-022.md).
+- [x] **Đạt khi** · Dòng sai trả số dòng và lý do cụ thể; khóa ngoại từ chối tham chiếu mồ côi.
+- [x] **Hồi quy** · PostgreSQL DEV/TEST kiểm tra FK và đối chiếu DB-019/DB-021; CSV ngoại tuyến 5/5.
+- [x] Người dùng nghiệm thu DB-022 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · PostgreSQL DEV/TEST, DB-019/DB-021/DB-022 3/3; CSV 5/5; Phase 1, truy vết, Ruff và mypy đạt. Dòng lỗi có số dòng và lý do; ba FK từ chối UUID mồ côi. Tiến độ 87/450. [DB-022](../docs/qa/S04/DB-022.md).
+**Bằng chứng** · Thông báo dữ liệu sai, tên ràng buộc FK và kết quả rollback trong [DB-022](../docs/qa/S04/DB-022.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
 <a id="db-023"></a>

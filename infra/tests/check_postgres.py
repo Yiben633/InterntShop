@@ -3043,7 +3043,9 @@ class DatabaseReview(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "invalid price, stock or active flag"):
+            with self.assertRaisesRegex(
+                ValueError, r"Catalog row 13 \(SKU A04\): stock must be an integer"
+            ):
                 read_catalog(invalid_catalog)
 
         for target in ("DEV", "TEST"):
@@ -3725,6 +3727,44 @@ class DatabaseReview(unittest.TestCase):
                             "GROUP BY c.code ORDER BY c.code"
                         ).fetchall(),
                         [("keyboard", 1, 3), ("laptop", 8, 20), ("mouse", 3, 6)],
+                    )
+
+    def test_db022_foreign_keys_reject_unmatched_import_references(self):
+        probes = (
+            (
+                "fk_products_category_id_categories",
+                "INSERT INTO products (category_id, sku, name) VALUES (%s, %s, %s)",
+                (uuid4(), "db022-orphan-category", "FK probe"),
+            ),
+            (
+                "fk_laptop_specs_product_id_products",
+                "INSERT INTO laptop_specs (product_id) VALUES (%s)",
+                (uuid4(),),
+            ),
+            (
+                "fk_inventory_product_id_products",
+                "INSERT INTO inventory (product_id, stock) VALUES (%s, 1)",
+                (uuid4(),),
+            ),
+        )
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target), psycopg.connect(
+                self.env["DATABASE_URL_" + target]
+            ) as conn:
+                with conn.transaction(force_rollback=True):
+                    for constraint_name, query, params in probes:
+                        with self.subTest(constraint=constraint_name):
+                            with self.assertRaises(psycopg.errors.ForeignKeyViolation) as caught:
+                                with conn.transaction():
+                                    conn.execute(query, params)
+                            self.assertEqual(caught.exception.diag.constraint_name, constraint_name)
+                    self.assertEqual(
+                        conn.execute(
+                            "SELECT (SELECT count(*) FROM products), "
+                            "(SELECT count(*) FROM laptop_specs), "
+                            "(SELECT count(*) FROM inventory)"
+                        ).fetchone(),
+                        (0, 0, 0),
                     )
 
     def test_ops005_busy_port_and_recreate(self):

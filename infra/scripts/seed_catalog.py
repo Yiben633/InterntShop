@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "IntentShop-Gemini" / "catalog.csv"
 SOURCE_PROVENANCE = "V3 Appendix C"
 PORT_TYPES = ("USB-A", "USB-C")
+CATEGORY_CODES = frozenset({"keyboard", "laptop", "mouse"})
 MAX_INT = 2**31 - 1
+MAX_BIGINT = 2**63 - 1
 REQUIRED_FIELDS = {
     "sku",
     "name",
@@ -38,6 +40,7 @@ REQUIRED_FIELDS = {
 
 @dataclass(frozen=True)
 class SeedProduct:
+    line_number: int
     sku: str
     name: str
     category: str
@@ -53,28 +56,45 @@ class SeedProduct:
     requires_port: str | None
 
 
+def row_error(line_number: int, sku: str, reason: str) -> ValueError:
+    item = f" (SKU {sku})" if sku else ""
+    return ValueError(f"Catalog row {line_number}{item}: {reason}")
+
+
 def optional_integer(
-    row: dict[str, str], field: str, sku: str, *, allow_zero: bool = False
+    row: dict[str, str],
+    field: str,
+    line_number: int,
+    sku: str,
+    *,
+    allow_zero: bool = False,
 ) -> int | None:
     raw = row.get(field) or ""
     if raw == "":
         return None
+    unit = "grams" if field == "weight_g" else "GB"
     try:
         value = int(raw)
     except ValueError:
-        raise ValueError(f"Catalog SKU {sku} has an invalid {field} value.") from None
-    if value > MAX_INT or "_" in raw:
-        raise ValueError(f"Catalog SKU {sku} has an invalid {field} value.")
+        raise row_error(
+            line_number, sku, f"{field} must be a whole-number count of {unit} or blank."
+        ) from None
+    if value > MAX_INT or "_" in raw or raw != raw.strip():
+        raise row_error(
+            line_number, sku, f"{field} must be a whole-number count of {unit} or blank."
+        )
     if value < 0 or (value == 0 and not allow_zero):
         qualifier = "nonnegative" if allow_zero else "positive"
-        raise ValueError(f"Catalog SKU {sku} requires {field} to be {qualifier} or blank.")
+        raise row_error(
+            line_number, sku, f"{field} must be {qualifier} whole {unit} or blank."
+        )
     return value
 
 
 def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
     """Validate the complete CSV before a seed transaction can write anything."""
     products: list[SeedProduct] = []
-    seen_skus: set[str] = set()
+    seen_skus: dict[str, int] = {}
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None or not REQUIRED_FIELDS.issubset(reader.fieldnames):
@@ -90,36 +110,55 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
             price = row.get("price_vnd") or ""
             stock = row.get("stock") or ""
             active = row.get("active") or ""
-            if not sku or not name.strip() or not category:
-                raise ValueError(f"Catalog row {line} has a missing product identity.")
+            if not sku.strip() or not name.strip() or not category.strip():
+                raise row_error(line, sku, "sku, name and category are required.")
             if sku in seen_skus:
-                raise ValueError(f"Catalog repeats SKU {sku}; no rows were seeded.")
+                raise row_error(
+                    line,
+                    sku,
+                    f"duplicate SKU; it first appeared on row {seen_skus[sku]}.",
+                )
+            if category not in CATEGORY_CODES:
+                allowed = ", ".join(sorted(CATEGORY_CODES))
+                raise row_error(
+                    line, sku, f"unknown category reference {category!r}; expected one of {allowed}."
+                )
             if row.get("source") != "synthetic":
-                raise ValueError(f"Catalog row {line} is not labelled synthetic.")
+                raise row_error(line, sku, "source must be labelled synthetic.")
             try:
                 price_vnd = int(price)
             except ValueError:
-                raise ValueError(f"Catalog row {line} has an invalid VND price.") from None
+                raise row_error(line, sku, "price_vnd must be a whole-number amount of VND.") from None
+            if (
+                price_vnd < 0 or price_vnd > MAX_BIGINT or "_" in price
+                or price != price.strip()
+            ):
+                raise row_error(
+                    line, sku, f"price_vnd must be an integer from 0 to {MAX_BIGINT} VND."
+                )
             try:
                 stock_count = int(stock)
             except ValueError:
-                raise ValueError(f"Catalog SKU {sku} has an invalid stock value.") from None
-            if (
-                price_vnd < 0 or not 0 <= stock_count <= MAX_INT
-                or "_" in stock or active not in {"0", "1"}
-            ):
-                raise ValueError(f"Catalog row {line} has an invalid price, stock or active flag.")
+                raise row_error(line, sku, "stock must be a whole-number item count.") from None
+            if stock_count < 0 or stock_count > MAX_INT or "_" in stock or stock != stock.strip():
+                raise row_error(line, sku, f"stock must be an integer from 0 to {MAX_INT} items.")
+            if active not in {"0", "1"}:
+                raise row_error(line, sku, "active must be 1 (listed) or 0 (hidden).")
+            if active == "1" and price_vnd == 0:
+                raise row_error(line, sku, "a listed product must have a positive price_vnd in VND.")
             if category == "laptop":
-                ram_gb = optional_integer(row, "ram_gb", sku)
-                ssd_gb = optional_integer(row, "ssd_gb", sku)
-                weight_g = optional_integer(row, "weight_g", sku)
-                vram_gb = optional_integer(row, "vram_gb", sku, allow_zero=True)
+                ram_gb = optional_integer(row, "ram_gb", line, sku)
+                ssd_gb = optional_integer(row, "ssd_gb", line, sku)
+                weight_g = optional_integer(row, "weight_g", line, sku)
+                vram_gb = optional_integer(row, "vram_gb", line, sku, allow_zero=True)
                 gpu_type = (row.get("gpu_type") or "").strip() or None
                 if gpu_type is not None and gpu_type not in {"integrated", "discrete"}:
-                    raise ValueError(f"Catalog SKU {sku} has an unsupported gpu_type.")
+                    raise row_error(line, sku, "gpu_type must be integrated, discrete or blank.")
                 if gpu_type is not None and vram_gb is not None:
                     if (gpu_type == "integrated") != (vram_gb == 0):
-                        raise ValueError(f"Catalog SKU {sku} has conflicting gpu_type and vram_gb.")
+                        raise row_error(
+                            line, sku, "gpu_type and vram_gb do not match the declared GPU type."
+                        )
                 raw_ports = (row.get("ports") or "").strip()
                 if raw_ports:
                     supplied_ports = raw_ports.split("+")
@@ -127,33 +166,36 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                         any(port not in PORT_TYPES for port in supplied_ports)
                         or len(supplied_ports) != len(set(supplied_ports))
                     ):
-                        raise ValueError(f"Catalog SKU {sku} has invalid laptop ports.")
+                        raise row_error(
+                            line, sku, "ports must list USB-A and/or USB-C once each, separated by '+'."
+                        )
                     ports = tuple(port for port in PORT_TYPES if port in supplied_ports)
                 else:
                     ports = None
                 requires_port = (row.get("requires_port") or "").strip() or None
                 if requires_port is not None:
-                    raise ValueError(f"Laptop SKU {sku} cannot require an accessory port.")
+                    raise row_error(line, sku, "a laptop cannot set requires_port.")
             else:
-                spec_values = (
-                    row.get("ram_gb"),
-                    row.get("ssd_gb"),
-                    row.get("gpu_type"),
-                    row.get("weight_g"),
-                    row.get("vram_gb"),
-                )
-                if any(value not in {None, ""} for value in spec_values):
-                    raise ValueError(f"Non-laptop SKU {sku} cannot have laptop specifications.")
+                spec_fields = ("ram_gb", "ssd_gb", "gpu_type", "weight_g", "vram_gb")
+                populated_specs = [field for field in spec_fields if row.get(field) not in {None, ""}]
+                if populated_specs:
+                    raise row_error(
+                        line, sku,
+                        f"non-laptop category {category!r} cannot provide {populated_specs[0]}.",
+                    )
                 ram_gb = ssd_gb = gpu_type = weight_g = vram_gb = None
                 ports_raw = (row.get("ports") or "").strip()
                 if ports_raw:
-                    raise ValueError(f"Non-laptop SKU {sku} cannot provide laptop ports.")
+                    raise row_error(line, sku, "a non-laptop product cannot provide laptop ports.")
                 ports = None
                 requires_port = (row.get("requires_port") or "").strip() or None
                 if requires_port is not None and requires_port not in PORT_TYPES:
-                    raise ValueError(f"Accessory SKU {sku} has an unsupported required port.")
+                    raise row_error(
+                        line, sku, "requires_port must be USB-A, USB-C or blank."
+                    )
             products.append(
                 SeedProduct(
+                    line_number=line,
                     sku=sku,
                     name=name,
                     category=category,
@@ -169,7 +211,7 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                     requires_port=requires_port,
                 )
             )
-            seen_skus.add(sku)
+            seen_skus[sku] = line
     if not products:
         raise ValueError("Catalog contains no product rows.")
     return products
@@ -184,13 +226,17 @@ def _checked_product_id(connection: Connection, product: SeedProduct) -> UUID:
         (product.sku,),
     ).fetchone()
     if stored is None:
-        raise RuntimeError(f"Product SKU {product.sku} must exist before seeding details.")
+        raise RuntimeError(
+            f"Catalog row {product.line_number} (SKU {product.sku}): referenced product "
+            "must exist before seeding details."
+        )
     expected = (
         product.category, product.name, product.price_vnd, product.active, SOURCE_PROVENANCE, True,
     )
     if stored[1:] != expected:
         raise RuntimeError(
-            f"Existing SKU {product.sku} differs from the checked synthetic seed; "
+            f"Catalog row {product.line_number}: Existing SKU {product.sku} differs from "
+            "the checked synthetic seed; "
             "refusing to overwrite it."
         )
     return stored[0]
@@ -276,7 +322,8 @@ def seed_laptop_specs(
             )
             if stored != expected:
                 raise RuntimeError(
-                    f"Existing specifications for SKU {laptop.sku} differ from the checked "
+                    f"Catalog row {laptop.line_number}: Existing specifications for SKU "
+                    f"{laptop.sku} differ from the checked "
                     "synthetic catalog; refusing to overwrite them."
                 )
     return len(laptops)
@@ -310,7 +357,8 @@ def seed_connectivity(
             expected_ports = sorted(laptop.ports) if laptop.ports is not None else None
             if actual_ports != expected_ports:
                 raise RuntimeError(
-                    f"Existing laptop ports for SKU {laptop.sku} differ from the checked "
+                    f"Catalog row {laptop.line_number}: Existing laptop ports for SKU "
+                    f"{laptop.sku} differ from the checked "
                     "synthetic catalog; refusing to overwrite them."
                 )
 
@@ -327,7 +375,8 @@ def seed_connectivity(
             ).fetchone()
             if stored is None or stored[0] != accessory.requires_port:
                 raise RuntimeError(
-                    f"Existing required port for SKU {accessory.sku} differs from the checked "
+                    f"Catalog row {accessory.line_number}: Existing required port for SKU "
+                    f"{accessory.sku} differs from the checked "
                     "synthetic catalog; refusing to overwrite it."
                 )
     return len(laptops), len(accessories)
@@ -352,7 +401,8 @@ def seed_inventory(
             ).fetchone()
             if stored is None or stored[0] != product.stock:
                 raise RuntimeError(
-                    f"Existing inventory for SKU {product.sku} differs from the checked "
+                    f"Catalog row {product.line_number}: Existing inventory for SKU "
+                    f"{product.sku} differs from the checked "
                     "synthetic catalog; refusing to overwrite it."
                 )
     return len(products)

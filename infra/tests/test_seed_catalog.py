@@ -47,6 +47,34 @@ class CatalogInputTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     read_catalog(self.path)
 
+    def test_invalid_units_and_category_reference_report_row_and_reason(self):
+        cases = (
+            ("price_vnd", "19490.5", "price_vnd must be a whole-number amount of VND"),
+            ("weight_g", "1.42", "weight_g must be a whole-number count of grams"),
+            ("stock", "1.5", "stock must be a whole-number item count"),
+            ("category", "laptpo", "unknown category reference 'laptpo'"),
+        )
+        for field, value, reason in cases:
+            with self.subTest(field=field, value=value):
+                row = next(r.copy() for r in self.rows if r[0] == "L02")
+                row[self.header.index(field)] = value
+                self.write(self.rows[0], row)
+                with self.assertRaisesRegex(
+                    ValueError, rf"Catalog row 3 \(SKU L02\): .*{reason}"
+                ):
+                    read_catalog(self.path)
+
+    def test_duplicate_sku_reports_duplicate_and_first_rows(self):
+        first, second = self.rows[:2]
+        duplicate = second.copy()
+        duplicate[0] = first[0]
+        self.write(first, duplicate)
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Catalog row 3 \(SKU L01\): duplicate SKU; it first appeared on row 2",
+        ):
+            read_catalog(self.path)
+
     def test_missing_values_are_distinct_from_known_zero(self):
         row = next(r for r in self.rows if r[0] == "L02")
         row[self.header.index("vram_gb")] = ""

@@ -652,6 +652,41 @@ class PhaseOne(unittest.TestCase):
                 self.assertIn("- [x] **Hồi quy**", block)
                 self.assertRegex(block, rf"(?mi)^- \[x\] .*nghiệm thu {code}\b")
 
+    def test_db022_import_units_row_context_and_foreign_keys_are_traced(self):
+        root = trace.ROOT
+        seed = (root / "infra" / "scripts" / "seed_catalog.py").read_text(encoding="utf-8")
+        offline = (root / "infra" / "tests" / "test_seed_catalog.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (root / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (root / "docs" / "qa" / "S04" / "DB-022.md").read_text(
+            encoding="utf-8"
+        )
+        block = self.doc.split("#### DB-022", 1)[1].split("#### DB-023", 1)[0]
+        for marker in (
+            "def row_error(",
+            "CATEGORY_CODES",
+            "price_vnd must be a whole-number amount of VND",
+            "weight_g must be a whole-number count of grams",
+            "line_number=line",
+        ):
+            self.assertIn(marker, seed)
+        self.assertIn("test_invalid_units_and_category_reference_report_row_and_reason", offline)
+        self.assertIn("test_db022_foreign_keys_reject_unmatched_import_references", runtime)
+        for foreign_key in (
+            "fk_products_category_id_categories",
+            "fk_laptop_specs_product_id_products",
+            "fk_inventory_product_id_products",
+        ):
+            self.assertIn(foreign_key, evidence)
+        self.assertIn("**DONE**", block)
+        self.assertIn("[x] **Đạt khi**", block)
+        self.assertIn("[x] **Hồi quy**", block)
+        self.assertIn("[x] Người dùng nghiệm thu DB-022 ngày 2027-01-02.", block)
+        self.assertIn("docs/qa/S04/DB-022.md", self.doc)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)
