@@ -1790,6 +1790,255 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(admin_email, log.getvalue())
         self.assertNotIn(buyer_email, log.getvalue())
 
+    def test_be022_requires_reason_and_writes_idempotent_inventory_adjustment_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE022-STOCK-{suffix}"
+        draft_sku = f"BE022-DRAFT-{suffix}"
+        admin_email = f"be022-admin-{suffix}@example.com"
+        buyer_email = f"be022-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        opening_key = f"BE022-OPEN-{suffix}"
+        adjustment_key = f"BE022-ADJUST-{suffix}"
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE022 inventory fixture', 15000000, false, "
+                "'BE-022 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            draft_product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE022 draft fixture', 0, false, "
+                "'BE-022 test fixture', true) RETURNING id",
+                (category_id, draft_sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 4, 1)",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO stock_movements "
+                "(product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 4, 'opening', 'BE-022 opening balance', %s)",
+                (product_id, opening_key),
+            )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    path = f"/api/v1/admin/inventory/{sku}/adjustments"
+                    admin = {"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"}
+                    buyer = {"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}"}
+                    missing_reason = await client.post(
+                        path,
+                        json={"delta": 3, "expected_version": 1},
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    blank_reason = await client.post(
+                        path,
+                        json={"delta": 3, "reason": "  ", "expected_version": 1},
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    missing_key = await client.post(
+                        path,
+                        json={"delta": 3, "reason": "restock", "expected_version": 1},
+                        headers=admin,
+                    )
+                    payload = {
+                        "delta": 3,
+                        "reason": "BE-022 restock with reason",
+                        "expected_version": 1,
+                    }
+                    created = await client.post(
+                        path,
+                        json=payload,
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    replayed = await client.post(
+                        path,
+                        json=payload,
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    reused = await client.post(
+                        path,
+                        json={**payload, "delta": 2},
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    stale = await client.post(
+                        path,
+                        json={**payload, "expected_version": 1},
+                        headers={**admin, "Idempotency-Key": f"BE022-STALE-{suffix}"},
+                    )
+                    overdraw = await client.post(
+                        path,
+                        json={"delta": -8, "reason": "must not overdraw", "expected_version": 2},
+                        headers={**admin, "Idempotency-Key": f"BE022-OVERDRAW-{suffix}"},
+                    )
+                    unknown = await client.post(
+                        f"/api/v1/admin/inventory/BE022-MISSING-{suffix}/adjustments",
+                        json=payload,
+                        headers={**admin, "Idempotency-Key": f"BE022-UNKNOWN-{suffix}"},
+                    )
+                    uninitialized = await client.post(
+                        f"/api/v1/admin/inventory/{draft_sku}/adjustments",
+                        json=payload,
+                        headers={**admin, "Idempotency-Key": f"BE022-DRAFT-{suffix}"},
+                    )
+                    guest = await client.post(
+                        path,
+                        json=payload,
+                        headers={"Idempotency-Key": f"BE022-GUEST-{suffix}"},
+                    )
+                    buyer_denied = await client.post(
+                        path,
+                        json=payload,
+                        headers={**buyer, "Idempotency-Key": f"BE022-BUYER-{suffix}"},
+                    )
+                    cross_origin = await client.post(
+                        path,
+                        json=payload,
+                        headers={
+                            **admin,
+                            "Idempotency-Key": f"BE022-ORIGIN-{suffix}",
+                            "Origin": "https://attacker.example",
+                        },
+                    )
+            return (
+                missing_reason,
+                blank_reason,
+                missing_key,
+                created,
+                replayed,
+                reused,
+                stale,
+                overdraw,
+                unknown,
+                uninitialized,
+                guest,
+                buyer_denied,
+                cross_origin,
+            )
+
+        try:
+            (
+                missing_reason,
+                blank_reason,
+                missing_key,
+                created,
+                replayed,
+                reused,
+                stale,
+                overdraw,
+                unknown,
+                uninitialized,
+                guest,
+                buyer_denied,
+                cross_origin,
+            ) = asyncio.run(exercise())
+            for response in (missing_reason, blank_reason, missing_key):
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+            self.assertEqual(created.status_code, 201, created.text)
+            self.assertEqual(created.headers["cache-control"], "no-store")
+            self.assertEqual(
+                (created.json()["stock"], created.json()["inventory_version"]), (7, 2)
+            )
+            self.assertEqual(created.json()["movement"]["reason"], "BE-022 restock with reason")
+            self.assertEqual(created.json()["movement"]["delta"], 3)
+            self.assertEqual(created.json()["movement"]["operation_key"], adjustment_key)
+            self.assertEqual(replayed.status_code, 201, replayed.text)
+            self.assertEqual(replayed.json(), created.json())
+            self.assertEqual(reused.status_code, 409)
+            self.assertEqual(reused.json()["error"]["code"], "IDEMPOTENCY_CONFLICT")
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(stale.json()["error"]["code"], "VERSION_CONFLICT")
+            self.assertEqual(overdraw.status_code, 409)
+            self.assertEqual(overdraw.json()["error"]["code"], "STOCK_CONFLICT")
+            self.assertEqual(unknown.status_code, 404)
+            self.assertEqual(unknown.json()["error"]["code"], "NOT_FOUND")
+            self.assertEqual(uninitialized.status_code, 409)
+            self.assertEqual(
+                uninitialized.json()["error"]["code"], "INVENTORY_NOT_INITIALIZED"
+            )
+            self.assertEqual(guest.status_code, 401)
+            self.assertEqual(guest.json()["error"]["code"], "UNAUTHENTICATED")
+            self.assertEqual(buyer_denied.status_code, 403)
+            self.assertEqual(buyer_denied.json()["error"]["code"], "FORBIDDEN")
+            self.assertEqual(cross_origin.status_code, 403)
+            self.assertEqual(cross_origin.json()["error"]["code"], "CSRF_VALIDATION_FAILED")
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                stock, version = db.execute(
+                    "SELECT stock, version FROM inventory WHERE product_id = %s", (product_id,)
+                ).fetchone()
+                ledger_total = db.execute(
+                    "SELECT COALESCE(sum(delta), 0) FROM stock_movements WHERE product_id = %s",
+                    (product_id,),
+                ).fetchone()[0]
+                movements = db.execute(
+                    "SELECT operation_key, delta, reason FROM stock_movements "
+                    "WHERE product_id = %s ORDER BY created_at, id",
+                    (product_id,),
+                ).fetchall()
+                self.assertEqual((stock, version, ledger_total), (7, 2, 7))
+                self.assertEqual(
+                    movements,
+                    [
+                        (opening_key, 4, "BE-022 opening balance"),
+                        (adjustment_key, 3, "BE-022 restock with reason"),
+                    ],
+                )
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM products WHERE id = ANY(%s)",
+                    ([product_id, draft_product_id],),
+                )
+                db.execute(
+                    "DELETE FROM sessions WHERE id = ANY(%s)",
+                    ([admin_session_id, buyer_session_id],),
+                )
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

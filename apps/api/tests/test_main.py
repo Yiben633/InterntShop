@@ -500,6 +500,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/admin/products",
                 "/api/v1/admin/products/{sku}",
                 "/api/v1/admin/inventory/{sku}",
+                "/api/v1/admin/inventory/{sku}/adjustments",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
@@ -509,6 +510,8 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 method = "post"
             elif path.endswith("/admin/products/{sku}"):
                 method = "patch"
+            elif path.endswith("/admin/inventory/{sku}/adjustments"):
+                method = "post"
             else:
                 method = "get"
             responses = operation[method]["responses"]
@@ -549,6 +552,28 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     responses["200"]["content"]["application/json"]["schema"]["$ref"],
                     "#/components/schemas/AdminInventoryDetail",
+                )
+            elif path.endswith("/admin/inventory/{sku}/adjustments"):
+                self.assertEqual(
+                    set(responses), {"201", "401", "403", "404", "409", "422", "500", "503"}
+                )
+                operation = document["paths"][path]["post"]
+                self.assertEqual(operation["security"], [{"SessionCookie": []}])
+                self.assertEqual(
+                    operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/InventoryAdjustmentRequest",
+                )
+                self.assertEqual(
+                    operation["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/InventoryAdjustmentResult",
+                )
+                self.assertIn(
+                    ("header", "Origin", True),
+                    [(p["in"], p["name"], p["required"]) for p in operation["parameters"]],
+                )
+                self.assertIn(
+                    ("header", "Idempotency-Key", True),
+                    [(p["in"], p["name"], p["required"]) for p in operation["parameters"]],
                 )
             elif path.endswith("/admin/products"):
                 self.assertEqual(
@@ -1482,6 +1507,56 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unavailable.status_code, 503)
         assert_error_envelope(self, unavailable, "DATABASE_UNAVAILABLE")
         self.assertNotIn("private-db-detail", unavailable.text)
+
+    async def test_be022_rejects_missing_or_blank_adjustment_reason_without_changing_stock(
+        self,
+    ) -> None:
+        _, admin = self.seed_admin_products(count=1)
+        with self.factory() as session:
+            product = session.scalar(select(Product).where(Product.sku == "BE016-00"))
+            self.assertIsNotNone(product)
+            assert product is not None
+            product_id = product.id
+            session.add(Inventory(product_id=product_id, stock=4, version=1))
+            session.commit()
+
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/inventory/BE016-00/adjustments"
+        headers = {"Idempotency-Key": "BE022-UNIT-ADJUST-01"}
+        invalid_requests = (
+            {"delta": 2, "expected_version": 1},
+            {"delta": 2, "reason": "  \t ", "expected_version": 1},
+            {"delta": 2, "reason": "bad\x00reason", "expected_version": 1},
+            {"delta": 0, "reason": "zero delta", "expected_version": 1},
+            {"delta": True, "reason": "test reason", "expected_version": 1},
+        )
+        for payload in invalid_requests:
+            with self.subTest(payload=payload):
+                rejected = await self.client.post(path, json=payload, headers=headers)
+                self.assertEqual(rejected.status_code, 422)
+                assert_error_envelope(self, rejected, "VALIDATION_ERROR")
+                self.assertEqual(rejected.headers["cache-control"], "no-store")
+
+        missing_key = await self.client.post(
+            path,
+            json={"delta": 2, "reason": "restock", "expected_version": 1},
+        )
+        self.assertEqual(missing_key.status_code, 422)
+        assert_error_envelope(self, missing_key, "VALIDATION_ERROR")
+
+        with self.factory() as session:
+            inventory = session.get(Inventory, product_id)
+            self.assertIsNotNone(inventory)
+            assert inventory is not None
+            self.assertEqual((inventory.stock, inventory.version), (4, 1))
+            self.assertEqual(
+                session.scalar(
+                    select(func.count()).select_from(StockMovement).where(
+                        StockMovement.product_id == product_id
+                    )
+                ),
+                0,
+            )
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

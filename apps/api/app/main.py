@@ -224,6 +224,21 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
         ):
             code, message = "VERSION_CONFLICT", "The product changed since it was read."
         elif (
+            exception.status_code == 409
+            and isinstance(exception.detail, dict)
+            and exception.detail.get("code") in {
+                "IDEMPOTENCY_CONFLICT",
+                "INVENTORY_NOT_INITIALIZED",
+                "STOCK_CONFLICT",
+            }
+        ):
+            code = exception.detail["code"]
+            message = {
+                "IDEMPOTENCY_CONFLICT": "The idempotency key belongs to a different adjustment.",
+                "INVENTORY_NOT_INITIALIZED": "The product has no inventory balance to adjust.",
+                "STOCK_CONFLICT": "The requested adjustment is incompatible with current stock.",
+            }[code]
+        elif (
             exception.status_code == 422
             and isinstance(exception.detail, dict)
             and exception.detail.get("code") == "PUBLISH_REQUIREMENTS_FAILED"
