@@ -26,7 +26,7 @@ sys.path.insert(0, str(API_ROOT))
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV, RegistrationRequest
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import create_app
-from app.models import Base, Category, LaptopSpec, Product, User, UserSession
+from app.models import Base, Category, Inventory, LaptopSpec, Product, User, UserSession
 from app.structured_logging import create_access_logger
 
 
@@ -535,6 +535,16 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                     responses["200"]["content"]["application/json"]["schema"]["$ref"],
                     "#/components/schemas/AdminProductPage",
                 )
+                create_operation = document["paths"][path]["post"]
+                self.assertEqual(
+                    set(create_operation["responses"]),
+                    {"201", "401", "403", "409", "422", "500", "503"},
+                )
+                self.assertEqual(create_operation["security"], [{"SessionCookie": []}])
+                self.assertEqual(
+                    create_operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/AdminProductDraftCreate",
+                )
             else:
                 self.assertEqual(
                     set(responses),
@@ -773,6 +783,115 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
         assert_error_envelope(self, response, "DATABASE_UNAVAILABLE")
         self.assertNotIn("private", response.text + self.log_stream.getvalue())
+
+    async def test_be017_creates_hidden_laptop_draft_and_duplicate_sku_is_atomic(self) -> None:
+        _buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        payload = {
+            "sku": "BE017-DRAFT-01",
+            "name": "Draft laptop",
+            "category_code": "laptop",
+            "specifications": {
+                "ram_gb": 16,
+                "ssd_gb": 512,
+                "gpu_type": "integrated",
+                "vram_gb": 0,
+                "weight_g": 1500,
+                "ports": ["USB-C"],
+            },
+        }
+
+        created = await self.client.post("/api/v1/admin/products", json=payload)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(created.headers["cache-control"], "no-store")
+        self.assertEqual(created.json()["sku"], payload["sku"])
+        self.assertFalse(created.json()["active"])
+        self.assertEqual(created.json()["price_vnd"], 0)
+        self.assertEqual(created.json()["version"], 1)
+        self.assertEqual(created.json()["source"], "Admin draft")
+        self.assertTrue(created.json()["is_synthetic"])
+        self.assertEqual(created.json()["specifications"]["ram_gb"], 16)
+
+        duplicate = await self.client.post("/api/v1/admin/products", json=payload)
+        self.assertEqual(duplicate.status_code, 409)
+        assert_error_envelope(self, duplicate, "SKU_EXISTS")
+        with self.factory() as session:
+            product_id = UUID(created.json()["id"])
+            stored = session.get(Product, product_id)
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertFalse(stored.active)
+            self.assertEqual(stored.price_vnd, 0)
+            self.assertEqual(
+                session.scalar(select(func.count()).select_from(Product).where(Product.sku == payload["sku"])),
+                1,
+            )
+            self.assertIsNotNone(session.get(LaptopSpec, product_id))
+            self.assertIsNone(session.get(Inventory, product_id))
+
+        listed = await self.client.get("/api/v1/admin/products")
+        self.assertEqual(listed.status_code, 200)
+        created_row = next(
+            item for item in listed.json()["items"] if item["sku"] == payload["sku"]
+        )
+        self.assertFalse(created_row["active"])
+        self.assertEqual(created_row["specifications"]["ssd_gb"], 512)
+
+    async def test_be017_denies_guest_and_buyer_without_creating_products(self) -> None:
+        buyer_session_id, _admin_session_id = self.seed_admin_products(count=1)
+        payload = {
+            "sku": "BE017-DENIED-01",
+            "name": "Denied draft",
+            "category_code": "laptop",
+            "specifications": {"ram_gb": 16},
+        }
+
+        guest = await self.client.post("/api/v1/admin/products", json=payload)
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+        buyer = await self.client.post(
+            "/api/v1/admin/products",
+            json=payload,
+            headers={
+                "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
+                "x-user-role": "admin",
+            },
+        )
+        self.assertEqual(buyer.status_code, 403)
+        assert_error_envelope(self, buyer, "FORBIDDEN")
+        with self.factory() as session:
+            self.assertEqual(
+                session.scalar(
+                    select(func.count()).select_from(Product).where(Product.sku == payload["sku"])
+                ),
+                0,
+            )
+
+    async def test_be017_rejects_invalid_or_incompatible_draft_fields(self) -> None:
+        _buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        base = {"sku": "BE017-INVALID", "name": "Invalid draft", "category_code": "laptop"}
+        cases = (
+            {**base, "active": True, "specifications": {"ram_gb": 16}},
+            base,
+            {**base, "category_code": "unknown", "specifications": None},
+            {**base, "category_code": "mouse", "specifications": {"ram_gb": 16}},
+            {**base, "specifications": {"ram_gb": 0}},
+            {**base, "specifications": {"gpu_type": "integrated", "vram_gb": 1}},
+            {**base, "specifications": {"ports": ["USB-C", "USB-C"]}},
+        )
+        for index, payload in enumerate(cases):
+            with self.subTest(index=index):
+                response = await self.client.post("/api/v1/admin/products", json=payload)
+                self.assertEqual(response.status_code, 422)
+                assert_error_envelope(self, response, "VALIDATION_ERROR")
+        with self.factory() as session:
+            self.assertEqual(
+                session.scalar(
+                    select(func.count()).select_from(Product).where(Product.sku == "BE017-INVALID")
+                ),
+                0,
+            )
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

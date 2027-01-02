@@ -3,12 +3,12 @@
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 from app.models import Category, LaptopSpec, Product
 
 _ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
+PortType = Literal["USB-A", "USB-C"]
 
 
 def _admin_products_session() -> Iterator[Session]:
@@ -72,6 +73,119 @@ class AdminProductPage(BaseModel):
     items: list[AdminProductItem]
 
 
+class LaptopSpecificationsInput(BaseModel):
+    """Validated optional attributes for a laptop draft."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ram_gb: int | None = Field(default=None, gt=0)
+    ssd_gb: int | None = Field(default=None, gt=0)
+    gpu_type: Literal["integrated", "discrete"] | None = None
+    weight_g: int | None = Field(default=None, gt=0)
+    vram_gb: int | None = Field(default=None, ge=0)
+    ports: list[PortType] | None = None
+
+    @field_validator("ports")
+    @classmethod
+    def require_distinct_ports(cls, value: list[PortType] | None) -> list[PortType] | None:
+        if value is not None and len(value) != len(set(value)):
+            raise ValueError("Each laptop port may appear only once.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_gpu_and_nonempty_specs(self) -> "LaptopSpecificationsInput":
+        if all(
+            value is None
+            for value in (
+                self.ram_gb,
+                self.ssd_gb,
+                self.gpu_type,
+                self.weight_g,
+                self.vram_gb,
+                self.ports,
+            )
+        ):
+            raise ValueError("At least one laptop specification is required.")
+        if self.gpu_type == "integrated" and self.vram_gb not in {None, 0}:
+            raise ValueError("Integrated graphics must use zero shared VRAM.")
+        if self.gpu_type == "discrete" and self.vram_gb == 0:
+            raise ValueError("Discrete graphics must use positive VRAM.")
+        return self
+
+
+class AdminProductDraftCreate(BaseModel):
+    """Strict write contract for a hidden, zero-price product draft."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sku: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=255)
+    category_code: str = Field(min_length=1, max_length=64)
+    specifications: LaptopSpecificationsInput | None = None
+    requires_port: PortType | None = None
+    source: str = Field(default="Admin draft", min_length=1, max_length=128)
+    is_synthetic: bool = True
+
+    @field_validator("sku")
+    @classmethod
+    def require_printable_unpadded_sku(cls, value: str) -> str:
+        if value != value.strip() or not value.isprintable():
+            raise ValueError("SKU must be printable and unpadded.")
+        return value
+
+    @field_validator("name", "category_code", "source")
+    @classmethod
+    def require_nonblank_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized or "\x00" in normalized:
+            raise ValueError("Text fields must contain printable content.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_category_fields(self) -> "AdminProductDraftCreate":
+        if self.category_code == "laptop":
+            if self.specifications is None:
+                raise ValueError("Laptop drafts require at least one specification.")
+            if self.requires_port is not None:
+                raise ValueError("Laptop drafts cannot require a peripheral port.")
+        elif self.specifications is not None:
+            raise ValueError("Only laptop drafts can include laptop specifications.")
+        return self
+
+
+def _product_response(
+    product: Product, category_code: str, specifications: LaptopSpec | None
+) -> AdminProductItem:
+    """Project stored rows into the stable administration response schema."""
+    return AdminProductItem(
+        id=product.id,
+        sku=product.sku,
+        name=product.name,
+        category_code=category_code,
+        price_vnd=product.price_vnd,
+        active=product.active,
+        version=product.version,
+        updated_at=product.updated_at,
+        source=product.source,
+        is_synthetic=product.is_synthetic,
+        requires_port=cast(PortType | None, product.requires_port),
+        specifications=(
+            AdminProductSpecifications.model_validate(specifications)
+            if specifications is not None
+            else None
+        ),
+    )
+
+
+def _is_sku_conflict(exception: IntegrityError) -> bool:
+    """Recognize PostgreSQL's named constraint and SQLite's matching key error."""
+    original = exception.orig
+    diagnostics = getattr(original, "diag", None)
+    if getattr(diagnostics, "constraint_name", None) == "uq_products_sku":
+        return True
+    return "UNIQUE constraint failed: products.sku" in str(original)
+
+
 router = APIRouter(
     prefix="/admin/products",
     tags=["administration"],
@@ -109,27 +223,80 @@ def list_admin_products(
         .limit(page_size)
     ).all()
     items = [
-        AdminProductItem(
-            id=product.id,
-            sku=product.sku,
-            name=product.name,
-            category_code=category_code,
-            price_vnd=product.price_vnd,
-            active=product.active,
-            version=product.version,
-            updated_at=product.updated_at,
-            source=product.source,
-            is_synthetic=product.is_synthetic,
-            requires_port=cast(
-                Literal["USB-A", "USB-C"] | None, product.requires_port
-            ),
-            specifications=(
-                AdminProductSpecifications.model_validate(specifications)
-                if specifications is not None
-                else None
-            ),
-        )
+        _product_response(product, category_code, specifications)
         for product, category_code, specifications in rows
     ]
     response.headers["Cache-Control"] = "no-store"
     return AdminProductPage(page=page, page_size=page_size, total=total, items=items)
+
+
+@router.post(
+    "",
+    response_model=AdminProductItem,
+    status_code=201,
+    responses={
+        201: {"headers": REQUEST_ID_DOC},
+        401: _ERROR,
+        403: _ERROR,
+        409: _ERROR,
+        422: _ERROR,
+        503: _ERROR,
+    },
+    summary="Create a hidden product draft with laptop specifications",
+)
+def create_admin_product_draft(
+    payload: AdminProductDraftCreate,
+    response: Response,
+    session: Session = Depends(_admin_products_session),
+) -> AdminProductItem:
+    """Atomically create one hidden draft and its optional laptop details."""
+    try:
+        with session.begin():
+            category = session.scalar(
+                select(Category).where(Category.code == payload.category_code)
+            )
+            if category is None:
+                raise HTTPException(status_code=422) from None
+
+            product = Product(
+                id=uuid4(),
+                category_id=category.id,
+                sku=payload.sku,
+                name=payload.name,
+                price_vnd=0,
+                active=False,
+                version=1,
+                source=payload.source,
+                is_synthetic=payload.is_synthetic,
+            )
+            if category.code != "laptop":
+                product.requires_port = payload.requires_port
+            session.add(product)
+            session.flush()
+
+            request_specs = payload.specifications
+            stored_specs = None
+            if request_specs is not None:
+                stored_specs = LaptopSpec(
+                    product_id=product.id,
+                    ram_gb=request_specs.ram_gb,
+                    ssd_gb=request_specs.ssd_gb,
+                    gpu_type=request_specs.gpu_type,
+                    weight_g=request_specs.weight_g,
+                    vram_gb=request_specs.vram_gb,
+                    ports=request_specs.ports,
+                )
+                session.add(stored_specs)
+                session.flush()
+
+            result = _product_response(product, category.code, stored_specs)
+    except IntegrityError as exception:
+        if _is_sku_conflict(exception):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "SKU_EXISTS"},
+            ) from None
+        raise
+
+    response.headers["Cache-Control"] = "no-store"
+    return result

@@ -209,6 +209,12 @@ def create_app(*, logger: logging.Logger | None = None) -> FastAPI:
             code, message = "CSRF_VALIDATION_FAILED", "The request origin is not allowed."
         elif exception.status_code == 409 and exception.detail == "EMAIL_EXISTS":
             code, message = "EMAIL_EXISTS", "An account with this email already exists."
+        elif (
+            exception.status_code == 409
+            and isinstance(exception.detail, dict)
+            and exception.detail.get("code") == "SKU_EXISTS"
+        ):
+            code, message = "SKU_EXISTS", "A product with this SKU already exists."
         if (
             exception.status_code == 503
             and isinstance(exception.detail, dict)

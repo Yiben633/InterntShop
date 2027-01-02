@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**91/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**92/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1706,13 +1706,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-017 · Tạo sản phẩm nháp kèm thông số
 
-**TODO** · M04 · Quản trị sản phẩm · Điều kiện đầu vào · BE-016 DONE
+**DONE** · M04 · Người dùng nghiệm thu BE-017 ngày 2027-01-02 · Điều kiện đầu vào · BE-016 DONE
 
-- [ ] Tạo sản phẩm nháp kèm thông số. Lưu minh chứng vào `docs/qa/S04/BE-017.md`.
-- [ ] **Đạt khi** · Trùng SKU trả 409, không sinh tồn thừa.
-- [ ] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Tạo sản phẩm nháp kèm thông số. Lưu minh chứng vào [BE-017](../docs/qa/S04/BE-017.md).
+- [x] **Đạt khi** · Trùng SKU trả 409, không sinh tồn thừa.
+- [x] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-017 ngày 2027-01-02.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 70/70; PostgreSQL 17.12 Alpine 2/2, gồm hai POST cùng SKU đồng thời; hạ tầng 36/36; Phase 1 40/40; Ruff và mypy đạt. Draft ẩn, giá 0, thông số cùng transaction, không có dòng inventory; SKU trùng trả 409. Tiến độ 92/450. [BE-017](../docs/qa/S04/BE-017.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
 <a id="be-018"></a>

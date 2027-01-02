@@ -1065,6 +1065,136 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(admin_email, log.getvalue())
         self.assertNotIn(buyer_email, log.getvalue())
 
+    def test_be017_create_draft_is_atomic_and_does_not_create_inventory_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE017-DRAFT-{suffix}"
+        admin_email = f"be017-admin-{suffix}@example.com"
+        buyer_email = f"be017-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+
+        payload = {
+            "sku": sku,
+            "name": "BE017 Postgres draft",
+            "category_code": "laptop",
+            "specifications": {
+                "ram_gb": 32,
+                "ssd_gb": 1024,
+                "gpu_type": "discrete",
+                "vram_gb": 8,
+                "weight_g": 1800,
+                "ports": ["USB-A", "USB-C"],
+            },
+        }
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    admin_headers = {
+                        "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"
+                    }
+                    buyer_headers = {
+                        "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
+                        "x-user-role": "admin",
+                    }
+                    create_attempts = await asyncio.gather(
+                        client.post(
+                            "/api/v1/admin/products", json=payload, headers=admin_headers
+                        ),
+                        client.post(
+                            "/api/v1/admin/products", json=payload, headers=admin_headers
+                        ),
+                    )
+                    denied = await client.post(
+                        "/api/v1/admin/products",
+                        json={**payload, "sku": sku + "-BUYER"},
+                        headers=buyer_headers,
+                    )
+            return create_attempts, denied
+
+        product_id = None
+        try:
+            create_attempts, denied = asyncio.run(exercise())
+            self.assertCountEqual([item.status_code for item in create_attempts], [201, 409])
+            created = next(item for item in create_attempts if item.status_code == 201)
+            duplicate = next(item for item in create_attempts if item.status_code == 409)
+            self.assertEqual(created.status_code, 201, created.text)
+            self.assertFalse(created.json()["active"])
+            self.assertEqual(created.json()["price_vnd"], 0)
+            self.assertEqual(created.json()["specifications"]["vram_gb"], 8)
+            self.assertEqual(created.json()["specifications"]["ports"], ["USB-A", "USB-C"])
+            self.assertEqual(duplicate.status_code, 409)
+            self.assertEqual(duplicate.json()["error"]["code"], "SKU_EXISTS")
+            self.assertEqual(denied.status_code, 403)
+            product_id = UUID(created.json()["id"])
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                row = db.execute(
+                    "SELECT p.active, p.price_vnd, p.version, s.ram_gb, s.ssd_gb, s.vram_gb "
+                    "FROM products p JOIN laptop_specs s ON s.product_id = p.id WHERE p.id = %s",
+                    (product_id,),
+                ).fetchone()
+                self.assertEqual(row, (False, 0, 1, 32, 1024, 8))
+                self.assertEqual(
+                    db.execute("SELECT count(*) FROM products WHERE sku = %s", (sku,)).fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute("SELECT count(*) FROM inventory WHERE product_id = %s", (product_id,)).fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM products WHERE sku = %s", (sku + "-BUYER",)
+                    ).fetchone()[0],
+                    0,
+                )
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                if product_id is not None:
+                    db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                    db.execute("DELETE FROM laptop_specs WHERE product_id = %s", (product_id,))
+                    db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM sessions WHERE id = ANY(%s)",
+                    ([admin_session_id, buyer_session_id],),
+                )
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")
