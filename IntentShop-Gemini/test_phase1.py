@@ -604,8 +604,47 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-019", evidence)
         self.assertIn("Ràng buộc ghi trực tiếp", evidence)
-        self.assertIn("DB-019", plan)
-        self.assertIn("- [ ] Tạo inventory với khóa sản phẩm và số lượng.", plan)
+        self.assertIn("#### DB-019 · Tạo inventory với khóa sản phẩm và số lượng", plan)
+        self.assertIn("#### DB-020 · Tạo sổ stock_movements", plan)
+
+    def test_db020_stock_movement_ledger_is_idempotent_and_reasoned(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0016_stock_movements.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(
+            encoding="utf-8"
+        )
+        service = (trace.ROOT / "apps" / "api" / "app" / "stock_movements.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-020.md").read_text(
+            encoding="utf-8"
+        )
+        plan = (project / "IntentShop-VibeCoding-Master-Plan-V3.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db020_stock_movements"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db019_product_inventory"', migration)
+        for name in (
+            "uq_stock_movements_operation_key",
+            "uq_stock_movements_order_item_type",
+            "ck_stock_movements_delta_nonzero",
+            "ck_stock_movements_reason_nonblank",
+        ):
+            self.assertIn(name, migration)
+            self.assertIn(name, model)
+        self.assertIn("class StockMovement(Base):", model)
+        self.assertIn("def record_stock_movement(", service)
+        self.assertIn("on_conflict_do_nothing", service)
+        self.assertIn("StockMovementKeyReuseError", service)
+        self.assertIn("test_db020_stock_movements_are_reasoned_and_idempotent", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-020", evidence)
+        self.assertIn("#### DB-020 · Tạo sổ stock_movements", plan)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")

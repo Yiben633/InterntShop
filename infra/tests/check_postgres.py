@@ -27,6 +27,7 @@ from dotenv import dotenv_values
 from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -37,7 +38,16 @@ from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
-from app.models import Category, Inventory, LaptopSpec, Product, User, UserSession
+from app.models import (
+    Category,
+    Inventory,
+    LaptopSpec,
+    Product,
+    StockMovement,
+    User,
+    UserSession,
+)
+from app.stock_movements import StockMovementKeyReuseError, record_stock_movement
 from app.structured_logging import create_access_logger
 from seed_catalog import (
     CATALOG_PATH,
@@ -3161,6 +3171,255 @@ class DatabaseReview(unittest.TestCase):
                     self.assertIsNone(
                         app_connection.execute(
                             "SELECT to_regclass('public.inventory')"
+                        ).fetchone()[0]
+                    )
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+
+    def test_db020_stock_movements_are_reasoned_and_idempotent(self):
+        self.assertTrue(revision_is_applied("db020_stock_movements"))
+        products = read_catalog()
+        self.assertEqual(
+            list(StockMovement.__table__.primary_key.columns.keys()), ["id"]
+        )
+        self.assertEqual(
+            {column.name for column in StockMovement.__table__.columns},
+            {
+                "id",
+                "product_id",
+                "order_item_id",
+                "delta",
+                "movement_type",
+                "reason",
+                "operation_key",
+                "created_at",
+            },
+        )
+        movement_fks = list(StockMovement.__table__.foreign_keys)
+        self.assertEqual(len(movement_fks), 1)
+        self.assertEqual(
+            (movement_fks[0].name, movement_fks[0].target_fullname),
+            ("fk_stock_movements_product_id_products", "products.id"),
+        )
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(*) FROM inventory), "
+                        "(SELECT count(*) FROM stock_movements), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:4], (0, 0, 0, 0))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    self.assertEqual(seed_inventory(app_connection), 12)
+                    initial = app_connection.execute(
+                        "SELECT products.sku, products.active, inventory.stock, inventory.version "
+                        "FROM products JOIN inventory ON inventory.product_id = products.id "
+                        "ORDER BY products.sku"
+                    ).fetchall()
+                    self.assertEqual(
+                        initial,
+                        [
+                            (product.sku, product.active, product.stock, 1)
+                            for product in sorted(products, key=lambda item: item.sku)
+                        ],
+                    )
+                    l02_id = app_connection.execute(
+                        "SELECT id FROM products WHERE sku = 'L02'"
+                    ).fetchone()[0]
+                    l05_id = app_connection.execute(
+                        "SELECT id FROM products WHERE sku = 'L05'"
+                    ).fetchone()[0]
+
+                with patch.dict(
+                    os.environ,
+                    {**self.env, "INTENTSHOP_DB_TARGET": target.lower()},
+                ):
+                    factory = get_session_factory()
+
+                    def apply_same_operation():
+                        with factory.begin() as db:
+                            movement, applied = record_stock_movement(
+                                db,
+                                product_id=l02_id,
+                                delta=2,
+                                movement_type="adjustment",
+                                reason="DB-020 idempotency regression",
+                                operation_key="db020-identical-operation",
+                            )
+                            return movement.id, applied
+
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        replay_results = list(executor.map(lambda _index: apply_same_operation(), range(2)))
+                    self.assertEqual(len({movement_id for movement_id, _applied in replay_results}), 1)
+                    self.assertEqual(sum(applied for _movement_id, applied in replay_results), 1)
+
+                    with self.assertRaises(StockMovementKeyReuseError):
+                        with factory.begin() as db:
+                            record_stock_movement(
+                                db,
+                                product_id=l02_id,
+                                delta=9,
+                                movement_type="adjustment",
+                                reason="different payload with a reused key",
+                                operation_key="db020-identical-operation",
+                            )
+
+                    with self.assertRaises(IntegrityError):
+                        with factory.begin() as db:
+                            record_stock_movement(
+                                db,
+                                product_id=l05_id,
+                                delta=-1,
+                                movement_type="adjustment",
+                                reason="must preserve nonnegative stock",
+                                operation_key="db020-rejected-negative-balance",
+                            )
+
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    l02_balance = app_connection.execute(
+                        "SELECT stock, version FROM inventory WHERE product_id = %s", (l02_id,)
+                    ).fetchone()
+                    self.assertEqual(l02_balance, (3, 2))
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*), sum(delta) FROM stock_movements "
+                            "WHERE operation_key = 'db020-identical-operation'"
+                        ).fetchone(),
+                        (1, 2),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM stock_movements "
+                            "WHERE operation_key = 'db020-rejected-negative-balance'"
+                        ).fetchone()[0],
+                        0,
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM stock_movements WHERE delta = 0"
+                        ).fetchone()[0],
+                        0,
+                    )
+
+                    def invalid_movement(
+                        *,
+                        product_id=l02_id,
+                        delta=1,
+                        movement_type="adjustment",
+                        reason="valid reason",
+                        operation_key="db020-invalid-case",
+                    ):
+                        app_connection.execute(
+                            "INSERT INTO stock_movements "
+                            "(product_id, delta, movement_type, reason, operation_key) "
+                            "VALUES (%s, %s, %s, %s, %s)",
+                            (product_id, delta, movement_type, reason, operation_key),
+                        )
+
+                    for invalid_values in (
+                        {"delta": 0, "operation_key": "db020-zero-delta"},
+                        {"movement_type": " ", "operation_key": "db020-blank-type"},
+                        {"reason": "  ", "operation_key": "db020-blank-reason"},
+                        {"operation_key": " "},
+                    ):
+                        with self.assertRaises(psycopg.errors.CheckViolation):
+                            invalid_movement(**invalid_values)
+                    with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                        invalid_movement(product_id=uuid4(), operation_key="db020-unknown-product")
+                    with self.assertRaises(psycopg.errors.UniqueViolation):
+                        invalid_movement(operation_key="db020-identical-operation")
+
+                    with self.assertRaises(psycopg.errors.UniqueViolation):
+                        with psycopg.connect(url) as validation:
+                            order_item_id = uuid4()
+                            validation.execute(
+                                "INSERT INTO stock_movements "
+                                "(product_id, order_item_id, delta, movement_type, reason, operation_key) "
+                                "VALUES (%s, %s, 1, 'sale', 'first sale', 'db020-sale-first')",
+                                (l02_id, order_item_id),
+                            )
+                            validation.execute(
+                                "INSERT INTO stock_movements "
+                                "(product_id, order_item_id, delta, movement_type, reason, operation_key) "
+                                "VALUES (%s, %s, 1, 'sale', 'duplicate sale', 'db020-sale-second')",
+                                (l02_id, order_item_id),
+                            )
+
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT sku, active, inventory.stock "
+                            "FROM products JOIN inventory ON inventory.product_id = products.id "
+                            "ORDER BY sku"
+                        ).fetchall(),
+                        [
+                            (product.sku, product.active, product.stock + (2 if product.sku == "L02" else 0))
+                            for product in sorted(products, key=lambda item: item.sku)
+                        ],
+                    )
+                    app_connection.execute("DELETE FROM stock_movements")
+                    app_connection.execute("DELETE FROM inventory")
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(*) FROM inventory), "
+                            "(SELECT count(*) FROM stock_movements), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'stock_movements'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    constraints = dict(
+                        owner.execute(
+                            "SELECT conname, contype FROM pg_constraint "
+                            "WHERE conrelid = 'public.stock_movements'::regclass"
+                        ).fetchall()
+                    )
+                    self.assertEqual(
+                        constraints,
+                        {
+                            "pk_stock_movements": "p",
+                            "fk_stock_movements_product_id_products": "f",
+                            "uq_stock_movements_operation_key": "u",
+                            "uq_stock_movements_order_item_type": "u",
+                            "ck_stock_movements_delta_nonzero": "c",
+                            "ck_stock_movements_type_nonblank": "c",
+                            "ck_stock_movements_reason_nonblank": "c",
+                            "ck_stock_movements_operation_key_nonblank": "c",
+                        },
+                    )
+
+                self.migrate(target, command.downgrade, "db019_product_inventory")
+                with psycopg.connect(url) as app_connection:
+                    self.assertIsNone(
+                        app_connection.execute(
+                            "SELECT to_regclass('public.stock_movements')"
                         ).fetchone()[0]
                     )
                 self.migrate(target, command.upgrade, "head")

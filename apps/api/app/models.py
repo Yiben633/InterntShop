@@ -151,6 +151,47 @@ class Inventory(Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class StockMovement(Base):
+    """An idempotent, reasoned ledger entry for product stock changes."""
+
+    __tablename__ = "stock_movements"
+    __table_args__ = (
+        UniqueConstraint("operation_key", name="uq_stock_movements_operation_key"),
+        UniqueConstraint(
+            "order_item_id", "movement_type", name="uq_stock_movements_order_item_type"
+        ),
+        CheckConstraint("delta <> 0", name="ck_stock_movements_delta_nonzero"),
+        CheckConstraint(
+            "length(trim(movement_type)) > 0", name="ck_stock_movements_type_nonblank"
+        ),
+        CheckConstraint(
+            "length(trim(reason)) > 0", name="ck_stock_movements_reason_nonblank"
+        ),
+        CheckConstraint(
+            "length(trim(operation_key)) > 0",
+            name="ck_stock_movements_operation_key_nonblank",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    product_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("products.id", name="fk_stock_movements_product_id_products"),
+        nullable=False,
+    )
+    # A nullable order-item key is retained now; its FK is added when M11 creates order_items.
+    order_item_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    movement_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    operation_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class LaptopSpec(Base):
     """The optional one-to-one specifications row attached to a product."""
 

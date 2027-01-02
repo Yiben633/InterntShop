@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**84/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**85/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1594,13 +1594,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-020 · Tạo sổ stock_movements có lý do và mã thao tác
 
-**TODO** · M04 · Thông số và tồn · Điều kiện đầu vào · DB-019 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-020 ngày 2027-01-02 · Điều kiện đầu vào · DB-019 DONE
 
-- [ ] Tạo sổ stock_movements có lý do và mã thao tác. Lưu minh chứng vào `docs/qa/S04/DB-020.md`.
-- [ ] **Đạt khi** · Một mã điều chỉnh lặp không tăng tồn hai lần.
-- [ ] **Hồi quy** · So từng SKU với nguồn trước khi bật bán. Ghi kết quả quan sát được.
+- [x] Tạo sổ stock_movements có lý do và mã thao tác. Lưu minh chứng vào [DB-020](../docs/qa/S04/DB-020.md).
+- [x] **Đạt khi** · Hai request đồng thời cùng key chỉ tạo một bút toán và tăng tồn một lần; payload khác bị từ chối.
+- [x] **Hồi quy** · So đủ 12 SKU với catalog, thử dữ liệu lỗi và rollback, PostgreSQL DEV/TEST; toàn suite 40/40.
+- [x] Người dùng nghiệm thu DB-020 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · Migration `db020_stock_movements`; PostgreSQL DEV/TEST, DB-020 1/1, suite 40/40; API 63/63, Phase 1 35/35, hạ tầng 21/21, demo ngoại tuyến 34/34; Ruff, mypy, traceability đạt. Tiến độ 85/450. [DB-020](../docs/qa/S04/DB-020.md).
+**Bằng chứng** · Unique operation key, thử lặp đồng thời, payload mismatch và rollback âm tồn trong biên bản DB-020.
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 **Bộ dữ liệu mẫu** · DB-021 đến DB-025
