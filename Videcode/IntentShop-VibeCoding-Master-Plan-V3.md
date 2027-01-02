@@ -1762,6 +1762,8 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 **Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 73/73; PostgreSQL BE-016–BE-020 5/5; hạ tầng 36/36; Phase 1 40/40; web 55/55; Ruff, mypy và kiểm tra kế hoạch đạt. SKU vẫn tìm được sau khi ẩn; tồn kho và sổ biến động được giữ nguyên. Trang người mua hiện là dữ liệu mẫu tĩnh, chưa nối DB. Tiến độ 95/450. [BE-020](../docs/qa/S04/BE-020.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
+**Rà soát liên thẻ** · DONE · Người dùng nghiệm thu bản sửa ngày 2027-01-02 · [Bản sửa BE-016–BE-020 và kết quả 13 chiều](../docs/qa/S04/REVIEW-BE-016-020.md). Đã sửa phân trang khi có người tạo nháp, kiểm tra SKU và kiểu dữ liệu, xử lý xung đột lúc thêm thông số lần đầu và mã lỗi khi mở bán lại. Năm thẻ gốc giữ DONE, tiến độ 95/450.
+
 **Điều chỉnh kho** · BE-021 đến BE-025
 
 <a id="be-021"></a>

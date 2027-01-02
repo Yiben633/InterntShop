@@ -5,12 +5,12 @@ from datetime import datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.api.v1.auth import require_admin
@@ -20,6 +20,7 @@ from app.models import Category, LaptopSpec, Product
 from app.security import require_same_origin
 
 _ERROR = {"model": ErrorEnvelope, "headers": REQUEST_ID_DOC}
+_PG_INT_MAX = 2_147_483_647
 PortType = Literal["USB-A", "USB-C"]
 _ORIGIN_DOC = {
     "parameters": [
@@ -89,13 +90,13 @@ class AdminProductPage(BaseModel):
 class LaptopSpecificationsInput(BaseModel):
     """Validated optional attributes for a laptop draft."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-    ram_gb: int | None = Field(default=None, gt=0)
-    ssd_gb: int | None = Field(default=None, gt=0)
+    ram_gb: int | None = Field(default=None, gt=0, le=_PG_INT_MAX)
+    ssd_gb: int | None = Field(default=None, gt=0, le=_PG_INT_MAX)
     gpu_type: Literal["integrated", "discrete"] | None = None
-    weight_g: int | None = Field(default=None, gt=0)
-    vram_gb: int | None = Field(default=None, ge=0)
+    weight_g: int | None = Field(default=None, gt=0, le=_PG_INT_MAX)
+    vram_gb: int | None = Field(default=None, ge=0, le=_PG_INT_MAX)
     ports: list[PortType] | None = None
 
     @field_validator("ports")
@@ -129,7 +130,7 @@ class LaptopSpecificationsInput(BaseModel):
 class AdminProductDraftCreate(BaseModel):
     """Strict write contract for a hidden, zero-price product draft."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     sku: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=255)
@@ -141,9 +142,11 @@ class AdminProductDraftCreate(BaseModel):
 
     @field_validator("sku")
     @classmethod
-    def require_printable_unpadded_sku(cls, value: str) -> str:
+    def require_addressable_sku(cls, value: str) -> str:
         if value != value.strip() or not value.isprintable():
             raise ValueError("SKU must be printable and unpadded.")
+        if "/" in value or value in {".", ".."}:
+            raise ValueError("SKU must identify a single URL path segment.")
         return value
 
     @field_validator("name", "category_code", "source")
@@ -156,6 +159,8 @@ class AdminProductDraftCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_category_fields(self) -> "AdminProductDraftCreate":
+        if self.source == "V3 Appendix C" and not self.is_synthetic:
+            raise ValueError("Appendix C products must be labelled synthetic.")
         if self.category_code == "laptop":
             if self.specifications is None:
                 raise ValueError("Laptop drafts require at least one specification.")
@@ -169,13 +174,21 @@ class AdminProductDraftCreate(BaseModel):
 class AdminProductUpdate(BaseModel):
     """Apply a versioned price, specification, publish or hide operation."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1, le=_PG_INT_MAX)
     specifications: LaptopSpecificationsInput | None = None
     price_vnd: int | None = Field(default=None, ge=0, le=9_223_372_036_854_775_807)
     publish: Literal[True] | None = None
     hide: Literal[True] | None = None
+
+    @field_validator("publish", "hide", mode="before")
+    @classmethod
+    def require_boolean_flag(cls, value: object) -> object:
+        # Literal[True] also matches the number 1, even in strict mode.
+        if value is not None and value is not True:
+            raise ValueError("A product action requires the JSON boolean true.")
+        return value
 
     @model_validator(mode="after")
     def require_at_least_one_change(self) -> "AdminProductUpdate":
@@ -253,18 +266,30 @@ def list_admin_products(
     session: Session = Depends(_admin_products_session),
 ) -> AdminProductPage:
     """Return products in SKU order without filtering out inactive rows."""
-    total = session.scalar(select(func.count()).select_from(Product)) or 0
-    rows = session.execute(
-        select(Product, Category.code, LaptopSpec)
-        .join(Category, Category.id == Product.category_id)
-        .outerjoin(LaptopSpec, LaptopSpec.product_id == Product.id)
+    # One statement gives the count and page the same snapshot. Keep the count
+    # even if the catalog is empty or the offset is beyond its last row.
+    totals = select(func.count().label("total")).select_from(Product).subquery()
+    page_rows = (
+        select(Product)
         .order_by(Product.sku.asc())
         .offset((page - 1) * page_size)
         .limit(page_size)
+        .subquery()
+    )
+    listed = aliased(Product, page_rows)
+    rows = session.execute(
+        select(totals.c.total, listed, Category.code, LaptopSpec)
+        .select_from(totals)
+        .outerjoin(listed, true())
+        .outerjoin(Category, Category.id == listed.category_id)
+        .outerjoin(LaptopSpec, LaptopSpec.product_id == listed.id)
+        .order_by(listed.sku.asc())
     ).all()
+    total = rows[0][0]
     items = [
         _product_response(product, category_code, specifications)
-        for product, category_code, specifications in rows
+        for _, product, category_code, specifications in rows
+        if product is not None
     ]
     response.headers["Cache-Control"] = "no-store"
     return AdminProductPage(page=page, page_size=page_size, total=total, items=items)
@@ -361,7 +386,7 @@ def create_admin_product_draft(
     summary="Update, publish or hide a product with optimistic version checking",
 )
 def update_admin_product(
-    sku: str,
+    sku: Annotated[str, Path(max_length=64, pattern=r"^[^\x00]+$")],
     payload: AdminProductUpdate,
     response: Response,
     session: Session = Depends(_admin_products_session),
@@ -384,6 +409,24 @@ def update_admin_product(
             if payload.specifications is not None and category.code != "laptop":
                 raise HTTPException(status_code=422) from None
 
+            if payload.price_vnd is not None:
+                product.price_vnd = payload.price_vnd
+            if payload.publish is True:
+                if product.price_vnd <= 0 or not category.code.strip():
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": "PUBLISH_REQUIREMENTS_FAILED"},
+                    ) from None
+                product.active = True
+            elif payload.hide is True:
+                product.active = False
+            elif product.active and product.price_vnd <= 0:
+                raise HTTPException(status_code=422) from None
+
+            # Claim this version before either tab can insert the first specs row.
+            # Both writes still roll back together if the details cannot be saved.
+            product.updated_at = func.statement_timestamp()
+            session.flush()
             specifications = session.get(LaptopSpec, product.id)
             if payload.specifications is not None:
                 if specifications is None:
@@ -396,28 +439,8 @@ def update_admin_product(
                 specifications.weight_g = request_specs.weight_g
                 specifications.vram_gb = request_specs.vram_gb
                 specifications.ports = cast(list[str] | None, request_specs.ports)
+                session.flush()
 
-            effective_price = (
-                payload.price_vnd if payload.price_vnd is not None else product.price_vnd
-            )
-            if product.active and effective_price <= 0:
-                raise HTTPException(status_code=422) from None
-            if payload.price_vnd is not None:
-                product.price_vnd = payload.price_vnd
-            if payload.publish is True:
-                if effective_price <= 0 or not category.code.strip():
-                    raise HTTPException(
-                        status_code=422,
-                        detail={"code": "PUBLISH_REQUIREMENTS_FAILED"},
-                    ) from None
-                product.active = True
-            elif payload.hide is True:
-                product.active = False
-
-            # Every accepted mutation touches the versioned parent, so updates to
-            # laptop_specs and publish operations share one optimistic lock.
-            product.updated_at = func.statement_timestamp()
-            session.flush()
             session.refresh(product)
             result = _product_response(product, category.code, specifications)
     except StaleDataError:

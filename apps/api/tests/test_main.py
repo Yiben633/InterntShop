@@ -579,7 +579,11 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                     "#/components/schemas/AdminProductUpdate",
                 )
                 update_schema = document["components"]["schemas"]["AdminProductUpdate"]
-                self.assertIn("hide", update_schema["properties"])
+                self.assertEqual(
+                    set(update_schema["properties"]),
+                    {"expected_version", "specifications", "price_vnd", "publish", "hide"},
+                )
+                self.assertEqual(update_schema["required"], ["expected_version"])
                 self.assertFalse(update_schema["additionalProperties"])
             else:
                 self.assertEqual(
@@ -929,6 +933,34 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 0,
             )
 
+    async def test_be017_rejects_unaddressable_skus_and_invalid_db_values(self) -> None:
+        _, admin = self.seed_admin_products(count=0)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/products"
+        draft = {
+            "sku": "DRAFT",
+            "name": "Test laptop",
+            "category_code": "laptop",
+            "specifications": {"ram_gb": 16},
+        }
+        for invalid in (
+            {"sku": "A/B"},
+            {"sku": "."},
+            {"sku": ".."},
+            {"source": " V3 Appendix C ", "is_synthetic": False},
+            {"is_synthetic": "false"},
+            {"specifications": {"ram_gb": True}},
+            {"specifications": {"ssd_gb": 2**31}},
+            {"specifications": {"weight_g": 2**65}},
+            {"specifications": {"vram_gb": 1.0}},
+        ):
+            with self.subTest(invalid=invalid):
+                response = await self.client.post(path, json={**draft, **invalid})
+                self.assertEqual(response.status_code, 422, response.text)
+                assert_error_envelope(self, response, "VALIDATION_ERROR")
+        empty = await self.client.get(path)
+        self.assertEqual(empty.json(), {"page": 1, "page_size": 20, "total": 0, "items": []})
+
     async def test_be018_updates_specs_once_and_rejects_stale_or_unauthorized_writes(self) -> None:
         buyer_session_id, admin_session_id = self.seed_admin_products(count=2)
         self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
@@ -1121,6 +1153,88 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
                 (False, 0, 1),
             )
 
+    async def test_be018_to_be020_reject_type_coercion_without_mutation(self) -> None:
+        _, admin = self.seed_admin_products(count=2)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/products"
+        before = (await self.client.get(path)).json()
+        for invalid in (
+            {"price_vnd": True, "publish": True},
+            {"price_vnd": "3000000"},
+            {"price_vnd": 1.0},
+            {"price_vnd": 2**63},
+            {"expected_version": True, "publish": True},
+            {"expected_version": "1", "publish": True},
+            {"publish": 1},
+            {"hide": 1},
+            {"hide": True, "publish": True},
+            {"hide": True, "specifications": {"ram_gb": 8}},
+            {"specifications": {"ram_gb": 2**31}},
+            {"specifications": {"ssd_gb": True}},
+            {"specifications": {"weight_g": "1000"}},
+            {"specifications": {"vram_gb": 2**31}},
+        ):
+            with self.subTest(invalid=invalid):
+                response = await self.client.patch(
+                    f"{path}/BE016-01", json={"expected_version": 1, **invalid}
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+                assert_error_envelope(self, response, "VALIDATION_ERROR")
+        self.assertEqual((await self.client.get(path)).json(), before)
+
+    async def test_be018_rolls_back_parent_if_writing_specs_fails_then_recovers(self) -> None:
+        _, admin = self.seed_admin_products(count=2)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/products"
+        before = (await self.client.get(path)).json()
+        changes = {
+            "expected_version": 1,
+            "price_vnd": 12_000_000,
+            "publish": True,
+            "specifications": {"ram_gb": 32},
+        }
+
+        def fail_specs_write(connection, cursor, statement, parameters, context, many):
+            if statement.startswith("UPDATE laptop_specs"):
+                raise OperationalError(statement, parameters, RuntimeError("private-details"))
+
+        event.listen(self.engine, "before_cursor_execute", fail_specs_write)
+        try:
+            failed = await self.client.patch(f"{path}/BE016-01", json=changes)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", fail_specs_write)
+        self.assertEqual(failed.status_code, 503, failed.text)
+        self.assertTrue(assert_error_envelope(self, failed, "DATABASE_UNAVAILABLE")["retryable"])
+        self.assertNotIn("private-details", failed.text + self.log_stream.getvalue())
+        self.assertEqual((await self.client.get(path)).json(), before)
+        saved = await self.client.patch(f"{path}/BE016-01", json=changes)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertTrue(saved.json()["active"])
+        self.assertEqual(saved.json()["version"], 2)
+        self.assertEqual(saved.json()["price_vnd"], changes["price_vnd"])
+        self.assertEqual(saved.json()["specifications"]["ram_gb"], 32)
+        self.assertIsNone(saved.json()["specifications"]["ssd_gb"])
+
+    async def test_be019_republish_with_zero_price_does_not_change_specs_or_version(self) -> None:
+        _, admin = self.seed_admin_products(count=2)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/products"
+        sku = f"{path}/BE016-01"
+        published = await self.client.patch(sku, json={"expected_version": 1, "publish": True})
+        self.assertEqual(published.status_code, 200)
+        rejected = await self.client.patch(
+            sku,
+            json={
+                "expected_version": 2,
+                "price_vnd": 0,
+                "publish": True,
+                "specifications": {"ram_gb": 32},
+            },
+        )
+        self.assertEqual(rejected.status_code, 422)
+        assert_error_envelope(self, rejected, "PUBLISH_REQUIREMENTS_FAILED")
+        self.assertEqual((await self.client.get(path)).json()["items"][1], published.json())
+
     async def test_be020_hides_product_and_preserves_admin_and_stock_history(self) -> None:
         buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
         path = "/api/v1/admin/products/BE016-00"
@@ -1213,6 +1327,54 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((product.sku, product.active, product.version), ("BE016-00", False, 2))
             self.assertEqual((inventory.stock, inventory.version), (7, 1))
             self.assertEqual((movement.delta, movement.reason), (7, "BE-020 retained history fixture"))
+
+    async def test_be020_draft_publish_hide_and_republish_same_sku(self) -> None:
+        buyer, admin = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin))
+        path = "/api/v1/admin/products"
+        sku = "Máy #01"
+        draft = {
+            "sku": sku,
+            "name": "Laptop",
+            "category_code": "laptop",
+            "specifications": {"ram_gb": 16, "weight_g": None, "ports": []},
+        }
+        created = await self.client.post(path, json=draft)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertIsNone(created.json()["specifications"]["weight_g"])
+        self.assertEqual(created.json()["specifications"]["ports"], [])
+        item = f"{path}/Máy%20%2301"
+        invalid = await self.client.patch(
+            f"{path}/SKU%00", json={"expected_version": 1, "hide": True}
+        )
+        self.assertEqual(invalid.status_code, 422)
+        published = await self.client.patch(
+            item, json={"expected_version": 1, "price_vnd": 15_000_000, "publish": True}
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        hidden = await self.client.patch(item, json={"expected_version": 2, "hide": True})
+        self.assertEqual(hidden.status_code, 200, hidden.text)
+        self.assertFalse(hidden.json()["active"])
+        self.assertEqual(hidden.json()["version"], 3)
+        self.assertEqual((await self.client.delete(item)).status_code, 405)
+        duplicate = await self.client.post(path, json=draft)
+        self.assertEqual(duplicate.status_code, 409)
+        assert_error_envelope(self, duplicate, "SKU_EXISTS")
+        listed = await self.client.get(path, params={"page": 2, "page_size": 1})
+        self.assertEqual(listed.json()["items"], [hidden.json()])
+        denied = await self.client.get(
+            path, headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer}"}
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn(sku, denied.text)
+        restored = await self.client.patch(item, json={"expected_version": 3, "publish": True})
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertTrue(restored.json()["active"])
+        self.assertEqual(restored.json()["version"], 4)
+        for row in (hidden.json(), restored.json()):
+            self.assertEqual(row["id"], created.json()["id"])
+            self.assertEqual(row["price_vnd"], 15_000_000)
+            self.assertEqual(row["specifications"], created.json()["specifications"])
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

@@ -58,7 +58,12 @@ Các tuyến dưới đây dùng tiền tố `/api/v1`. Cả phản hồi thành
 
 Admin access check lấy role từ session đang hiệu lực trong DB. Header hoặc field role do client gửi không cấp quyền. Guest và session thiếu, sai định dạng, hết hạn hoặc bị thu hồi nhận 401; buyer nhận 403; admin nhận 200. Các route quản trị tiếp theo cần dùng `require_admin` hoặc `admin_router` trước khi đọc hay thay đổi dữ liệu quản trị.
 
-Các route ghi `/admin/products` yêu cầu header `Origin` khớp đúng scheme, host và cổng API; các lệnh ghi của dashboard phải chuyển tiếp Origin của trình duyệt.
+Các lệnh ghi sản phẩm yêu cầu phiên admin và đúng một `Origin` khớp scheme, host và cổng API.
+
+- Khi tạo nháp, SKU phải dài 1–64 ký tự in được, không có khoảng trắng ở hai đầu, không chứa `/` và không bằng `.` hay `..`. Khi PATCH, mã hóa SKU thành một đoạn đường dẫn URL. Nguồn `V3 Appendix C` luôn đi cùng `is_synthetic=true`.
+- Gửi giá VND, phiên bản và thông số GB hoặc gram bằng số nguyên JSON. Các thông số số học tối đa 2.147.483.647 theo cột PostgreSQL. Gửi `publish` hoặc `hide` bằng giá trị boolean `true`. API trả 422 nếu gửi `1` thay cho `true` hoặc gửi `true` thay cho giá.
+- Khi có `specifications`, PATCH thay cả bộ thông số. Trường bỏ trống trong bộ mới trở thành `null`. Bỏ hẳn `specifications` để giữ nguyên bộ cũ. Nếu hai tab cùng lưu một phiên bản, một tab nhận 409 `VERSION_CONFLICT` kể cả khi thêm thông số lần đầu.
+- Sau khi mất phản hồi hoặc gặp xung đột, tìm lại SKU trong các trang `GET /admin/products` rồi đối chiếu dữ liệu và phiên bản trước khi gửi lại. Mỗi phản hồi lấy `items` và `total` tại cùng một thời điểm. Các lần đọc khác nhau có thể thấy dữ liệu mới.
 
 Đăng ký chỉ nhận `email` và `password`. Pydantic từ chối mọi trường ngoài schema, gồm `role`, `is_admin` và `permissions`, trước khi mở giao dịch hoặc băm mật khẩu. Câu lệnh tạo user cũng ghi rõ `role=buyer`; response chỉ có role `buyer`. Không có API công khai để nâng role.
 

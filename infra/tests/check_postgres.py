@@ -25,7 +25,7 @@ from alembic.script import ScriptDirectory
 from argon2 import PasswordHasher
 from dotenv import dotenv_values
 from fastapi import Depends
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -1030,10 +1030,32 @@ class DatabaseReview(unittest.TestCase):
                         "/api/v1/admin/products",
                         headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}", "x-user-role": "admin"},
                     )
-            return admin_page, buyer_page
+
+                    # Commit a separate draft immediately after the first catalog query.
+                    def add_draft(connection, cursor, statement, parameters, context, many):
+                        if "FROM products" not in statement or len(sku_values) != 3:
+                            return
+                        sku_values.append(f"BE016-{suffix}-3")
+                        with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                            db.execute(
+                                "INSERT INTO products (category_id, sku, name) "
+                                "VALUES (%s, %s, 'Concurrent draft')",
+                                (category_ids["mouse"], sku_values[-1]),
+                            )
+
+                    with get_session_factory()() as session:
+                        engine = session.get_bind()
+                    event.listen(engine, "after_cursor_execute", add_draft)
+                    admin = {"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"}
+                    try:
+                        during = await client.get("/api/v1/admin/products", headers=admin)
+                    finally:
+                        event.remove(engine, "after_cursor_execute", add_draft)
+                    after = await client.get("/api/v1/admin/products", headers=admin)
+            return admin_page, buyer_page, during, after
 
         try:
-            admin_page, buyer_page = asyncio.run(exercise())
+            admin_page, buyer_page, during, after = asyncio.run(exercise())
             self.assertEqual(admin_page.status_code, 200, admin_page.text)
             self.assertEqual(admin_page.headers["cache-control"], "no-store")
             self.assertEqual(admin_page.json()["total"], 3)
@@ -1050,6 +1072,10 @@ class DatabaseReview(unittest.TestCase):
             self.assertEqual(hidden["specifications"]["ports"], ["USB-C"])
             self.assertEqual(buyer_page.status_code, 403)
             self.assertEqual(buyer_page.json()["error"]["code"], "FORBIDDEN")
+            for page, count in ((during, 3), (after, 4)):
+                self.assertEqual(page.status_code, 200, page.text)
+                self.assertEqual(page.json()["total"], count)
+                self.assertEqual([row["sku"] for row in page.json()["items"]], sku_values[:count])
         finally:
             with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
                 db.execute(
@@ -1128,6 +1154,17 @@ class DatabaseReview(unittest.TestCase):
                         "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
                         "x-user-role": "admin",
                     }
+                    for invalid in (
+                        {"source": "V3 Appendix C", "is_synthetic": False},
+                        {"specifications": {"weight_g": 2**31}},
+                    ):
+                        rejected = await client.post(
+                            "/api/v1/admin/products",
+                            json={**payload, **invalid},
+                            headers=admin_headers,
+                        )
+                        self.assertEqual(rejected.status_code, 422, rejected.text)
+                        self.assertEqual(rejected.json()["error"]["code"], "VALIDATION_ERROR")
                     create_attempts = await asyncio.gather(
                         client.post(
                             "/api/v1/admin/products", json=payload, headers=admin_headers
@@ -1196,6 +1233,12 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(buyer_email, log.getvalue())
 
     def test_be018_simultaneous_tabs_only_one_versioned_update_succeeds_on_postgres(self):
+        self._check_be018_race(existing_specs=True)
+
+    def test_be018_simultaneous_first_specs_return_version_conflict_on_postgres(self):
+        self._check_be018_race(existing_specs=False)
+
+    def _check_be018_race(self, *, existing_specs):
         suffix = uuid4().hex[:12]
         sku = f"BE018-VERSION-{suffix}"
         admin_email = f"be018-admin-{suffix}@example.com"
@@ -1229,11 +1272,12 @@ class DatabaseReview(unittest.TestCase):
                 "RETURNING id",
                 (category_id, sku),
             ).fetchone()[0]
-            db.execute(
-                "INSERT INTO laptop_specs (product_id, ram_gb, ssd_gb) "
-                "VALUES (%s, 16, 512)",
-                (product_id,),
-            )
+            if existing_specs:
+                db.execute(
+                    "INSERT INTO laptop_specs (product_id, ram_gb, ssd_gb) "
+                    "VALUES (%s, 16, 512)",
+                    (product_id,),
+                )
 
         payloads = (
             {
@@ -1271,12 +1315,24 @@ class DatabaseReview(unittest.TestCase):
                         "cookie": f"{SESSION_COOKIE_NAME}={session_id}",
                     },
                 ) as client:
-                    return await asyncio.gather(
-                        *(
-                            client.patch(f"/api/v1/admin/products/{sku}", json=payload)
-                            for payload in payloads
+                    # Both tabs must have read version 1 before either writes.
+                    ready = Barrier(2, timeout=10)
+                    factory = get_session_factory()
+
+                    def both_read(session, flush_context, instances):
+                        if any(isinstance(row, Product) for row in session.dirty):
+                            ready.wait()
+
+                    event.listen(factory, "before_flush", both_read)
+                    try:
+                        return await asyncio.gather(
+                            *(
+                                client.patch(f"/api/v1/admin/products/{sku}", json=payload)
+                                for payload in payloads
+                            )
                         )
-                    )
+                    finally:
+                        event.remove(factory, "before_flush", both_read)
 
         try:
             responses = asyncio.run(exercise())
@@ -1372,6 +1428,12 @@ class DatabaseReview(unittest.TestCase):
                         "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
                     },
                 ) as client:
+                    bad_price = await client.patch(
+                        f"/api/v1/admin/products/{sku_without_price}",
+                        json={"expected_version": 1, "price_vnd": True, "publish": True},
+                    )
+                    self.assertEqual(bad_price.status_code, 422, bad_price.text)
+                    self.assertEqual(bad_price.json()["error"]["code"], "VALIDATION_ERROR")
                     missing_price = await client.patch(
                         f"/api/v1/admin/products/{sku_without_price}",
                         json={"expected_version": 1, "publish": True},
@@ -1478,6 +1540,10 @@ class DatabaseReview(unittest.TestCase):
                 (category_id, sku),
             ).fetchone()[0]
             db.execute(
+                "INSERT INTO laptop_specs (product_id, ram_gb, ssd_gb) VALUES (%s, 16, 512)",
+                (product_id,),
+            )
+            db.execute(
                 "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 7, 3)",
                 (product_id,),
             )
@@ -1530,6 +1596,9 @@ class DatabaseReview(unittest.TestCase):
             self.assertEqual(admin_page.status_code, 200, admin_page.text)
             retained = next(item for item in admin_page.json()["items"] if item["sku"] == sku)
             self.assertEqual((retained["active"], retained["version"]), (False, 2))
+            self.assertEqual(retained["id"], str(product_id))
+            self.assertEqual(retained["specifications"]["ram_gb"], 16)
+            self.assertEqual(retained["specifications"]["ssd_gb"], 512)
             self.assertEqual(buyer_page.status_code, 403)
             self.assertEqual(buyer_page.json()["error"]["code"], "FORBIDDEN")
 
@@ -1550,11 +1619,11 @@ class DatabaseReview(unittest.TestCase):
                 )
                 self.assertEqual(
                     db.execute(
-                        "SELECT count(*) FROM stock_movements "
-                        "WHERE product_id = %s AND operation_key = %s",
-                        (product_id, operation_key),
-                    ).fetchone()[0],
-                    1,
+                        "SELECT operation_key, delta, movement_type, reason "
+                        "FROM stock_movements WHERE product_id = %s",
+                        (product_id,),
+                    ).fetchall(),
+                    [(operation_key, 7, "adjustment", "BE-020 retained history fixture")],
                 )
         finally:
             with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
