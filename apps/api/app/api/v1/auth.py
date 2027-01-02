@@ -246,7 +246,7 @@ admin_router = APIRouter(
     summary="Confirm that the current session has administrator access",
 )
 def admin_access_check(response: Response) -> AdminAccessResponse:
-    """Expose a minimal protected probe for role checks until admin resources exist."""
+    """Expose a minimal protected probe for role and session checks."""
     response.headers["Cache-Control"] = "no-store"
     return AdminAccessResponse(authorized=True, role="admin")
 

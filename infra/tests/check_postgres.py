@@ -950,6 +950,121 @@ class DatabaseReview(unittest.TestCase):
         self.assertNotIn(credentials["email"], log.getvalue())
         self.assertNotIn(credentials["password"], log.getvalue())
 
+    def test_be016_admin_product_list_includes_hidden_rows_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        category_codes = ("laptop", "mouse")
+        sku_values = [f"BE016-{suffix}-{index}" for index in range(3)]
+        admin_email = f"be016-admin-{suffix}@example.com"
+        buyer_email = f"be016-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        log = StringIO()
+
+        category_ids = {}
+        created_category_ids = []
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            for category_code in category_codes:
+                category_row = db.execute(
+                    "INSERT INTO categories (code) VALUES (%s) "
+                    "ON CONFLICT (code) DO NOTHING RETURNING id",
+                    (category_code,),
+                ).fetchone()
+                category_id = (
+                    category_row[0]
+                    if category_row is not None
+                    else db.execute(
+                        "SELECT id FROM categories WHERE code = %s", (category_code,)
+                    ).fetchone()[0]
+                )
+                category_ids[category_code] = category_id
+                if category_row is not None:
+                    created_category_ids.append(category_id)
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+            product_ids = []
+            for index, sku in enumerate(sku_values):
+                product_id = db.execute(
+                    "INSERT INTO products "
+                    "(category_id, sku, name, price_vnd, active, source, is_synthetic, requires_port) "
+                    "VALUES (%s, %s, %s, %s, %s, 'BE-016 test fixture', true, %s) RETURNING id",
+                    (
+                        category_ids["mouse"] if index == 0 else category_ids["laptop"],
+                        sku,
+                        f"BE016 Product {index}",
+                        1_000_000 + index,
+                        index != 1,
+                        "USB-C" if index == 0 else None,
+                    ),
+                ).fetchone()[0]
+                product_ids.append(product_id)
+            db.execute(
+                "INSERT INTO laptop_specs (product_id, ram_gb, ssd_gb, gpu_type, weight_g, vram_gb, ports) "
+                "VALUES (%s, 16, 512, 'integrated', 1500, 0, '[\"USB-C\"]'::json)",
+                (product_ids[1],),
+            )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    admin_page = await client.get(
+                        "/api/v1/admin/products?page=1&page_size=2",
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"},
+                    )
+                    buyer_page = await client.get(
+                        "/api/v1/admin/products",
+                        headers={"cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}", "x-user-role": "admin"},
+                    )
+            return admin_page, buyer_page
+
+        try:
+            admin_page, buyer_page = asyncio.run(exercise())
+            self.assertEqual(admin_page.status_code, 200, admin_page.text)
+            self.assertEqual(admin_page.headers["cache-control"], "no-store")
+            self.assertEqual(admin_page.json()["total"], 3)
+            self.assertEqual([item["sku"] for item in admin_page.json()["items"]], sku_values[:2])
+            accessory = admin_page.json()["items"][0]
+            self.assertIsNone(accessory["specifications"])
+            self.assertEqual(accessory["category_code"], "mouse")
+            self.assertEqual(accessory["requires_port"], "USB-C")
+            self.assertEqual(accessory["source"], "BE-016 test fixture")
+            self.assertTrue(accessory["is_synthetic"])
+            hidden = admin_page.json()["items"][1]
+            self.assertFalse(hidden["active"])
+            self.assertEqual(hidden["specifications"]["ram_gb"], 16)
+            self.assertEqual(hidden["specifications"]["ports"], ["USB-C"])
+            self.assertEqual(buyer_page.status_code, 403)
+            self.assertEqual(buyer_page.json()["error"]["code"], "FORBIDDEN")
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute(
+                    "DELETE FROM laptop_specs WHERE product_id IN "
+                    "(SELECT id FROM products WHERE sku = ANY(%s))",
+                    (sku_values,),
+                )
+                db.execute("DELETE FROM products WHERE sku = ANY(%s)", (sku_values,))
+                db.execute("DELETE FROM sessions WHERE id = ANY(%s)", ([admin_session_id, buyer_session_id],))
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if created_category_ids:
+                    db.execute("DELETE FROM categories WHERE id = ANY(%s)", (created_category_ids,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

@@ -51,6 +51,7 @@ Các tuyến dưới đây dùng tiền tố `/api/v1`. Cả phản hồi thành
 | `POST /auth/login` | 200 với `{"authenticated":true}` và cookie phiên mới | 401 `INVALID_CREDENTIALS` cho email lạ, sai mật khẩu hoặc thiếu hash hợp lệ; 422 khi sai dữ liệu; 429 `RATE_LIMITED` sau ngưỡng thử sai |
 | `GET /me` | 200 với đúng `id`, `email`, `role` của chủ phiên | 401 `UNAUTHENTICATED` khi thiếu cookie, cookie sai định dạng hoặc phiên không còn hiệu lực |
 | `GET /admin/access-check` | 200 `{"authorized":true,"role":"admin"}` với session admin còn hiệu lực | 401 `UNAUTHENTICATED` nếu không có session hợp lệ; 403 `FORBIDDEN` với buyer |
+| `GET /admin/products?page=1&page_size=20` | 200 với `total` và danh sách SKU tăng dần; có cả sản phẩm `active=false`, thông tin nguồn dữ liệu, cổng yêu cầu và thông số laptop đã biết | 401 nếu thiếu session hợp lệ; 403 với buyer; 422 khi phân trang ngoài giới hạn; 503 khi DB chưa sẵn sàng |
 | `POST /auth/logout` | 204, xóa cookie, không có nội dung để đọc bằng `json()` | Nếu DB không xác nhận được việc thu hồi, API trả 503 và giữ cookie cho lần thử lại |
 
 Admin access check lấy role từ session đang hiệu lực trong DB. Header hoặc field role do client gửi không cấp quyền. Guest và session thiếu, sai định dạng, hết hạn hoặc bị thu hồi nhận 401; buyer nhận 403; admin nhận 200. Các route quản trị tiếp theo cần dùng `require_admin` hoặc `admin_router` trước khi đọc hay thay đổi dữ liệu quản trị.

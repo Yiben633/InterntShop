@@ -26,7 +26,7 @@ sys.path.insert(0, str(API_ROOT))
 from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV, RegistrationRequest
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import create_app
-from app.models import Base, User, UserSession
+from app.models import Base, Category, LaptopSpec, Product, User, UserSession
 from app.structured_logging import create_access_logger
 
 
@@ -488,6 +488,7 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/auth/logout",
                 "/api/v1/me",
                 "/api/v1/admin/access-check",
+                "/api/v1/admin/products",
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
             },
@@ -519,6 +520,20 @@ class ApiV1Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(responses), {"200", "401", "403", "500", "503"})
                 self.assertEqual(
                     document["paths"][path]["get"]["security"], [{"SessionCookie": []}]
+                )
+            elif path.endswith("/admin/products"):
+                self.assertEqual(
+                    set(responses), {"200", "401", "403", "422", "500", "503"}
+                )
+                operation = document["paths"][path]["get"]
+                self.assertEqual(operation["security"], [{"SessionCookie": []}])
+                self.assertEqual(
+                    {parameter["name"] for parameter in operation["parameters"]},
+                    {"page", "page_size"},
+                )
+                self.assertEqual(
+                    responses["200"]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/AdminProductPage",
                 )
             else:
                 self.assertEqual(
@@ -620,6 +635,144 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.client.aclose()
         self.engine.dispose()
+
+    def seed_admin_products(self, count: int = 5) -> tuple[UUID, UUID]:
+        """Create a buyer, admin and ordered catalog rows for route regression tests."""
+        buyer_id, admin_id = uuid4(), uuid4()
+        buyer_session_id, admin_session_id = uuid4(), uuid4()
+        now = datetime.now(timezone.utc)
+        category_id = uuid4()
+        accessory_category_id = uuid4()
+        with self.factory() as session:
+            session.add_all(
+                [
+                    User(id=buyer_id, email="be016-buyer@example.com", role="buyer"),
+                    User(id=admin_id, email="be016-admin@example.com", role="admin"),
+                    UserSession(
+                        id=buyer_session_id,
+                        user_id=buyer_id,
+                        expires_at=now + timedelta(hours=1),
+                    ),
+                    UserSession(
+                        id=admin_session_id,
+                        user_id=admin_id,
+                        expires_at=now + timedelta(hours=1),
+                    ),
+                    Category(id=category_id, code="laptop"),
+                    Category(id=accessory_category_id, code="mouse"),
+                ]
+            )
+            for index in range(count):
+                product_id = uuid4()
+                session.add(
+                    Product(
+                        id=product_id,
+                        category_id=(accessory_category_id if index == 0 else category_id),
+                        sku=f"BE016-{index:02d}",
+                        name=f"Product {index}",
+                        price_vnd=1_000_000 + index,
+                        active=index % 2 == 0,
+                        version=1,
+                        source="BE-016 test fixture",
+                        is_synthetic=True,
+                        requires_port="USB-C" if index == 0 else None,
+                    )
+                )
+                if index == 1:
+                    session.add(
+                        LaptopSpec(
+                            product_id=product_id,
+                            ram_gb=16,
+                            ssd_gb=512,
+                            gpu_type="integrated",
+                            weight_g=1500,
+                            vram_gb=0,
+                            ports=["USB-C"],
+                        )
+                    )
+            session.commit()
+        return buyer_session_id, admin_session_id
+
+    async def test_be016_lists_hidden_products_with_stable_pagination_for_admin(self) -> None:
+        _buyer_session_id, admin_session_id = self.seed_admin_products(count=5)
+        path = "/api/v1/admin/products"
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+
+        first = await self.client.get(path, params={"page": 1, "page_size": 2})
+        second = await self.client.get(path, params={"page": 2, "page_size": 2})
+
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.headers["cache-control"], "no-store")
+        self.assertEqual(first.json()["total"], 5)
+        self.assertEqual([item["sku"] for item in first.json()["items"]], ["BE016-00", "BE016-01"])
+        self.assertTrue(first.json()["items"][0]["active"])
+        self.assertIsNone(first.json()["items"][0]["specifications"])
+        self.assertEqual(first.json()["items"][0]["category_code"], "mouse")
+        self.assertEqual(first.json()["items"][0]["requires_port"], "USB-C")
+        self.assertEqual(first.json()["items"][0]["source"], "BE-016 test fixture")
+        self.assertTrue(first.json()["items"][0]["is_synthetic"])
+        hidden = first.json()["items"][1]
+        self.assertFalse(hidden["active"])
+        self.assertEqual(hidden["specifications"]["ram_gb"], 16)
+        self.assertEqual(hidden["specifications"]["ports"], ["USB-C"])
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual([item["sku"] for item in second.json()["items"]], ["BE016-02", "BE016-03"])
+        self.assertEqual(second.json()["page"], 2)
+        self.assertEqual(second.json()["page_size"], 2)
+
+        out_of_range = await self.client.get(path, params={"page": 9, "page_size": 2})
+        self.assertEqual(out_of_range.status_code, 200)
+        self.assertEqual(out_of_range.json(), {"page": 9, "page_size": 2, "total": 5, "items": []})
+
+    async def test_be016_requires_database_backed_admin_session(self) -> None:
+        buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        path = "/api/v1/admin/products"
+
+        guest = await self.client.get(path)
+        self.assertEqual(guest.status_code, 401)
+        assert_error_envelope(self, guest, "UNAUTHENTICATED")
+
+        buyer = await self.client.get(
+            path,
+            headers={
+                "cookie": f"{SESSION_COOKIE_NAME}={buyer_session_id}",
+                "x-user-role": "admin",
+            },
+        )
+        self.assertEqual(buyer.status_code, 403)
+        assert_error_envelope(self, buyer, "FORBIDDEN")
+
+        admin = await self.client.get(
+            path, headers={"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"}
+        )
+        self.assertEqual(admin.status_code, 200)
+        self.assertEqual(admin.json()["total"], 1)
+
+    async def test_be016_rejects_invalid_pagination_before_querying_products(self) -> None:
+        _buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        for params in (
+            {"page": 0},
+            {"page": 1_000_001},
+            {"page_size": 0},
+            {"page_size": 101},
+            {"page": "abc"},
+        ):
+            with self.subTest(params=params):
+                response = await self.client.get("/api/v1/admin/products", params=params)
+                self.assertEqual(response.status_code, 422)
+                error = assert_error_envelope(self, response, "VALIDATION_ERROR")
+                self.assertTrue(error["fields"])
+
+    async def test_be016_returns_safe_database_unavailable_envelope(self) -> None:
+        _buyer_session_id, admin_session_id = self.seed_admin_products(count=1)
+        self.client.cookies.set(SESSION_COOKIE_NAME, str(admin_session_id))
+        with patch("app.api.v1.admin_products.get_db", side_effect=OperationalError("select", {}, RuntimeError("private"))):
+            response = await self.client.get("/api/v1/admin/products")
+
+        self.assertEqual(response.status_code, 503)
+        assert_error_envelope(self, response, "DATABASE_UNAVAILABLE")
+        self.assertNotIn("private", response.text + self.log_stream.getvalue())
 
     async def test_registration_persists_only_a_hash_and_returns_public_fields(self) -> None:
         password = "REGISTRATION-RAW-PASSWORD-SENTINEL"

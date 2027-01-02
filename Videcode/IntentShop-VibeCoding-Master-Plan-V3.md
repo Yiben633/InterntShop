@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**90/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**91/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1691,13 +1691,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-016 · Liệt kê sản phẩm quản trị theo trang
 
-**TODO** · M04 · Quản trị sản phẩm · Điều kiện đầu vào · DB-025 DONE
+**DONE** · M04 · Người dùng nghiệm thu BE-016 ngày 2027-01-02 · Điều kiện đầu vào · DB-025 DONE
 
-- [ ] Liệt kê sản phẩm quản trị theo trang. Lưu minh chứng vào `docs/qa/S04/BE-016.md`.
-- [ ] **Đạt khi** · Có cả hàng ẩn, người mua bị từ chối.
-- [ ] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Liệt kê sản phẩm quản trị theo trang. Lưu minh chứng vào [BE-016](../docs/qa/S04/BE-016.md).
+- [x] **Đạt khi** · Có cả hàng ẩn, người mua bị từ chối.
+- [x] **Hồi quy** · Đọc lại danh mục bằng quyền admin và người mua. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-016 ngày 2027-01-02.
 
 **Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 67/67; PostgreSQL 17.12 Alpine 1/1; hạ tầng 36/36; Ruff, mypy và kiểm tra kế hoạch đạt. Có hàng ẩn, buyer nhận 403, phân trang ổn định, thông tin loại hàng và thông số được trả đúng. Tiến độ 91/450. [BE-016](../docs/qa/S04/BE-016.md).
 **Nếu lỗi** · Dừng ghi danh mục, khôi phục phiên bản API tương thích.
 
 <a id="be-017"></a>
