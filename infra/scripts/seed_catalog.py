@@ -21,6 +21,7 @@ REQUIRED_FIELDS = {
     "name",
     "category",
     "price_vnd",
+    "stock",
     "active",
     "ram_gb",
     "ssd_gb",
@@ -39,6 +40,7 @@ class SeedProduct:
     name: str
     category: str
     price_vnd: int
+    stock: int
     active: bool
     ram_gb: int | None
     ssd_gb: int | None
@@ -78,6 +80,7 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
             name = row.get("name") or ""
             category = row.get("category") or ""
             price = row.get("price_vnd") or ""
+            stock = row.get("stock") or ""
             active = row.get("active") or ""
             if not sku or not name.strip() or not category:
                 raise ValueError(f"Catalog row {line} has a missing product identity.")
@@ -89,8 +92,12 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                 price_vnd = int(price)
             except ValueError:
                 raise ValueError(f"Catalog row {line} has an invalid VND price.") from None
-            if price_vnd < 0 or active not in {"0", "1"}:
-                raise ValueError(f"Catalog row {line} has an invalid price or active flag.")
+            try:
+                stock_count = int(stock)
+            except ValueError:
+                raise ValueError(f"Catalog SKU {sku} has an invalid stock value.") from None
+            if price_vnd < 0 or stock_count < 0 or active not in {"0", "1"}:
+                raise ValueError(f"Catalog row {line} has an invalid price, stock or active flag.")
             if category == "laptop":
                 ram_gb = optional_integer(row, "ram_gb", sku)
                 ssd_gb = optional_integer(row, "ssd_gb", sku)
@@ -137,6 +144,7 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
                     name=name,
                     category=category,
                     price_vnd=price_vnd,
+                    stock=stock_count,
                     active=active == "1",
                     ram_gb=ram_gb,
                     ssd_gb=ssd_gb,
@@ -317,6 +325,37 @@ def seed_connectivity(
     return len(laptops), len(accessories)
 
 
+def seed_inventory(
+    connection: Connection,
+    path: Path = CATALOG_PATH,
+) -> int:
+    """Insert checked stock balances without changing product sale state."""
+    products = read_catalog(path)
+    with connection.transaction():
+        for product in products:
+            product_row = connection.execute(
+                "SELECT id FROM products WHERE sku = %s", (product.sku,)
+            ).fetchone()
+            if product_row is None:
+                raise RuntimeError(
+                    f"Product SKU {product.sku} must exist before inventory is seeded."
+                )
+            connection.execute(
+                "INSERT INTO inventory (product_id, stock) VALUES (%s, %s) "
+                "ON CONFLICT (product_id) DO NOTHING",
+                (product_row[0], product.stock),
+            )
+            stored = connection.execute(
+                "SELECT stock FROM inventory WHERE product_id = %s", (product_row[0],)
+            ).fetchone()
+            if stored is None or stored[0] != product.stock:
+                raise RuntimeError(
+                    f"Existing inventory for SKU {product.sku} differs from the checked "
+                    "synthetic catalog; refusing to overwrite it."
+                )
+    return len(products)
+
+
 def main() -> None:
     sys.path.insert(0, str(ROOT / "apps" / "api"))
     from app.database import load_database_settings, resolve_database_url
@@ -339,6 +378,11 @@ def main() -> None:
         action="store_true",
         help="also seed laptop specifications and explicit port data",
     )
+    parser.add_argument(
+        "--include-inventory",
+        action="store_true",
+        help="also seed checked product stock balances",
+    )
     args = parser.parse_args()
     target = args.target
     settings["INTENTSHOP_DB_TARGET"] = target
@@ -351,15 +395,22 @@ def main() -> None:
             else None
         )
         port_counts = seed_connectivity(connection) if args.include_connectivity else None
+        inventory_count = seed_inventory(connection) if args.include_inventory else None
     spec_summary = f" and {spec_count} laptop specs" if spec_count is not None else ""
     port_summary = (
         f" and ports for {port_counts[0]} laptops/{port_counts[1]} accessories"
         if port_counts is not None
         else ""
     )
+    inventory_summary = (
+        f" and inventory for {inventory_count} products"
+        if inventory_count is not None
+        else ""
+    )
     print(
         f"PASS · seeded and verified {product_count} synthetic products "
-        f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary}{port_summary} "
+        f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary}{port_summary}"
+        f"{inventory_summary} "
         f"· target={target}"
     )
 

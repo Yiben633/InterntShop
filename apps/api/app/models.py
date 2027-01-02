@@ -127,6 +127,30 @@ class Product(Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class Inventory(Base):
+    """A product's nonnegative stock balance with ORM optimistic versioning."""
+
+    __tablename__ = "inventory"
+    __table_args__ = (
+        CheckConstraint("stock >= 0", name="ck_inventory_stock_nonnegative"),
+        CheckConstraint("version >= 1", name="ck_inventory_version_positive"),
+    )
+
+    product_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("products.id", name="fk_inventory_product_id_products"),
+        primary_key=True,
+    )
+    stock: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
+    )
+
+    __mapper_args__ = {"version_id_col": version}
+
+
 class LaptopSpec(Base):
     """The optional one-to-one specifications row attached to a product."""
 

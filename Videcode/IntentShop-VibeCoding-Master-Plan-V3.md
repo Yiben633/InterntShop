@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**83/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**84/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1579,13 +1579,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-019 · Tạo inventory với khóa sản phẩm và số lượng
 
-**TODO** · M04 · Thông số và tồn · Điều kiện đầu vào · DB-018 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-019 ngày 2027-01-02 · Điều kiện đầu vào · DB-018 DONE
 
-- [ ] Tạo inventory với khóa sản phẩm và số lượng. Lưu minh chứng vào `docs/qa/S04/DB-019.md`.
-- [ ] **Đạt khi** · Không thể ghi tồn âm kể cả khi thay đổi trực tiếp.
-- [ ] **Hồi quy** · So từng SKU với nguồn trước khi bật bán. Ghi kết quả quan sát được.
+- [x] Tạo inventory với khóa sản phẩm và số lượng. Lưu minh chứng vào [DB-019](../docs/qa/S04/DB-019.md).
+- [x] **Đạt khi** · PostgreSQL từ chối ghi tồn âm trực tiếp; version phải dương.
+- [x] **Hồi quy** · So đủ 12 SKU với catalog, gồm tồn 0; seed lặp, giữ nguyên trạng thái bán; PostgreSQL DEV/TEST và suite 39/39.
+- [x] Người dùng nghiệm thu DB-019 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · Migration `db019_product_inventory`; PostgreSQL DEV/TEST, DB-019 1/1, suite 39/39; API 63/63, Phase 1 34/34, hạ tầng 21/21, demo ngoại tuyến 34/34; Ruff, mypy, traceability đạt. Tiến độ 84/450. [DB-019](../docs/qa/S04/DB-019.md).
+**Bằng chứng** · CHECK `stock >= 0`, so đủ 12 SKU, chống seed lệch và kiểm version đồng thời trong biên bản DB-019.
 **Nếu lỗi** · Phục hồi bản sao thông số cùng tồn thử tương ứng.
 
 <a id="db-020"></a>

@@ -568,6 +568,45 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("**DONE**", evidence)
         self.assertIn("☑ Người dùng đã xác nhận DB-018", evidence)
 
+    def test_db019_inventory_is_product_keyed_and_nonnegative(self):
+        project = trace.ROOT / "IntentShop-Gemini"
+        migration = (project / "migrations" / "versions" / "0015_inventory.py").read_text(
+            encoding="utf-8"
+        )
+        model = (trace.ROOT / "apps" / "api" / "app" / "models.py").read_text(
+            encoding="utf-8"
+        )
+        seed = (trace.ROOT / "infra" / "scripts" / "seed_catalog.py").read_text(
+            encoding="utf-8"
+        )
+        runtime = (trace.ROOT / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (trace.ROOT / "docs" / "qa" / "S04" / "DB-019.md").read_text(
+            encoding="utf-8"
+        )
+        plan = (project / "IntentShop-VibeCoding-Master-Plan-V3.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('revision: str = "db019_product_inventory"', migration)
+        self.assertIn('down_revision: Union[str, None] = "db018_explicit_ports"', migration)
+        self.assertIn('"inventory"', migration)
+        self.assertIn('"fk_inventory_product_id_products"', migration)
+        self.assertIn('"ck_inventory_stock_nonnegative"', migration)
+        self.assertIn('"ck_inventory_version_positive"', migration)
+        self.assertIn('class Inventory(Base):', model)
+        self.assertIn('ForeignKey("products.id", name="fk_inventory_product_id_products")', model)
+        self.assertIn('CheckConstraint("stock >= 0", name="ck_inventory_stock_nonnegative")', model)
+        self.assertIn('"version_id_col": version', model)
+        self.assertIn("def seed_inventory(", seed)
+        self.assertIn('"--include-inventory"', seed)
+        self.assertIn("test_db019_inventory_is_one_to_one_nonnegative_and_matches_catalog", runtime)
+        self.assertIn("**DONE**", evidence)
+        self.assertIn("☑ Người dùng đã xác nhận DB-019", evidence)
+        self.assertIn("Ràng buộc ghi trực tiếp", evidence)
+        self.assertIn("DB-019", plan)
+        self.assertIn("- [ ] Tạo inventory với khóa sản phẩm và số lượng.", plan)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)

@@ -37,7 +37,7 @@ from app.api.v1.auth import SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE_ENV
 from app.database import dispose_database_engines, get_db, get_session_factory
 from app.login_rate_limit import LoginAttemptLimiter
 from app.main import app, create_app
-from app.models import Category, LaptopSpec, Product, User, UserSession
+from app.models import Category, Inventory, LaptopSpec, Product, User, UserSession
 from app.structured_logging import create_access_logger
 from seed_catalog import (
     CATALOG_PATH,
@@ -45,6 +45,7 @@ from seed_catalog import (
     read_catalog,
     seed_catalog,
     seed_connectivity,
+    seed_inventory,
     seed_laptop_specs,
 )
 
@@ -2947,6 +2948,221 @@ class DatabaseReview(unittest.TestCase):
                         "(table_name = 'laptop_specs' AND column_name = 'ports')"
                     ).fetchone()[0]
                     self.assertEqual(removed_columns, 0)
+                self.migrate(target, command.upgrade, "head")
+                self.migrate(target, command.check)
+
+    def test_db019_inventory_is_one_to_one_nonnegative_and_matches_catalog(self):
+        self.assertTrue(revision_is_applied("db019_product_inventory"))
+        products = read_catalog()
+        self.assertEqual(len(products), 12)
+        self.assertTrue(all(product.stock >= 0 for product in products))
+        self.assertEqual(
+            list(Inventory.__table__.primary_key.columns.keys()), ["product_id"]
+        )
+        inventory_fk = list(Inventory.__table__.foreign_keys)
+        self.assertEqual(len(inventory_fk), 1)
+        self.assertEqual(inventory_fk[0].name, "fk_inventory_product_id_products")
+        self.assertEqual(inventory_fk[0].target_fullname, "products.id")
+        self.assertIs(Inventory.__mapper__.version_id_col, Inventory.__table__.c.version)
+
+        with tempfile.TemporaryDirectory() as directory:
+            invalid_catalog = Path(directory) / "negative-stock.csv"
+            invalid_catalog.write_text(
+                CATALOG_PATH.read_text(encoding="utf-8-sig").replace(
+                    "A04,Chuột Sương A,mouse,190000,0,1",
+                    "A04,Chuột Sương A,mouse,190000,-1,1",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "invalid price, stock or active flag"):
+                read_catalog(invalid_catalog)
+
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                url = self.env["DATABASE_URL_" + target]
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+                with psycopg.connect(url, autocommit=True) as app_connection:
+                    self.assertEqual(
+                        app_connection.execute("SELECT current_user").fetchone()[0],
+                        self.env["POSTGRES_APP_USER"],
+                    )
+                    before = app_connection.execute(
+                        "SELECT (SELECT count(*) FROM categories), "
+                        "(SELECT count(*) FROM products), "
+                        "(SELECT count(DISTINCT sku) FROM products), "
+                        "(SELECT count(*) FROM inventory), "
+                        "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                    ).fetchone()
+                    self.assertEqual(before[:4], (0, 0, 0, 0))
+                    self.assertEqual(seed_catalog(app_connection), (3, 12))
+                    active_before_inventory = app_connection.execute(
+                        "SELECT sku, active FROM products ORDER BY sku"
+                    ).fetchall()
+                    self.assertEqual(seed_inventory(app_connection), 12)
+                    self.assertEqual(seed_inventory(app_connection), 12)
+
+                    stored = app_connection.execute(
+                        "SELECT products.sku, inventory.stock, inventory.version, products.active "
+                        "FROM inventory JOIN products ON products.id = inventory.product_id "
+                        "ORDER BY products.sku"
+                    ).fetchall()
+                    self.assertEqual(
+                        stored,
+                        [
+                            (product.sku, product.stock, 1, product.active)
+                            for product in sorted(products, key=lambda item: item.sku)
+                        ],
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT products.sku FROM inventory "
+                            "JOIN products ON products.id = inventory.product_id "
+                            "WHERE inventory.stock = 0 ORDER BY products.sku"
+                        ).fetchall(),
+                        [
+                            (product.sku,)
+                            for product in sorted(products, key=lambda item: item.sku)
+                            if product.stock == 0
+                        ],
+                    )
+                    l02_id = app_connection.execute(
+                        "SELECT id FROM products WHERE sku = 'L02'"
+                    ).fetchone()[0]
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE inventory SET stock = -1 WHERE product_id = %s", (l02_id,)
+                        )
+                    with self.assertRaises(psycopg.errors.CheckViolation):
+                        app_connection.execute(
+                            "UPDATE inventory SET version = 0 WHERE product_id = %s", (l02_id,)
+                        )
+                    with self.assertRaises(psycopg.errors.ForeignKeyViolation):
+                        app_connection.execute(
+                            "INSERT INTO inventory (product_id, stock) VALUES (%s, 1)",
+                            (uuid4(),),
+                        )
+                    with self.assertRaises(psycopg.errors.UniqueViolation):
+                        app_connection.execute(
+                            "INSERT INTO inventory (product_id, stock) VALUES (%s, 1)",
+                            (l02_id,),
+                        )
+
+                    app_connection.execute(
+                        "UPDATE inventory SET stock = 2 WHERE product_id = %s", (l02_id,)
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                        seed_inventory(app_connection)
+                    app_connection.execute(
+                        "UPDATE inventory SET stock = 1 WHERE product_id = %s", (l02_id,)
+                    )
+
+                    with patch.dict(
+                        os.environ,
+                        {**self.env, "INTENTSHOP_DB_TARGET": target.lower()},
+                    ), get_session_factory()() as db:
+                        inventory = db.get(Inventory, l02_id)
+                        self.assertIsNotNone(inventory)
+                        assert inventory is not None
+                        self.assertEqual((inventory.stock, inventory.version), (1, 1))
+                        inventory.stock = 2
+                        db.commit()
+                        db.refresh(inventory)
+                        self.assertEqual((inventory.stock, inventory.version), (2, 2))
+
+                    with patch.dict(
+                        os.environ,
+                        {**self.env, "INTENTSHOP_DB_TARGET": target.lower()},
+                    ):
+                        factory = get_session_factory()
+                        with factory() as winner, factory() as stale:
+                            winning_inventory = winner.get(Inventory, l02_id)
+                            stale_inventory = stale.get(Inventory, l02_id)
+                            self.assertIsNotNone(winning_inventory)
+                            self.assertIsNotNone(stale_inventory)
+                            assert winning_inventory is not None and stale_inventory is not None
+                            self.assertEqual(
+                                (winning_inventory.version, stale_inventory.version), (2, 2)
+                            )
+                            winning_inventory.stock = 3
+                            winner.commit()
+                            winner.refresh(winning_inventory)
+                            self.assertEqual(winning_inventory.version, 3)
+                            stale_inventory.stock = 4
+                            with self.assertRaises(StaleDataError):
+                                stale.commit()
+                            stale.rollback()
+
+                    final_l02 = app_connection.execute(
+                        "SELECT stock, version FROM inventory WHERE product_id = %s", (l02_id,)
+                    ).fetchone()
+                    self.assertEqual(final_l02, (3, 3))
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT sku, active FROM products ORDER BY sku"
+                        ).fetchall(),
+                        active_before_inventory,
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM inventory "
+                            "JOIN products ON products.id = inventory.product_id "
+                            "JOIN categories ON categories.id = products.category_id "
+                            "WHERE categories.code IS NULL"
+                        ).fetchone()[0],
+                        0,
+                    )
+
+                    app_connection.execute("DELETE FROM inventory")
+                    app_connection.execute(
+                        "DELETE FROM products WHERE sku = ANY(%s)",
+                        ([product.sku for product in products],),
+                    )
+                    app_connection.execute(
+                        "DELETE FROM categories WHERE code = ANY(%s)",
+                        (sorted({product.category for product in products}),),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT (SELECT count(*) FROM categories), "
+                            "(SELECT count(*) FROM products), "
+                            "(SELECT count(DISTINCT sku) FROM products), "
+                            "(SELECT count(*) FROM inventory), "
+                            "(SELECT count(*) FROM users), (SELECT count(*) FROM sessions)"
+                        ).fetchone(),
+                        before,
+                    )
+
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    self.assertEqual(
+                        owner.execute(
+                            "SELECT tableowner FROM pg_tables "
+                            "WHERE schemaname = 'public' AND tablename = 'inventory'"
+                        ).fetchone()[0],
+                        self.env["POSTGRES_MIGRATION_USER"],
+                    )
+                    self.assertEqual(
+                        dict(
+                            owner.execute(
+                                "SELECT conname, contype FROM pg_constraint "
+                                "WHERE conrelid = 'public.inventory'::regclass"
+                            ).fetchall()
+                        ),
+                        {
+                            "pk_inventory": "p",
+                            "fk_inventory_product_id_products": "f",
+                            "ck_inventory_stock_nonnegative": "c",
+                            "ck_inventory_version_positive": "c",
+                        },
+                    )
+
+                self.migrate(target, command.downgrade, "db018_explicit_ports")
+                with psycopg.connect(url) as app_connection:
+                    self.assertIsNone(
+                        app_connection.execute(
+                            "SELECT to_regclass('public.inventory')"
+                        ).fetchone()[0]
+                    )
                 self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
 
