@@ -67,7 +67,7 @@ Các lệnh ghi sản phẩm yêu cầu phiên admin và đúng một `Origin` k
 - Khi có `specifications`, PATCH thay cả bộ thông số. Trường bỏ trống trong bộ mới trở thành `null`. Bỏ hẳn `specifications` để giữ nguyên bộ cũ. Nếu hai tab cùng lưu một phiên bản, một tab nhận 409 `VERSION_CONFLICT` kể cả khi thêm thông số lần đầu.
 - Sau khi mất phản hồi hoặc gặp xung đột, tìm lại SKU trong các trang `GET /admin/products` rồi đối chiếu dữ liệu và phiên bản trước khi gửi lại. Mỗi phản hồi lấy `items` và `total` tại cùng một thời điểm. Các lần đọc khác nhau có thể thấy dữ liệu mới.
 - `GET /admin/inventory/{sku}` đọc tồn và ledger bằng một truy vấn DB; response không cache. So `ledger_total` với `stock` để kiểm tra sổ; SKU lạ trả 404, còn draft hợp lệ chưa có dòng inventory trả `stock=null`, `inventory_version=null`, `ledger_total=0` và `movements=[]`.
-- `POST /admin/inventory/{sku}/adjustments` chỉ ghi khi lý do có nội dung, version hiện tại khớp và khóa idempotency hợp lệ. Gửi lại cùng khóa/nội dung không cộng delta lần hai; khóa đã gắn với adjustment khác trả 409.
+- `POST /admin/inventory/{sku}/adjustments` khóa dòng inventory trước khi kiểm tra version và số lượng; hai lệnh cùng version được xử lý tuần tự, request cũ nhận 409 và không thể làm tồn âm. Chỉ ghi khi lý do có nội dung và khóa idempotency hợp lệ. Gửi lại cùng khóa/nội dung không cộng delta lần hai; khóa đã gắn với adjustment khác trả 409.
 
 Đăng ký chỉ nhận `email` và `password`. Pydantic từ chối mọi trường ngoài schema, gồm `role`, `is_admin` và `permissions`, trước khi mở giao dịch hoặc băm mật khẩu. Câu lệnh tạo user cũng ghi rõ `role=buyer`; response chỉ có role `buyer`. Không có API công khai để nâng role.
 

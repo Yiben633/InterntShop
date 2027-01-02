@@ -2185,6 +2185,135 @@ class DatabaseReview(unittest.TestCase):
                     db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
         self.assertNotIn(admin_email, log.getvalue())
 
+    def test_be024_concurrent_final_decrements_do_not_make_stock_negative_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE024-FINAL-{suffix}"
+        admin_email = f"be024-admin-{suffix}@example.com"
+        admin_session_id = uuid4()
+        opening_key = f"BE024-OPEN-{suffix}"
+        adjustment_keys = [f"BE024-DOWN-A-{suffix}", f"BE024-DOWN-B-{suffix}"]
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE024 final stock fixture', 15000000, false, "
+                "'BE-024 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 5, 1)",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO stock_movements "
+                "(product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 5, 'opening', 'BE-024 opening balance', %s)",
+                (product_id, opening_key),
+            )
+
+        async def concurrent_decrements():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={
+                        "origin": "http://testserver",
+                        "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
+                    },
+                ) as client:
+                    path = f"/api/v1/admin/inventory/{sku}/adjustments"
+                    requests = [
+                        client.post(
+                            path,
+                            json={
+                                "delta": -4,
+                                "reason": f"BE-024 competing decrement {index}",
+                                "expected_version": 1,
+                            },
+                            headers={"Idempotency-Key": key},
+                        )
+                        for index, key in enumerate(adjustment_keys, start=1)
+                    ]
+                    return await asyncio.gather(*requests)
+
+        try:
+            first, second = asyncio.run(concurrent_decrements())
+            responses = (first, second)
+            self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+            winner = next(response for response in responses if response.status_code == 201)
+            loser = next(response for response in responses if response.status_code == 409)
+            self.assertEqual(loser.json()["error"]["code"], "VERSION_CONFLICT")
+            self.assertEqual((winner.json()["stock"], winner.json()["inventory_version"]), (1, 2))
+            winner_key = winner.json()["movement"]["operation_key"]
+            self.assertIn(winner_key, adjustment_keys)
+
+            async def read_inventory():
+                with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                    api = create_app(logger=create_access_logger(log))
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=api),
+                        base_url="http://testserver",
+                        headers={
+                            "cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}",
+                        },
+                    ) as client:
+                        return await client.get(f"/api/v1/admin/inventory/{sku}")
+
+            detail = asyncio.run(read_inventory())
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(
+                (detail.json()["stock"], detail.json()["inventory_version"]), (1, 2)
+            )
+            self.assertEqual(detail.json()["ledger_total"], 1)
+            self.assertEqual([item["delta"] for item in detail.json()["movements"]], [5, -4])
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                stock, version = db.execute(
+                    "SELECT stock, version FROM inventory WHERE product_id = %s", (product_id,)
+                ).fetchone()
+                ledger_total = db.execute(
+                    "SELECT COALESCE(sum(delta), 0) FROM stock_movements WHERE product_id = %s",
+                    (product_id,),
+                ).fetchone()[0]
+                keys = db.execute(
+                    "SELECT operation_key FROM stock_movements WHERE product_id = %s",
+                    (product_id,),
+                ).fetchall()
+                self.assertEqual((stock, version, ledger_total), (1, 2, 1))
+                self.assertEqual({row[0] for row in keys}, {opening_key, winner_key})
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute("DELETE FROM sessions WHERE id = %s", (admin_session_id,))
+                db.execute("DELETE FROM users WHERE id = %s", (admin_id,))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

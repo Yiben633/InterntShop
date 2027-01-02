@@ -229,6 +229,7 @@ def adjust_admin_inventory(
             if product is None:
                 raise HTTPException(status_code=404) from None
 
+            # Serialize adjustments for one SKU before checking version or available stock.
             inventory = session.scalar(
                 select(Inventory)
                 .where(Inventory.product_id == product.id)
