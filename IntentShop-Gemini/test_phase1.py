@@ -196,7 +196,7 @@ class PhaseOne(unittest.TestCase):
         keys = {(name, column) for name, body in actual.items()
                 for column in re.findall(r"^ +uuid (\w+) .*?\bFK\b", body, re.M)}
         matrix = re.findall(r"^\| `(\w+)\.(\w+) → (\w+)\.id`", erd, re.M)
-        self.assertEqual(len(matrix), 26)
+        self.assertEqual(len(matrix), 27)
         self.assertCountEqual(keys, [(child, column) for child, column, _ in matrix])
         edges = [(parent.removesuffix("_ref"), child.removesuffix("_ref"))
                  for parent, child in re.findall(r"^    (\w+) \S+--\S+ (\w+) :", erd, re.M)]

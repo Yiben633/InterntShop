@@ -1529,6 +1529,12 @@ class RegistrationRouteTests(unittest.IsolatedAsyncioTestCase):
             {"delta": 2, "reason": "bad\x00reason", "expected_version": 1},
             {"delta": 0, "reason": "zero delta", "expected_version": 1},
             {"delta": True, "reason": "test reason", "expected_version": 1},
+            {
+                "delta": 2,
+                "reason": "forged actor must be rejected",
+                "expected_version": 1,
+                "actor_user_id": str(uuid4()),
+            },
         )
         for payload in invalid_requests:
             with self.subTest(payload=payload):

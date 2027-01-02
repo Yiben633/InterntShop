@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
-from app.api.v1.auth import require_admin
+from app.api.v1.auth import ProfileResponse, require_admin
 from app.database import DatabaseConfigurationError, get_db
 from app.errors import REQUEST_ID_DOC, ErrorEnvelope
 from app.models import Inventory, Product, StockMovement
@@ -50,6 +50,7 @@ class AdminStockMovementItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    actor_user_id: UUID | None
     order_item_id: UUID | None
     delta: int
     movement_type: str
@@ -137,6 +138,7 @@ def read_admin_inventory(
             Inventory.stock,
             Inventory.version,
             StockMovement.id,
+            StockMovement.actor_user_id,
             StockMovement.order_item_id,
             StockMovement.delta,
             StockMovement.movement_type,
@@ -156,6 +158,7 @@ def read_admin_inventory(
     movements = [
         AdminStockMovementItem(
             id=movement_id,
+            actor_user_id=actor_user_id,
             order_item_id=order_item_id,
             delta=delta,
             movement_type=movement_type,
@@ -169,6 +172,7 @@ def read_admin_inventory(
             _stock,
             _inventory_version,
             movement_id,
+            actor_user_id,
             order_item_id,
             delta,
             movement_type,
@@ -210,6 +214,7 @@ def read_admin_inventory(
 def adjust_admin_inventory(
     sku: Annotated[str, Path(max_length=64, pattern=r"^[^\x00]+$")],
     payload: InventoryAdjustmentRequest,
+    profile: Annotated[ProfileResponse, Depends(require_admin)],
     response: Response,
     operation_key: Annotated[
         str,
@@ -272,6 +277,7 @@ def adjust_admin_inventory(
                     movement_type="adjustment",
                     reason=payload.reason,
                     operation_key=operation_key,
+                    actor_user_id=profile.id,
                 )
                 _require_same_adjustment(
                     movement,

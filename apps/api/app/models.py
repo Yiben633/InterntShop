@@ -160,6 +160,7 @@ class StockMovement(Base):
         UniqueConstraint(
             "order_item_id", "movement_type", name="uq_stock_movements_order_item_type"
         ),
+        Index("ix_stock_movements_actor_user_id", "actor_user_id"),
         CheckConstraint("delta <> 0", name="ck_stock_movements_delta_nonzero"),
         CheckConstraint(
             "length(trim(movement_type)) > 0", name="ck_stock_movements_type_nonblank"
@@ -184,6 +185,15 @@ class StockMovement(Base):
         Uuid(as_uuid=True),
         ForeignKey("products.id", name="fk_stock_movements_product_id_products"),
         nullable=False,
+    )
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            name="fk_stock_movements_actor_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
     )
     # A nullable order-item key is retained now; its FK is added when M11 creates order_items.
     order_item_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)

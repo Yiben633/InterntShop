@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**99/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**100/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1826,13 +1826,14 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### BE-025 · Ghi người thao tác và thời điểm điều chỉnh
 
-**TODO** · M04 · Điều chỉnh kho · Điều kiện đầu vào · BE-024 DONE
+**DONE** · M04 · Điều chỉnh kho · Người dùng nghiệm thu BE-025 ngày 2027-01-02 · Điều kiện đầu vào · BE-024 DONE
 
-- [ ] Ghi người thao tác và thời điểm điều chỉnh. Lưu minh chứng vào `docs/qa/S04/BE-025.md`.
-- [ ] **Đạt khi** · Người gọi không thể gán tên người khác vào log.
-- [ ] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Ghi người thao tác và thời điểm điều chỉnh. Lưu minh chứng vào [BE-025](../docs/qa/S04/BE-025.md).
+- [x] **Đạt khi** · Người gọi không thể gán tên người khác vào log.
+- [x] **Hồi quy** · So tổng biến động với số tồn hiện tại. Ghi kết quả quan sát được.
+- [x] Người dùng nghiệm thu BE-025 ngày 2027-01-02.
 
-**Bằng chứng** · Request, response và trạng thái sau xử lý. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · API 80/80; PostgreSQL BE-007–BE-025 26/26; infra 36/36; Phase 1 40/40; demo 34/34; web 55/55; Ruff, mypy, kiểm tra kế hoạch và truy vết đạt. Actor giả mạo bị 422 trước khi ghi; adjustment hợp lệ ghi admin hiện hành và timestamp DB; tồn cuối 7, ledger tổng 7. Tiến độ 100/450. [BE-025](../docs/qa/S04/BE-025.md).
 **Nếu lỗi** · Ghi bút toán bù trên dữ liệu thử, giữ lịch sử.
 
 **Màn hình quản trị hàng** · UI-011 đến UI-015

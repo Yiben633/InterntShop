@@ -2314,6 +2314,159 @@ class DatabaseReview(unittest.TestCase):
                     db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
         self.assertNotIn(admin_email, log.getvalue())
 
+    def test_be025_adjustment_actor_and_timestamp_come_from_server_on_postgres(self):
+        suffix = uuid4().hex[:12]
+        sku = f"BE025-ACTOR-{suffix}"
+        admin_email = f"be025-admin-{suffix}@example.com"
+        buyer_email = f"be025-buyer-{suffix}@example.com"
+        admin_session_id, buyer_session_id = uuid4(), uuid4()
+        opening_key = f"BE025-OPEN-{suffix}"
+        adjustment_key = f"BE025-ADJUST-{suffix}"
+        log = StringIO()
+
+        with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+            category_row = db.execute(
+                "INSERT INTO categories (code) VALUES ('laptop') "
+                "ON CONFLICT (code) DO NOTHING RETURNING id"
+            ).fetchone()
+            category_created = category_row is not None
+            category_id = (
+                category_row[0]
+                if category_row is not None
+                else db.execute("SELECT id FROM categories WHERE code = 'laptop'").fetchone()[0]
+            )
+            admin_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'admin') RETURNING id",
+                (admin_email,),
+            ).fetchone()[0]
+            buyer_id = db.execute(
+                "INSERT INTO users (email, role) VALUES (%s, 'buyer') RETURNING id",
+                (buyer_email,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions (id, user_id, expires_at) VALUES "
+                "(%s, %s, statement_timestamp() + interval '1 hour'), "
+                "(%s, %s, statement_timestamp() + interval '1 hour')",
+                (admin_session_id, admin_id, buyer_session_id, buyer_id),
+            )
+            product_id = db.execute(
+                "INSERT INTO products "
+                "(category_id, sku, name, price_vnd, active, source, is_synthetic) "
+                "VALUES (%s, %s, 'BE025 actor fixture', 15000000, false, "
+                "'BE-025 test fixture', true) RETURNING id",
+                (category_id, sku),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO inventory (product_id, stock, version) VALUES (%s, 4, 1)",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO stock_movements "
+                "(product_id, delta, movement_type, reason, operation_key) "
+                "VALUES (%s, 4, 'opening', 'BE-025 opening balance', %s)",
+                (product_id, opening_key),
+            )
+
+        async def exercise():
+            with patch.dict(os.environ, {**self.env, "INTENTSHOP_DB_TARGET": "test"}):
+                api = create_app(logger=create_access_logger(log))
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=api),
+                    base_url="http://testserver",
+                    headers={"origin": "http://testserver"},
+                ) as client:
+                    path = f"/api/v1/admin/inventory/{sku}"
+                    admin = {"cookie": f"{SESSION_COOKIE_NAME}={admin_session_id}"}
+                    forged = await client.post(
+                        f"{path}/adjustments",
+                        json={
+                            "delta": 3,
+                            "reason": "BE-025 valid restock",
+                            "expected_version": 1,
+                            "actor_user_id": str(buyer_id),
+                        },
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    accepted = await client.post(
+                        f"{path}/adjustments",
+                        json={
+                            "delta": 3,
+                            "reason": "BE-025 valid restock",
+                            "expected_version": 1,
+                        },
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    replayed = await client.post(
+                        f"{path}/adjustments",
+                        json={
+                            "delta": 3,
+                            "reason": "BE-025 valid restock",
+                            "expected_version": 1,
+                        },
+                        headers={**admin, "Idempotency-Key": adjustment_key},
+                    )
+                    history = await client.get(path, headers=admin)
+            return forged, accepted, replayed, history
+
+        try:
+            forged, accepted, replayed, history = asyncio.run(exercise())
+            self.assertEqual(forged.status_code, 422, forged.text)
+            self.assertEqual(forged.json()["error"]["code"], "VALIDATION_ERROR")
+            self.assertEqual(accepted.status_code, 201, accepted.text)
+            body = accepted.json()
+            movement = body["movement"]
+            self.assertEqual((body["stock"], body["inventory_version"]), (7, 2))
+            self.assertEqual(movement["actor_user_id"], str(admin_id))
+            self.assertEqual(movement["delta"], 3)
+            created_at = datetime.fromisoformat(movement["created_at"])
+            self.assertIsNotNone(created_at.tzinfo)
+            self.assertIsNotNone(created_at.utcoffset())
+            self.assertLessEqual(created_at, datetime.now(timezone.utc))
+            self.assertEqual(replayed.status_code, 201, replayed.text)
+            self.assertEqual(replayed.json(), body)
+
+            self.assertEqual(history.status_code, 200, history.text)
+            detail = history.json()
+            self.assertEqual((detail["stock"], detail["inventory_version"]), (7, 2))
+            self.assertEqual(detail["ledger_total"], 7)
+            self.assertEqual(
+                [(item["operation_key"], item["actor_user_id"]) for item in detail["movements"]],
+                [(opening_key, None), (adjustment_key, str(admin_id))],
+            )
+            self.assertTrue(all(item["created_at"] for item in detail["movements"]))
+
+            with psycopg.connect(self.env["DATABASE_URL_TEST"]) as db:
+                stock, version = db.execute(
+                    "SELECT stock, version FROM inventory WHERE product_id = %s", (product_id,)
+                ).fetchone()
+                ledger_total, movement_count = db.execute(
+                    "SELECT COALESCE(sum(delta), 0), count(*) FROM stock_movements "
+                    "WHERE product_id = %s",
+                    (product_id,),
+                ).fetchone()
+                actor, db_created_at = db.execute(
+                    "SELECT actor_user_id, created_at FROM stock_movements "
+                    "WHERE operation_key = %s",
+                    (adjustment_key,),
+                ).fetchone()
+            self.assertEqual((stock, version, ledger_total, movement_count), (7, 2, 7, 2))
+            self.assertEqual(actor, admin_id)
+            self.assertEqual(db_created_at, created_at)
+        finally:
+            with psycopg.connect(self.env["DATABASE_MIGRATION_URL_TEST"], autocommit=True) as db:
+                db.execute("DELETE FROM stock_movements WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM inventory WHERE product_id = %s", (product_id,))
+                db.execute("DELETE FROM products WHERE id = %s", (product_id,))
+                db.execute(
+                    "DELETE FROM sessions WHERE id = ANY(%s)",
+                    ([admin_session_id, buyer_session_id],),
+                )
+                db.execute("DELETE FROM users WHERE id = ANY(%s)", ([admin_id, buyer_id],))
+                if category_created:
+                    db.execute("DELETE FROM categories WHERE id = %s", (category_id,))
+        self.assertNotIn(admin_email, log.getvalue())
+        self.assertNotIn(buyer_email, log.getvalue())
+
     def test_db001_reset_is_scoped_and_restores_permissions(self):
         ids = "SELECT string_agg(oid::text, ',' ORDER BY datname) FROM pg_database WHERE datname IN ('review_dev','review_test')"
         before = self.sql("DEV", ids).split(",")

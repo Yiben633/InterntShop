@@ -24,6 +24,7 @@ def record_stock_movement(
     reason: str,
     operation_key: str,
     order_item_id: UUID | None = None,
+    actor_user_id: UUID | None = None,
 ) -> tuple[StockMovement, bool]:
     """Write one movement and update its balance in the caller's transaction.
 
@@ -42,6 +43,7 @@ def record_stock_movement(
         insert(StockMovement)
         .values(
             product_id=product_id,
+            actor_user_id=actor_user_id,
             order_item_id=order_item_id,
             delta=delta,
             movement_type=movement_type,
