@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +17,7 @@ from psycopg.types.json import Json
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG_PATH = ROOT / "IntentShop-Gemini" / "catalog.csv"
+CATALOG_SNAPSHOT_PATH = ROOT / "IntentShop-Gemini" / "catalog-snapshot.json"
 SOURCE_PROVENANCE = "V3 Appendix C"
 PORT_TYPES = ("USB-A", "USB-C")
 CATEGORY_CODES = frozenset({"keyboard", "laptop", "mouse"})
@@ -217,6 +220,58 @@ def read_catalog(path: Path = CATALOG_PATH) -> list[SeedProduct]:
     if not products:
         raise ValueError("Catalog contains no product rows.")
     return products
+
+
+def verify_catalog_snapshot(
+    path: Path = CATALOG_PATH,
+    manifest_path: Path = CATALOG_SNAPSHOT_PATH,
+) -> str:
+    """Verify the frozen sample file and its named inventory edge cases."""
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise ValueError("Catalog snapshot manifest could not be read.") from None
+    if not isinstance(manifest, dict):
+        raise ValueError("Catalog snapshot manifest must be a JSON object.")
+    snapshot_id = manifest.get("snapshot_id")
+    if snapshot_id != "catalog-small-v1":
+        raise ValueError("Catalog snapshot manifest has an unsupported snapshot_id.")
+    if manifest.get("file") != path.name:
+        raise ValueError("Catalog snapshot manifest names a different source file.")
+    try:
+        source = path.read_bytes().replace(b"\r\n", b"\n")
+        digest = hashlib.sha256(source).hexdigest()
+    except OSError:
+        raise ValueError("Catalog snapshot source file could not be read.") from None
+    if digest != manifest.get("sha256"):
+        raise ValueError(f"Catalog snapshot {snapshot_id} SHA-256 mismatch; refusing to seed.")
+
+    products = read_catalog(path)
+    categories: dict[str, int] = {}
+    for product in products:
+        categories[product.category] = categories.get(product.category, 0) + 1
+    if len(products) != manifest.get("sku_count"):
+        raise ValueError(f"Catalog snapshot {snapshot_id} SKU count does not match its manifest.")
+    if sum(product.stock for product in products) != manifest.get("stock_total"):
+        raise ValueError(f"Catalog snapshot {snapshot_id} stock total does not match its manifest.")
+    if categories != manifest.get("category_counts"):
+        raise ValueError(f"Catalog snapshot {snapshot_id} category counts do not match its manifest.")
+
+    edge_states = manifest.get("edge_states")
+    required_edge_states = {
+        "L05": {"stock": 0, "active": True},
+        "L07": {"stock": 2, "active": False},
+    }
+    if edge_states != required_edge_states:
+        raise ValueError(f"Catalog snapshot {snapshot_id} edge states do not match the frozen contract.")
+    by_sku = {product.sku: product for product in products}
+    for sku, expected in edge_states.items():
+        product = by_sku.get(sku)
+        if product is None or not isinstance(expected, dict):
+            raise ValueError(f"Catalog snapshot {snapshot_id} has an invalid edge state for {sku}.")
+        if expected.get("stock") != product.stock or expected.get("active") is not product.active:
+            raise ValueError(f"Catalog snapshot {snapshot_id} edge state for {sku} does not match.")
+    return snapshot_id
 
 
 def _checked_product_id(connection: Connection, product: SeedProduct) -> UUID:
@@ -516,6 +571,7 @@ def main() -> None:
     args = parser.parse_args()
     target = args.target
     settings["INTENTSHOP_DB_TARGET"] = target
+    snapshot_id = verify_catalog_snapshot()
     # psycopg accepts a libpq URI, without SQLAlchemy's +psycopg driver suffix.
     url = resolve_database_url(settings).set(drivername="postgresql")
     with (
@@ -544,7 +600,7 @@ def main() -> None:
     print(
         f"PASS · seeded and verified {product_count} synthetic products "
         f"from {SOURCE_PROVENANCE} in {category_count} categories{spec_summary}{port_summary}"
-        f"{inventory_summary} "
+        f"{inventory_summary} · snapshot={snapshot_id} "
         f"· target={target}"
     )
 

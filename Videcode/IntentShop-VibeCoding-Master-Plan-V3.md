@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**89/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**90/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1672,13 +1672,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-025 · Đóng băng phiên bản dữ liệu mẫu nhỏ
 
-**TODO** · M04 · Bộ dữ liệu mẫu · Điều kiện đầu vào · DB-024 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-025 ngày 2027-01-02 · Điều kiện đầu vào · DB-024 DONE
 
-- [ ] Đóng băng phiên bản dữ liệu mẫu nhỏ. Lưu minh chứng vào `docs/qa/S04/DB-025.md`.
-- [ ] **Đạt khi** · Có thể phục hồi chính xác L05 hết hàng và L07 ẩn.
-- [ ] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn. Ghi kết quả quan sát được.
+- [x] Đóng băng phiên bản dữ liệu mẫu nhỏ. Lưu minh chứng vào [DB-025](../docs/qa/S04/DB-025.md).
+- [x] **Đạt khi** · Có thể phục hồi chính xác L05 hết hàng và L07 ẩn.
+- [x] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn trên PostgreSQL DEV/TEST, gồm seed mới và trạng thái đã có tồn chưa có movement.
+- [x] Người dùng nghiệm thu DB-025 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · Snapshot `catalog-small-v1`, SHA-256 `64e245424ac3decfec42e4edd6873ab3dd132d5745ffbd2a0ed44c0de329d310`; PostgreSQL DB-020–DB-025 7/7; 12 SKU, 8 laptop specs, tồn 29, 10 opening movements; L05 active/tồn 0, L07 hidden/tồn 2. Tiến độ 90/450. [DB-025](../docs/qa/S04/DB-025.md).
+**Bằng chứng** · Manifest, hash, các cột sản phẩm/thông số/tồn và truy vấn trước/sau seed trong [DB-025](../docs/qa/S04/DB-025.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
 **Quản trị sản phẩm** · BE-016 đến BE-020

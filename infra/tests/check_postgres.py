@@ -59,6 +59,7 @@ from seed_catalog import (
     seed_connectivity,
     seed_inventory,
     seed_laptop_specs,
+    verify_catalog_snapshot,
 )
 
 EXAMPLE = ROOT / "infra/.env.example"
@@ -3996,6 +3997,143 @@ class DatabaseReview(unittest.TestCase):
                     app_connection.execute("DELETE FROM laptop_specs")
                     app_connection.execute("DELETE FROM products")
                     app_connection.execute("DELETE FROM categories")
+
+    def test_db025_frozen_catalog_restores_exact_states_and_specs(self):
+        products = read_catalog()
+        skus = [product.sku for product in products]
+        categories = sorted({product.category for product in products})
+        self.assertEqual(verify_catalog_snapshot(), "catalog-small-v1")
+
+        def cleanup(target_name):
+            target_key = target_name.upper()
+            with psycopg.connect(
+                self.env["DATABASE_MIGRATION_URL_" + target_key], autocommit=True
+            ) as migration_db:
+                migration_db.execute(
+                    "DELETE FROM stock_movements WHERE product_id IN "
+                    "(SELECT id FROM products WHERE sku = ANY(%s))",
+                    (skus,),
+                )
+            with psycopg.connect(
+                self.env["DATABASE_URL_" + target_key], autocommit=True
+            ) as app_connection:
+                app_connection.execute(
+                    "DELETE FROM inventory WHERE product_id IN "
+                    "(SELECT id FROM products WHERE sku = ANY(%s))",
+                    (skus,),
+                )
+                app_connection.execute(
+                    "DELETE FROM laptop_specs WHERE product_id IN "
+                    "(SELECT id FROM products WHERE sku = ANY(%s))",
+                    (skus,),
+                )
+                app_connection.execute("DELETE FROM products WHERE sku = ANY(%s)", (skus,))
+                app_connection.execute("DELETE FROM categories WHERE code = ANY(%s)", (categories,))
+
+        def snapshot(connection):
+            return connection.execute(
+                "SELECT p.sku, p.name, c.code, p.price_vnd, p.active, i.stock, "
+                "s.ram_gb, s.ssd_gb, s.gpu_type, s.weight_g, s.vram_gb, s.ports, "
+                "p.requires_port FROM products p "
+                "JOIN categories c ON c.id=p.category_id "
+                "LEFT JOIN inventory i ON i.product_id=p.id "
+                "LEFT JOIN laptop_specs s ON s.product_id=p.id ORDER BY p.sku"
+            ).fetchall()
+
+        expected = {
+            product.sku: (
+                product.name,
+                product.category,
+                product.price_vnd,
+                product.active,
+                product.stock,
+                product.ram_gb,
+                product.ssd_gb,
+                product.gpu_type,
+                product.weight_g,
+                product.vram_gb,
+                list(product.ports) if product.ports is not None else None,
+                product.requires_port,
+            )
+            for product in products
+        }
+
+        for target in ("DEV", "TEST"):
+            target_name = target.lower()
+            with self.subTest(target=target):
+                cleanup(target_name)
+                try:
+                    if target == "TEST":
+                        with psycopg.connect(
+                            self.env["DATABASE_URL_TEST"], autocommit=True
+                        ) as legacy:
+                            self.assertEqual(seed_catalog(legacy), (3, 12))
+                            self.assertEqual(seed_laptop_specs(legacy), 8)
+                            self.assertEqual(seed_connectivity(legacy), (8, 4))
+                            for product in products:
+                                product_id = legacy.execute(
+                                    "SELECT id FROM products WHERE sku=%s", (product.sku,)
+                                ).fetchone()[0]
+                                legacy.execute(
+                                    "INSERT INTO inventory (product_id, stock) VALUES (%s, %s)",
+                                    (product_id, product.stock),
+                                )
+
+                    def seed_snapshot():
+                        return subprocess.run(
+                            [
+                                sys.executable,
+                                "-X",
+                                "utf8",
+                                "-B",
+                                "infra/scripts/seed_catalog.py",
+                                "--target",
+                                target_name,
+                                "--include-connectivity",
+                                "--include-inventory",
+                            ],
+                            cwd=ROOT,
+                            env=self.env,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            timeout=30,
+                            check=False,
+                        )
+
+                    seeded = seed_snapshot()
+                    self.assertEqual(seeded.returncode, 0, seeded.stderr)
+                    self.assertIn("snapshot=catalog-small-v1", seeded.stdout)
+                    with psycopg.connect(
+                        self.env["DATABASE_URL_" + target], autocommit=True
+                    ) as app_connection:
+                        rows = snapshot(app_connection)
+                        self.assertEqual(len(rows), 12)
+                        for row in rows:
+                            sku, *actual = row
+                            self.assertEqual(tuple(actual), expected[sku], sku)
+                        by_sku = {row[0]: row for row in rows}
+                        self.assertEqual((by_sku["L05"][4], by_sku["L05"][5]), (True, 0))
+                        self.assertEqual((by_sku["L07"][4], by_sku["L07"][5]), (False, 2))
+                        self.assertEqual(
+                            app_connection.execute(
+                                "SELECT count(*), coalesce(sum(delta), 0) FROM stock_movements"
+                            ).fetchone(),
+                            (10, 29),
+                        )
+                        self.assertEqual(
+                            app_connection.execute("SELECT count(*) FROM laptop_specs").fetchone()[0],
+                            8,
+                        )
+
+                    repeated = seed_snapshot()
+                    self.assertEqual(repeated.returncode, 0, repeated.stderr)
+                    with psycopg.connect(
+                        self.env["DATABASE_URL_" + target], autocommit=True
+                    ) as app_connection:
+                        self.assertEqual(snapshot(app_connection), rows)
+                finally:
+                    cleanup(target_name)
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")

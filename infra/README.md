@@ -143,9 +143,15 @@ docker compose --env-file infra/.env -f infra/compose.yaml exec -T postgres bash
 
 `current --check-heads` xác nhận DB test đã lên phiên bản mới nhất trong kho. `verify-migrations.sh` kiểm tra dev và test có cùng phiên bản, đúng chủ sở hữu và quyền. Nếu cả hai DB cùng ở phiên bản cũ thì chỉ so sánh hai DB sẽ không phát hiện được.
 
-## Nạp thử thông số, tồn và sổ mở ban đầu DB-016 đến DB-024
+## Đóng băng và nạp bộ dữ liệu mẫu DB-016 đến DB-025
 
-Sau khi nâng DB thử lên `head`, dùng lệnh sau để nạp cùng lúc danh mục, thông số, cổng và số dư mẫu.
+Snapshot `catalog-small-v1` đóng băng `catalog.csv` bằng SHA-256, số SKU, tổng tồn, nhóm sản phẩm và trạng thái biên L05/L07. Kiểm tra snapshot ngoại tuyến trước khi đụng đến DB:
+
+~~~powershell
+IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/scripts/verify_catalog_snapshot.py
+~~~
+
+Sau khi nâng DB thử lên `head`, dùng lệnh sau để nạp cùng lúc danh mục, thông số, cổng và số dư mẫu. Seeder tự xác minh snapshot và báo mã snapshot trước khi kết nối DB.
 
 ~~~powershell
 IntentShop-Gemini/.venv/Scripts/python.exe -X utf8 -B infra/scripts/seed_catalog.py --target test --include-connectivity --include-inventory

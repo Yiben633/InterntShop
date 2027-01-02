@@ -1,0 +1,22 @@
+{
+  "snapshot_id": "catalog-small-v1",
+  "file": "catalog.csv",
+  "sha256": "64e245424ac3decfec42e4edd6873ab3dd132d5745ffbd2a0ed44c0de329d310",
+  "sku_count": 12,
+  "stock_total": 29,
+  "category_counts": {
+    "keyboard": 1,
+    "laptop": 8,
+    "mouse": 3
+  },
+  "edge_states": {
+    "L05": {
+      "stock": 0,
+      "active": true
+    },
+    "L07": {
+      "stock": 2,
+      "active": false
+    }
+  }
+}

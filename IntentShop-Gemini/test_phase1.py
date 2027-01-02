@@ -669,7 +669,7 @@ class PhaseOne(unittest.TestCase):
             "def row_error(",
             "CATEGORY_CODES",
             "price_vnd must be a whole-number amount of VND",
-            "weight_g must be a whole-number count of grams",
+            'unit = "grams" if field == "weight_g" else "GB"',
             "line_number=line",
         ):
             self.assertIn(marker, seed)
@@ -728,6 +728,33 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("[x] **Đạt khi**", block)
         self.assertIn("[x] **Hồi quy**", block)
         self.assertIn("[x] Người dùng nghiệm thu DB-024 ngày 2027-01-02.", block)
+
+    def test_db025_freezes_sample_snapshot_and_edge_states(self):
+        root = trace.ROOT
+        manifest = (root / "IntentShop-Gemini" / "catalog-snapshot.json").read_text(
+            encoding="utf-8"
+        )
+        seed = (root / "infra" / "scripts" / "seed_catalog.py").read_text(encoding="utf-8")
+        runtime = (root / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (root / "docs" / "qa" / "S04" / "DB-025.md").read_text(
+            encoding="utf-8"
+        )
+        block = self.doc.split("#### DB-025", 1)[1].split("#### BE-016", 1)[0]
+        self.assertIn('"snapshot_id": "catalog-small-v1"', manifest)
+        self.assertIn('"L05": {', manifest)
+        self.assertIn('"stock": 0', manifest)
+        self.assertIn('"L07": {', manifest)
+        self.assertIn('"active": false', manifest)
+        self.assertIn("verify_catalog_snapshot", seed)
+        self.assertIn("SHA-256 mismatch; refusing to seed", seed)
+        self.assertIn("test_db025_frozen_catalog_restores_exact_states_and_specs", runtime)
+        self.assertIn("**DONE** · M04", block)
+        self.assertIn("[x] **Đạt khi**", block)
+        self.assertIn("[x] **Hồi quy**", block)
+        self.assertIn("[x] Người dùng nghiệm thu DB-025 ngày 2027-01-02.", block)
+        self.assertIn("☑ Người dùng đã xác nhận DB-025", evidence)
 
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")

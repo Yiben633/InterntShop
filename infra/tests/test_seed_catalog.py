@@ -5,7 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from infra.scripts.seed_catalog import CATALOG_PATH, read_catalog
+from infra.scripts.seed_catalog import (
+    CATALOG_PATH,
+    CATALOG_SNAPSHOT_PATH,
+    read_catalog,
+    verify_catalog_snapshot,
+)
 
 
 class CatalogInputTests(unittest.TestCase):
@@ -87,3 +92,25 @@ class CatalogInputTests(unittest.TestCase):
         self.assertIsNone(products["L08"].weight_g)
         self.assertEqual(products["L08"].vram_gb, 0)
         self.assertEqual(products["A04"].stock, 0)
+
+
+class CatalogSnapshotTests(unittest.TestCase):
+    def test_checked_snapshot_matches_frozen_inventory_edge_states(self):
+        self.assertEqual(verify_catalog_snapshot(), "catalog-small-v1")
+
+    def test_windows_line_endings_keep_the_same_snapshot_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.csv"
+            source = CATALOG_PATH.read_bytes()
+            path.write_bytes(source.replace(b"\n", b"\r\n"))
+            self.assertEqual(
+                verify_catalog_snapshot(path, CATALOG_SNAPSHOT_PATH), "catalog-small-v1"
+            )
+
+    def test_changed_csv_is_rejected_before_it_can_be_seeded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.csv"
+            content = CATALOG_PATH.read_text(encoding="utf-8-sig")
+            path.write_text(content.replace("L05", "L05X", 1), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                verify_catalog_snapshot(path, CATALOG_SNAPSHOT_PATH)
