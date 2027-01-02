@@ -1,6 +1,6 @@
 # IntentShop · Vibe Coding Master Plan V3
 
-**88/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
+**89/450 DONE · 12 giai đoạn · 16 module · 16 sprint · 32 tuần dự kiến · 1 người**
 
 **Tên đề tài**  
 Xây dựng hệ thống thương mại điện tử thông minh dựa trên ý định và nhu cầu khách hàng sử dụng trí tuệ nhân tạo.
@@ -1657,13 +1657,15 @@ Xây danh mục nhỏ đúng đơn vị. Mỗi thay đổi tồn phải giải t
 
 #### DB-024 · Ghi tồn ban đầu bằng biến động mở sổ
 
-**TODO** · M04 · Bộ dữ liệu mẫu · Điều kiện đầu vào · DB-023 DONE
+**DONE** · M04 · Người dùng nghiệm thu DB-024 ngày 2027-01-02 · Điều kiện đầu vào · DB-023 DONE
 
-- [ ] Ghi tồn ban đầu bằng biến động mở sổ. Lưu minh chứng vào `docs/qa/S04/DB-024.md`.
-- [ ] **Đạt khi** · Chạy lại seed không cộng thêm tồn cho L02.
-- [ ] **Hồi quy** · Đối chiếu số hàng, thông số và số dư tồn. Ghi kết quả quan sát được.
+- [x] Ghi tồn ban đầu bằng biến động mở sổ. Lưu minh chứng vào [DB-024](../docs/qa/S04/DB-024.md).
+- [x] **Đạt khi** · Seed mở đúng một movement L02; lần chạy lại không cộng thêm tồn hoặc tạo movement khác.
+- [x] **Hồi quy** · Seed mới và trạng thái legacy DB019 trên DEV/TEST; so số hàng, thông số và tồn với CSV.
+- [x] Người dùng nghiệm thu DB-024 ngày 2027-01-02.
 
-**Bằng chứng** · Schema hoặc truy vấn cùng kết quả trước và sau. Ghi người duyệt, ngày và kết luận.  
+**Biên bản nghiệm thu** · Người dùng nghiệm thu ngày 2027-01-02 · DONE · PostgreSQL DB-024 1/1 trên DEV/TEST; nhóm hồi quy DB-019–DB-024 7/7; 12 SKU, tồn 29, 10 opening movements; L02 giữ tồn 1 sau seed lặp. Tiến độ 89/450. [DB-024](../docs/qa/S04/DB-024.md).
+**Bằng chứng** · Snapshot trước/sau lần seed thứ hai và đối chiếu delta với tồn trong [DB-024](../docs/qa/S04/DB-024.md).
 **Nếu lỗi** · Dọn lô mẫu theo mã đợt trên bản sao thử.
 
 <a id="db-025"></a>

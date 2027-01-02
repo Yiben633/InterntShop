@@ -51,6 +51,8 @@ from app.stock_movements import StockMovementKeyReuseError, record_stock_movemen
 from app.structured_logging import create_access_logger
 from seed_catalog import (
     CATALOG_PATH,
+    OPENING_MOVEMENT_REASON,
+    OPENING_MOVEMENT_TYPE,
     SOURCE_PROVENANCE,
     read_catalog,
     seed_catalog,
@@ -3200,6 +3202,11 @@ class DatabaseReview(unittest.TestCase):
                         0,
                     )
 
+                    with psycopg.connect(migration_url, autocommit=True) as owner:
+                        owner.execute(
+                            "DELETE FROM stock_movements "
+                            "WHERE operation_key LIKE 'opening:catalog-v3:%'"
+                        )
                     app_connection.execute("DELETE FROM inventory")
                     app_connection.execute(
                         "DELETE FROM products WHERE sku = ANY(%s)",
@@ -3513,11 +3520,12 @@ class DatabaseReview(unittest.TestCase):
                             "FROM inventory i JOIN stock_movements m ON i.product_id=m.product_id "
                             "WHERE i.product_id=%s GROUP BY i.product_id", (l02_id,)
                         ).fetchone(),
-                        (0, 3, 2, -1),
+                        (0, 3, 3, 0),
                     )
                     with psycopg.connect(migration_url) as owner:
                         owner.execute(
-                            "DELETE FROM stock_movements WHERE operation_key = ANY(%s)",
+                            "DELETE FROM stock_movements WHERE operation_key LIKE "
+                            "'opening:catalog-v3:%%' OR operation_key = ANY(%s)",
                             (keys + [params["operation_key"]],),
                         )
                     app_connection.execute("DELETE FROM inventory")
@@ -3584,6 +3592,8 @@ class DatabaseReview(unittest.TestCase):
             with self.subTest(target=target), psycopg.connect(
                 self.env["DATABASE_URL_" + target], autocommit=True
             ) as conn:
+                migration_url = self.env["DATABASE_MIGRATION_URL_" + target]
+
                 def snapshot():
                     return conn.execute(
                         "SELECT p.sku, p.version, p.active, p.requires_port, s.ram_gb, s.ssd_gb, "
@@ -3656,6 +3666,8 @@ class DatabaseReview(unittest.TestCase):
                 self.migrate(target, command.upgrade, "head")
                 self.migrate(target, command.check)
                 self.assertEqual(snapshot(), seeded)
+                with psycopg.connect(migration_url, autocommit=True) as owner:
+                    owner.execute("DELETE FROM stock_movements")
                 with conn.transaction():
                     conn.execute("DELETE FROM inventory")
                     conn.execute("DELETE FROM laptop_specs")
@@ -3852,8 +3864,138 @@ class DatabaseReview(unittest.TestCase):
                             "(SELECT coalesce(sum(stock),0) FROM inventory), "
                             "(SELECT count(*) FROM stock_movements)"
                         ).fetchone(),
-                        (3, 12, 8, 12, 29, 0),
+                        (3, 12, 8, 12, 29, 10),
                     )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*) FROM stock_movements WHERE movement_type='opening'"
+                        ).fetchone()[0],
+                        10,
+                    )
+                with psycopg.connect(migration_url, autocommit=True) as migration_db:
+                    migration_db.execute("DELETE FROM stock_movements")
+                with psycopg.connect(app_url, autocommit=True) as app_connection:
+                    app_connection.execute("DELETE FROM inventory")
+                    app_connection.execute("DELETE FROM laptop_specs")
+                    app_connection.execute("DELETE FROM products")
+                    app_connection.execute("DELETE FROM categories")
+
+    def test_db024_opening_movements_are_idempotent_for_initial_inventory(self):
+        products = read_catalog()
+        for target in ("DEV", "TEST"):
+            with self.subTest(target=target):
+                target_name = target.lower()
+                app_url = self.env["DATABASE_URL_" + target]
+
+                def seed_all():
+                    return subprocess.run(
+                        [
+                            sys.executable,
+                            "-X",
+                            "utf8",
+                            "-B",
+                            "infra/scripts/seed_catalog.py",
+                            "--target",
+                            target_name,
+                            "--include-connectivity",
+                            "--include-inventory",
+                        ],
+                        cwd=ROOT,
+                        env=self.env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        timeout=30,
+                        check=False,
+                    )
+
+                def snapshot(connection):
+                    return connection.execute(
+                        "SELECT p.sku, i.stock, i.version, m.id, m.delta, m.movement_type, "
+                        "m.reason, m.operation_key "
+                        "FROM products p JOIN inventory i ON i.product_id=p.id "
+                        "LEFT JOIN stock_movements m ON m.product_id=p.id "
+                        "ORDER BY p.sku, m.operation_key"
+                    ).fetchall()
+
+                if target_name == "test":
+                    with psycopg.connect(app_url) as legacy:
+                        self.assertEqual(seed_catalog(legacy), (3, 12))
+                        self.assertEqual(seed_laptop_specs(legacy), 8)
+                        self.assertEqual(seed_connectivity(legacy), (8, 4))
+                        for product in products:
+                            product_id = legacy.execute(
+                                "SELECT id FROM products WHERE sku=%s", (product.sku,)
+                            ).fetchone()[0]
+                            legacy.execute(
+                                "INSERT INTO inventory (product_id, stock) VALUES (%s, %s)",
+                                (product_id, product.stock),
+                            )
+                        self.assertEqual(
+                            legacy.execute("SELECT count(*) FROM stock_movements").fetchone()[0],
+                            0,
+                        )
+
+                first_run = seed_all()
+                self.assertEqual(first_run.returncode, 0, first_run.stderr)
+                with psycopg.connect(app_url, autocommit=True) as app_connection:
+                    first = snapshot(app_connection)
+                    self.assertEqual(len(first), 12)
+                    expected_by_sku = {
+                        product.sku: (
+                            product.stock,
+                            1,
+                            product.stock if product.stock else None,
+                            OPENING_MOVEMENT_TYPE if product.stock else None,
+                            OPENING_MOVEMENT_REASON if product.stock else None,
+                            f"opening:catalog-v3:{product.sku}" if product.stock else None,
+                        )
+                        for product in products
+                    }
+                    for row in first:
+                        sku, stock, version, movement_id, delta, movement_type, reason, key = row
+                        expected = expected_by_sku[sku]
+                        self.assertEqual(
+                            (stock, version, delta, movement_type, reason, key), expected
+                        )
+                        self.assertEqual(movement_id is not None, stock > 0)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT count(*), coalesce(sum(delta), 0) FROM stock_movements"
+                        ).fetchone(),
+                        (10, 29),
+                    )
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT i.stock, i.version, m.delta, m.operation_key "
+                            "FROM inventory i JOIN products p ON p.id=i.product_id "
+                            "JOIN stock_movements m ON m.product_id=p.id WHERE p.sku='L02'"
+                        ).fetchone(),
+                        (1, 1, 1, "opening:catalog-v3:L02"),
+                    )
+
+                second_run = seed_all()
+                self.assertEqual(second_run.returncode, 0, second_run.stderr)
+                with psycopg.connect(app_url, autocommit=True) as app_connection:
+                    self.assertEqual(snapshot(app_connection), first)
+                    self.assertEqual(
+                        app_connection.execute(
+                            "SELECT i.stock, i.version, count(m.id), coalesce(sum(m.delta), 0) "
+                            "FROM products p JOIN inventory i ON i.product_id=p.id "
+                            "LEFT JOIN stock_movements m ON m.product_id=p.id "
+                            "WHERE p.sku='L02' GROUP BY i.stock, i.version"
+                        ).fetchone(),
+                        (1, 1, 1, 1),
+                    )
+
+                with psycopg.connect(self.env["DATABASE_MIGRATION_URL_" + target],
+                                     autocommit=True) as migration_db:
+                    migration_db.execute("DELETE FROM stock_movements")
+                with psycopg.connect(app_url, autocommit=True) as app_connection:
+                    app_connection.execute("DELETE FROM inventory")
+                    app_connection.execute("DELETE FROM laptop_specs")
+                    app_connection.execute("DELETE FROM products")
+                    app_connection.execute("DELETE FROM categories")
 
     def test_ops005_busy_port_and_recreate(self):
         self.compose("--profile", "check", "config", "--quiet")

@@ -20,6 +20,8 @@ PORT_TYPES = ("USB-A", "USB-C")
 CATEGORY_CODES = frozenset({"keyboard", "laptop", "mouse"})
 MAX_INT = 2**31 - 1
 MAX_BIGINT = 2**63 - 1
+OPENING_MOVEMENT_TYPE = "opening"
+OPENING_MOVEMENT_REASON = "Opening inventory loaded from checked synthetic catalog."
 REQUIRED_FIELDS = {
     "sku",
     "name",
@@ -382,11 +384,21 @@ def seed_connectivity(
     return len(laptops), len(accessories)
 
 
+def stock_movement_total(connection: Connection, product_id: UUID) -> int:
+    total = connection.execute(
+        "SELECT coalesce(sum(delta), 0) FROM stock_movements WHERE product_id = %s",
+        (product_id,),
+    ).fetchone()
+    if total is None:
+        raise RuntimeError("The stock movement total query did not return a row.")
+    return total[0]
+
+
 def seed_inventory(
     connection: Connection,
     path: Path = CATALOG_PATH,
 ) -> int:
-    """Insert checked stock balances without changing product sale state."""
+    """Seed balances with one idempotent opening movement for each positive stock."""
     products = read_catalog(path)
     with connection.transaction():
         for product in products:
@@ -397,13 +409,79 @@ def seed_inventory(
                 (product_id, product.stock),
             )
             stored = connection.execute(
-                "SELECT stock FROM inventory WHERE product_id = %s", (product_id,)
+                "SELECT stock FROM inventory WHERE product_id = %s FOR UPDATE",
+                (product_id,),
             ).fetchone()
             if stored is None or stored[0] != product.stock:
                 raise RuntimeError(
                     f"Catalog row {product.line_number}: Existing inventory for SKU "
                     f"{product.sku} differs from the checked "
                     "synthetic catalog; refusing to overwrite it."
+                )
+
+            operation_key = f"opening:catalog-v3:{product.sku}"
+            opening = connection.execute(
+                "SELECT product_id, order_item_id, delta, movement_type, reason "
+                "FROM stock_movements WHERE operation_key = %s",
+                (operation_key,),
+            ).fetchone()
+            if product.stock == 0:
+                if opening is not None:
+                    raise RuntimeError(
+                        f"Catalog row {product.line_number}: zero-stock SKU {product.sku} "
+                        "cannot have an opening movement."
+                    )
+                net_delta = stock_movement_total(connection, product_id)
+                if net_delta != 0:
+                    raise RuntimeError(
+                        f"Catalog row {product.line_number}: zero-stock SKU {product.sku} "
+                        "does not reconcile with its movement ledger."
+                    )
+                continue
+
+            if opening is None:
+                net_delta = stock_movement_total(connection, product_id)
+                if net_delta != 0:
+                    raise RuntimeError(
+                        f"Catalog row {product.line_number}: SKU {product.sku} already has "
+                        "movements without a reconciled opening balance."
+                    )
+                connection.execute(
+                    "INSERT INTO stock_movements "
+                    "(product_id, delta, movement_type, reason, operation_key) "
+                    "VALUES (%s, %s, %s, %s, %s) "
+                    "ON CONFLICT (operation_key) DO NOTHING",
+                    (
+                        product_id,
+                        product.stock,
+                        OPENING_MOVEMENT_TYPE,
+                        OPENING_MOVEMENT_REASON,
+                        operation_key,
+                    ),
+                )
+                opening = connection.execute(
+                    "SELECT product_id, order_item_id, delta, movement_type, reason "
+                    "FROM stock_movements WHERE operation_key = %s",
+                    (operation_key,),
+                ).fetchone()
+
+            expected_opening = (
+                product_id,
+                None,
+                product.stock,
+                OPENING_MOVEMENT_TYPE,
+                OPENING_MOVEMENT_REASON,
+            )
+            if opening != expected_opening:
+                raise RuntimeError(
+                    f"Catalog row {product.line_number}: opening operation key for SKU "
+                    f"{product.sku} belongs to a different movement."
+                )
+            ledger_total = stock_movement_total(connection, product_id)
+            if ledger_total != stored[0]:
+                raise RuntimeError(
+                    f"Catalog row {product.line_number}: inventory for SKU {product.sku} "
+                    "does not reconcile with its movement ledger."
                 )
     return len(products)
 

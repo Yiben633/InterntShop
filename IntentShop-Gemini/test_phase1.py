@@ -705,6 +705,30 @@ class PhaseOne(unittest.TestCase):
         self.assertIn("[x] **Hồi quy**", block)
         self.assertIn("[x] Người dùng nghiệm thu DB-023 ngày 2027-01-02.", block)
 
+    def test_db024_opening_movement_is_idempotent_and_reconciled(self):
+        root = trace.ROOT
+        seed = (root / "infra" / "scripts" / "seed_catalog.py").read_text(encoding="utf-8")
+        runtime = (root / "infra" / "tests" / "check_postgres.py").read_text(
+            encoding="utf-8"
+        )
+        evidence = (root / "docs" / "qa" / "S04" / "DB-024.md").read_text(
+            encoding="utf-8"
+        )
+        block = self.doc.split("#### DB-024", 1)[1].split("#### DB-025", 1)[0]
+        for marker in (
+            "OPENING_MOVEMENT_TYPE = \"opening\"",
+            "opening:catalog-v3:{product.sku}",
+            "Existing inventory for SKU",
+            "does not reconcile with its movement ledger",
+        ):
+            self.assertIn(marker, seed)
+        self.assertIn("test_db024_opening_movements_are_idempotent_for_initial_inventory", runtime)
+        self.assertIn("1/1 PASS", evidence)
+        self.assertIn("**DONE**", block)
+        self.assertIn("[x] **Đạt khi**", block)
+        self.assertIn("[x] **Hồi quy**", block)
+        self.assertIn("[x] Người dùng nghiệm thu DB-024 ngày 2027-01-02.", block)
+
     def test_db004_vector_preflight_reports_missing_extension_before_indexing(self):
         probe = (trace.ROOT / "infra" / "scripts" / "verify-vector-support.sh").read_text(encoding="utf-8")
         self.assertIn("pg_available_extensions", probe)
